@@ -1,0 +1,131 @@
+/**
+ * 强类型事件总线：所有跨系统通知都走这里（实现计划 §2.3、§3.1 第 3 条）。
+ *
+ * 为什么不用 Laya.EventDispatcher：事件名和参数在编译期没有检查，拼错事件名或传错字段只能运行时发现；
+ * 而且 core/ 要能在 Node 里测试，不能依赖 Laya。
+ *
+ * 用法：
+ *   events.on("playerHurt", this, e => this.flash(e.dmg));   // owner 传 this，销毁时 events.offAll(this)
+ *   events.emit("playerHurt", { dmg: 5, hpAfter: 95 });
+ *
+ * 约定：
+ * - 某个监听抛异常时捕获并 console.error，不影响同一次 emit 里的其他监听。
+ * - emit 过程中注销监听是安全的：被注销的、还没轮到的监听不会再被调用；emit 过程中新加的监听从下一次 emit 开始生效。
+ * - 事件表只能加字段、不能改字段（§2.3 定稿后）。新事件由规划者统一添加（§6.2 第 4 条）。
+ */
+import { Vec2 } from "./Types";
+
+/** 事件表：事件名 → 参数。阶段 0 只放已有行为需要的事件，其余按 §2.3 在后续阶段补上 */
+export interface EventMap {
+    /** 主角受到伤害。dmg 是实际扣掉的血量，hpAfter 是扣完后的生命 */
+    playerHurt: { dmg: number; hpAfter: number };
+    /** 怪物被击杀。kind 是怪物种类 id；spawnId 是刷怪点 id，野生怪为 null；pos 是死亡位置（米） */
+    monsterKilled: { kind: string; spawnId: string | null; pos: Vec2 };
+    /** 怪物被命中（未死）。pos 是命中时怪物的位置（米） */
+    monsterHit: { kind: string; pos: Vec2; dmg: number };
+    /** 某个格子的内容变了（例如树被砍掉）。cx/cz 是块坐标，gx/gz 是全局格子坐标 */
+    cellChanged: { cx: number; cz: number; gx: number; gz: number };
+    /** 请求保存存档。reason 说明来源，例如 "timer"、"bossKilled"、"pagehide" */
+    saveRequested: { reason: string };
+}
+
+/** 一个监听记录 */
+interface Listener<A> {
+    owner: unknown;
+    fn: (arg: A) => void;
+    once: boolean;
+    /** 已注销；emit 正在遍历时用它跳过，而不是改动正在遍历的数组 */
+    dead: boolean;
+}
+
+/** 强类型事件分发器。M 是事件表（事件名 → 参数类型） */
+export class TypedEmitter<M> {
+    private map = new Map<keyof M, Listener<any>[]>();
+
+    /**
+     * 注册监听。
+     * @param owner 监听的所有者，用于 offAll(owner) 批量注销（类似 Laya 的 offAllCaller）；不需要时传 null
+     * @param fn 回调；如果需要 this，请传箭头函数
+     */
+    on<K extends keyof M>(name: K, owner: unknown, fn: (arg: M[K]) => void): void {
+        this.add(name, owner, fn, false);
+    }
+
+    /** 只触发一次的监听，触发后自动注销 */
+    once<K extends keyof M>(name: K, owner: unknown, fn: (arg: M[K]) => void): void {
+        this.add(name, owner, fn, true);
+    }
+
+    /**
+     * 注销监听。
+     * - 给了 fn：只注销 owner 相同且 fn 相同的那一条
+     * - 没给 fn：注销该事件下 owner 的全部监听
+     */
+    off<K extends keyof M>(name: K, owner: unknown, fn?: (arg: M[K]) => void): void {
+        const list = this.map.get(name);
+        if (!list) return;
+        for (const l of list) {
+            if (l.owner === owner && (!fn || l.fn === fn)) l.dead = true;
+        }
+        this.compact(name, list);
+    }
+
+    /** 注销 owner 在所有事件上的全部监听（组件销毁时调用）。owner 为 null/undefined 时什么都不做，防止误删匿名监听 */
+    offAll(owner: unknown): void {
+        if (owner === null || owner === undefined) return;
+        this.map.forEach((list, name) => {
+            for (const l of list) if (l.owner === owner) l.dead = true;
+            this.compact(name, list);
+        });
+    }
+
+    /** 派发事件。监听按注册顺序调用 */
+    emit<K extends keyof M>(name: K, arg: M[K]): void {
+        const list = this.map.get(name);
+        if (!list || !list.length) return;
+        // 遍历快照：emit 中新增的监听不会在本次被调用；注销的通过 dead 标记跳过
+        const snapshot = list.slice();
+        for (const l of snapshot) {
+            if (l.dead) continue;
+            if (l.once) {
+                l.dead = true;
+                this.compact(name, list);
+            }
+            try {
+                l.fn(arg);
+            } catch (e) {
+                console.error(`[GameEvents] 事件 "${String(name)}" 的监听抛出异常：`, e);
+            }
+        }
+    }
+
+    /** 某个事件当前的监听数量（DEBUG 用，检查有没有忘记注销） */
+    count<K extends keyof M>(name: K): number {
+        const list = this.map.get(name);
+        return list ? list.length : 0;
+    }
+
+    /** 清空全部监听（测试和重新开始游戏时用） */
+    clear(): void {
+        this.map.forEach(list => { for (const l of list) l.dead = true; });
+        this.map.clear();
+    }
+
+    private add<K extends keyof M>(name: K, owner: unknown, fn: (arg: M[K]) => void, once: boolean): void {
+        let list = this.map.get(name);
+        if (!list) { list = []; this.map.set(name, list); }
+        list.push({ owner, fn, once, dead: false });
+    }
+
+    /** 从列表里移除已注销的记录（原地修改；emit 遍历的是快照，所以随时可以调用） */
+    private compact(name: keyof M, list: Listener<any>[]): void {
+        let j = 0;
+        for (let i = 0; i < list.length; i++) if (!list[i].dead) list[j++] = list[i];
+        list.length = j;
+        // 只删除仍然登记在表里的那个列表：emit 中途列表可能已被删掉又重建，旧引用不能误删新列表
+        if (!j && this.map.get(name) === list) this.map.delete(name);
+    }
+}
+
+/** 全局事件总线 */
+export const events = new TypedEmitter<EventMap>();
