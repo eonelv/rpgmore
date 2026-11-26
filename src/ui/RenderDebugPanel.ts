@@ -1,0 +1,128 @@
+/**
+ * 排查帧率用的 DEBUG 面板：屏幕左下角一排开关按钮（亮绿 = 正在画，灰 = 已关闭）。
+ * 手机上点按钮，电脑上也可以按数字键 1~6（渲染层）、0（MSAA）。
+ * 由 0.3 从 Main.ts 拆出（createDebugPanel、refreshDebugPanel、debugRenderKey、DEBUG_LAYERS），外观和顺序不变。
+ *
+ * 和原来的区别只在数据来源：按钮改为读 core/Debug 的开关注册表（toggles()）。
+ * 本面板自己注册 6 个渲染层、MSAA、天气粒子共 8 个开关（顺序和原来一样），销毁时注销。
+ * 其他系统以后注册的开关会排在后面；开关列表变了时，下一次刷新重建按钮。
+ * 只比较开关列表（不用 debugRevision）：注册读数也会让 revision 变化，那样会在按钮自己的点击回调里销毁按钮。
+ * 读数（readouts()）在 0.3 只注册不显示，保持画面不变。
+ */
+import { DebugToggle, registerToggle, toggles } from "../core/Debug";
+import { InputAction, InputMap } from "../core/InputMap";
+import { ChunkManager } from "../world/ChunkManager";
+import { TerrainLayer } from "../world/ChunkRenderer";
+import { Weather } from "../world/Weather";
+
+/** 是否显示面板、响应数字键。改成 false 去掉 */
+export const DEBUG_RENDER_KEYS = true;
+
+/** 6 个渲染层开关：快捷键动作、对应的地形层、按钮文字 */
+const DEBUG_LAYERS: [InputAction, TerrainLayer[], string][] = [
+    ["debugLayer1", ["leafcard"], "叶簇面片"],
+    ["debugLayer2", ["pine"], "松枝"],
+    ["debugLayer3", ["foliage"], "蕨叶"],
+    ["debugLayer4", ["bark"], "树干"],
+    ["debugLayer5", ["ground"], "地面"],
+    ["debugLayer6", ["granite", "strata", "base"], "石头其他"],
+];
+/** 按钮宽、高、间距（像素） */
+const W = 96, H = 44, GAP = 8;
+/** 面板离屏幕左边、下边的距离（像素） */
+const MARGIN = 10;
+
+export class RenderDebugPanel {
+    private panel = new Laya.Sprite();
+    private buttons: { text: Laya.Text; on: () => boolean }[] = [];
+    /** 当前按钮对应的开关（toggles() 的快照），用来判断要不要重建 */
+    private built: DebugToggle[] = null;
+    private unregister: (() => void)[] = [];
+
+    /** DEBUG_RENDER_KEYS = false 时不创建，返回 null */
+    static create(chunks: ChunkManager, camera: Laya.Camera, weather: Weather, input: InputMap): RenderDebugPanel | null {
+        return DEBUG_RENDER_KEYS ? new RenderDebugPanel(chunks, camera, weather, input) : null;
+    }
+
+    /** 屏幕底部给面板留出的高度：触屏摇杆和按钮停在它上面 */
+    static reservedHeight(): number {
+        return DEBUG_RENDER_KEYS ? H + MARGIN : 0;
+    }
+
+    private constructor(chunks: ChunkManager, camera: Laya.Camera, weather: Weather, private input: InputMap) {
+        for (const [action, layers, name] of DEBUG_LAYERS) {
+            const on = () => !chunks.isLayerHidden(layers[0]);
+            const set = (v: boolean) => { for (const l of layers) chunks.setLayerHidden(l, !v); };
+            this.unregister.push(registerToggle(name, on, set));
+            input.bind(action, this, () => { set(!on()); this.refresh(); });
+        }
+        const msaaOn = () => camera.msaa;
+        const msaaSet = (v: boolean) => { camera.msaa = v; };
+        this.unregister.push(registerToggle("MSAA", msaaOn, msaaSet));
+        input.bind("debugMsaa", this, () => { msaaSet(!msaaOn()); this.refresh(); });
+        this.unregister.push(registerToggle("天气粒子", () => weather.particlesOn, v => { weather.particlesOn = v; }));
+
+        this.panel.mouseEnabled = true;
+        Laya.stage.addChild(this.panel);
+        Laya.stage.on(Laya.Event.RESIZE, this, this.place);
+        this.refresh();
+    }
+
+    /** 舞台坐标 (x, y) 是否在面板上（触屏控件和点击寻路用来排除面板区域） */
+    hitTestPoint(x: number, y: number): boolean {
+        return this.panel.hitTestPoint(x, y);
+    }
+
+    destroy() {
+        Laya.stage.offAllCaller(this);
+        this.input.unbindAll(this);
+        for (const u of this.unregister) u();
+        this.unregister = [];
+        this.panel.destroy(true);
+    }
+
+    /** 按注册表重建按钮（注册表没变时什么都不做） */
+    private build() {
+        const items = toggles();
+        this.built = items.slice();
+        this.panel.destroyChildren();
+        this.buttons = [];
+        items.forEach((it, i) => {
+            const t = new Laya.Text();
+            t.text = it.name;
+            t.fontSize = 18;
+            t.color = "#ffffff";
+            t.width = W; t.height = H;
+            t.align = "center"; t.valign = "middle";
+            t.pos(i * (W + GAP), 0);
+            t.mouseEnabled = true;
+            t.on(Laya.Event.MOUSE_DOWN, this, (e: Laya.Event) => {
+                e.stopPropagation();
+                it.set(!it.get());
+                this.refresh();
+            });
+            this.panel.addChild(t);
+            this.buttons.push({ text: t, on: it.get });
+        });
+        this.panel.size(items.length * (W + GAP) - GAP, H);
+        this.place();
+    }
+
+    private place() {
+        this.panel.pos(MARGIN, Laya.stage.height - H - MARGIN);
+    }
+
+    /** 开关列表和上次建按钮时不同（增删或同名替换） */
+    private changed(): boolean {
+        const cur = toggles(), b = this.built;
+        if (!b || b.length !== cur.length) return true;
+        for (let i = 0; i < b.length; i++) if (b[i] !== cur[i]) return true;
+        return false;
+    }
+
+    /** 刷新按钮颜色；开关列表变了先重建 */
+    private refresh() {
+        if (this.changed()) this.build();
+        for (const b of this.buttons) b.text.bgColor = b.on() ? "#2e8b3a" : "#555555";
+    }
+}

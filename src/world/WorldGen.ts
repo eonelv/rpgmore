@@ -758,6 +758,12 @@ export function spawnPoint(): { gx: number; gz: number } {
     return { gx: Math.floor(h.x / CELL), gz: Math.floor(h.z / CELL) };
 }
 
+/** 出生点的世界坐标（米）：spawnPoint() 那一格的中心 */
+export function spawnWorldPoint(): { x: number; z: number } {
+    const s = spawnPoint();
+    return { x: (s.gx + 0.5) * CELL, z: (s.gz + 0.5) * CELL };
+}
+
 // ==================== 块生成 ====================
 
 export class ChunkData {

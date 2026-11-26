@@ -1,6 +1,7 @@
 /**
  * 主角：卡通弓手。射箭动作的时间轴、血量和回血（由 0.2 从 world/Actors.ts 拆出）。
  */
+import { events } from "../../core/GameEvents";
 import { ArcherModel, DRAW_MAX } from "../../world/Archer";
 import { Mover } from "../../world/Mover";
 import { NavGrid } from "../../world/NavGrid";
@@ -47,10 +48,12 @@ export class Player extends Mover {
     /** 正在拉弓（箭还没射出去）：这段时间站在原地不能移动 */
     get drawing() { return this.atkT >= 0 && this.atkT < ATTACK_FIRE; }
 
-    /** 被砸中：扣血但不会死 */
+    /** 被砸中：扣血但不会死。每次调用都 emit playerHurt（血已经是 1 时 dmg 为 0，闪红照常） */
     hurt(damage: number) {
+        const before = this.hp;
         this.hp = Math.max(1, this.hp - damage);
         this.sinceHurt = 0;
+        events.emit("playerHurt", { dmg: before - this.hp, hpAfter: this.hp });
     }
 
     /** 身体中心的高度（石头的命中判定用） */

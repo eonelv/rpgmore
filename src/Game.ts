@@ -1,0 +1,234 @@
+/**
+ * 组装根（实现计划 §2.2、§4.1）：创建各系统、注入依赖、接线，并按固定顺序每帧调用各系统的 update。
+ * 这里只做接线，不写游戏规则；每个功能在各自的类里。由 0.3 从 Main.ts 拆出。
+ *
+ * 操作（键位见 core/InputMap，0.6 之前保持原样）：
+ *   鼠标左键点击地面 → 主角自动寻路；点击小地图/大地图 → 寻路到地图上对应的位置；点击树 → 走过去砍掉；
+ *   按住 F 砍面前的树；WASD 直接移动；滚轮缩放；J / 空格 射箭（按住连射，自动瞄准附近最近的怪物）；
+ *   G 键自动前往 1~2 公里外的随机地点（测试长距离分段寻路和流式加载）；H 键沿山路去最近的山顶（在山顶再按去下一座）；
+ *   M 键切换小地图/大地图。
+ * 手机：左手边摇杆移动，其他区域拖动旋转镜头、双指缩放、轻点同鼠标左键；右下角攻击 / 砍树 / 去山顶 / 去远方按钮。
+ * 刷怪点：在场景里任意位置放挂了 SpawnPoint 组件的节点，启动时自动收集。
+ */
+import { registerReadout } from "./core/Debug";
+import { GameClock } from "./core/GameClock";
+import { InputMap } from "./core/InputMap";
+import { LocalBackend, SaveManager } from "./core/Save";
+import { SpawnCollector } from "./editor/SpawnCollector";
+import { MonsterManager } from "./game/actors/MonsterManager";
+import { Player } from "./game/actors/Player";
+import { PlayerInput } from "./game/actors/PlayerInput";
+import { PlayerMovement } from "./game/actors/PlayerMovement";
+import { PlayerNavigator } from "./game/actors/PlayerNavigator";
+import { PlayerCombat } from "./game/combat/PlayerCombat";
+import { AutoSave } from "./game/SaveManager";
+import { CellEdits } from "./game/world/CellEdits";
+import { ChopController } from "./game/world/ChopController";
+import { DebugTravel } from "./game/world/DebugTravel";
+import { AreaBanner } from "./ui/AreaBanner";
+import { Hud } from "./ui/Hud";
+import { HurtFlash } from "./ui/HurtFlash";
+import { Minimap } from "./ui/Minimap";
+import { RenderDebugPanel } from "./ui/RenderDebugPanel";
+import { TouchControls } from "./ui/TouchControls";
+import { CameraRig } from "./world/CameraRig";
+import { ChunkManager } from "./world/ChunkManager";
+import { NavGrid } from "./world/NavGrid";
+import { PathDebugDraw } from "./world/PathDebugDraw";
+import { PathService } from "./world/PathFinder";
+import { ArrowManager, ParticlePool, RockManager } from "./world/Projectiles";
+import { SpawnRegistry } from "./world/Spawns";
+import { loadWaterShader } from "./world/WaterShader";
+import { Weather } from "./world/Weather";
+import { SEED } from "./world/WorldConfig";
+import { spawnWorldPoint } from "./world/WorldGen";
+
+/** 每帧 dt 的上限（秒）：卡顿或切后台回来时不让单位一步跨太远 */
+const MAX_DT = 0.05;
+/** 寻路每帧的时间预算（毫秒） */
+const PATH_BUDGET_MS = 3;
+
+export class Game {
+    private nav = new NavGrid();
+    private paths = new PathService(this.nav, PATH_BUDGET_MS);
+    private spawns = new SpawnRegistry();
+    private clock = new GameClock();
+    private saves = new SaveManager(SEED);
+    private autoSave: AutoSave;
+    private weather: Weather;
+    private chunks: ChunkManager;
+    private monsters: MonsterManager;
+    private particles: ParticlePool;
+    private arrows: ArrowManager;
+    private rocks: RockManager;
+    private minimap: Minimap;
+    private banner: AreaBanner;
+    private player: Player;
+    private pathDraw: PathDebugDraw;
+    private navigator: PlayerNavigator;
+    private hud: Hud;
+    private hurtFlash: HurtFlash;
+    private touch: TouchControls | null = null;
+    private input: InputMap;
+    private debugPanel: RenderDebugPanel | null = null;
+    private cameraRig: CameraRig;
+    private chop: ChopController;
+    private combat: PlayerCombat;
+    private travel: DebugTravel;
+    private movement: PlayerMovement;
+    private playerInput: PlayerInput;
+    private cellEdits: CellEdits;
+    private unregisterTime: () => void = () => { };
+    /** start 完成前为 false（还在等 shader 加载） */
+    private ready = false;
+    /** 已经 destroy：start 里每个 await 之后检查，加载期间被销毁时不再创建系统、注册监听和定时器 */
+    private destroyed = false;
+
+    constructor(private scene3D: Laya.Scene3D, private camera: Laya.Camera) { }
+
+    /** 创建全部系统。创建顺序和拆分前的 Main.onStart 一致（场景节点、舞台节点、舞台事件的先后都不变） */
+    async start() {
+        const scene = this.scene3D, camera = this.camera;
+        // 雾和背景同色，远处的块在雾中淡入，看不到加载边界。
+        // 雾色、雾距离、环境光每帧由 Weather 按主角所在的地貌设置
+        camera.clearFlag = Laya.CameraClearFlags.SolidColor;
+        this.weather = new Weather(scene, camera);
+        camera.farPlane = 200;
+        // 多重采样抗锯齿：不开的话模型边缘和小细节是一格格的锯齿。
+        // 手机上关掉：多一个全屏的多重采样缓冲和一次解析，叶子的 alpha 裁切在多重采样下也更费
+        camera.msaa = !Laya.Browser.onMobile;
+
+        // 水面 shader 是资源文件，要先加载，否则水面材质会退回默认 shader
+        await loadWaterShader();
+        if (this.destroyed) return;
+
+        const worldRoot = new Laya.Sprite3D("World");
+        scene.addChild(worldRoot);
+        this.chunks = new ChunkManager(worldRoot, this.nav);
+        SpawnCollector.collect(scene, this.spawns);
+        this.monsters = new MonsterManager(scene, this.nav, this.paths, this.spawns);
+        this.particles = new ParticlePool(scene, camera);
+        this.arrows = new ArrowManager(scene, this.nav, this.monsters, this.particles);
+        this.rocks = new RockManager(scene, this.nav, this.particles);
+        // 怪物扔石头：落向扔出时主角的位置（主角在下面才创建，所以回调里再取）
+        this.monsters.onThrow = m => {
+            const p = this.player;
+            this.rocks.throw(m.pos.x, m.throwY, m.pos.z, p.pos.x, p.centerY, p.pos.z);
+        };
+        this.minimap = new Minimap(this.nav, this.spawns.all);
+        this.banner = new AreaBanner();
+        this.chunks.onChunkLoaded = (cx, cz) => this.monsters.spawnForChunk(cx, cz);
+        this.chunks.onChunkUnloaded = (cx, cz) => this.monsters.despawnForChunk(cx, cz);
+
+        // 出生在大区 (0,0) 的主干道交汇处
+        this.player = new Player(scene, spawnWorldPoint(), this.nav);
+        this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
+        // 先按出生点的地貌设好雾和环境光（不做时间过渡）
+        this.weather.update(0, this.player.pos.x, this.player.pos.z);
+
+        this.pathDraw = new PathDebugDraw(scene);
+        this.navigator = new PlayerNavigator(scene, this.player, this.paths);
+        // 砍树不创建任何节点，提前创建是因为 HUD 要读砍树计数
+        this.chop = new ChopController(this.nav, this.player, this.navigator);
+        this.hud = new Hud({
+            player: this.player, banner: this.banner, weather: this.weather, chunks: this.chunks, nav: this.nav,
+            chop: this.chop, spawns: this.spawns, monsters: this.monsters, arrows: this.arrows, rocks: this.rocks,
+            particles: this.particles, paths: this.paths, touchMode: Laya.Browser.onMobile,
+        });
+        this.hurtFlash = new HurtFlash();
+
+        // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标按下
+        const blocked = (x: number, y: number) => !!this.debugPanel && this.debugPanel.hitTestPoint(x, y);
+        if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight());
+        this.input = new InputMap(this.touch);
+        this.debugPanel = RenderDebugPanel.create(this.chunks, camera, this.weather, this.input);
+
+        // 玩法控制器
+        this.cameraRig = new CameraRig(camera);
+        this.combat = new PlayerCombat(this.player, this.monsters, this.arrows, this.navigator);
+        this.travel = new DebugTravel(this.player, this.navigator);
+        this.movement = new PlayerMovement(this.player, this.input, this.cameraRig, this.navigator);
+        this.playerInput = new PlayerInput(this.input, this.cameraRig, this.navigator, this.chop, this.combat,
+            this.travel, this.minimap, blocked);
+        // 砍树目标在另外寻路、直接移动、开始拉弓时清空（和原来的清空时机一样）
+        this.navigator.onWalk = () => this.chop.cancel();
+        this.movement.onManualMove = () => this.chop.cancel();
+        this.combat.onAttack = () => this.chop.cancel();
+        // 格子改动：NavGrid.onCellChanged → cellChanged 事件 → 重建画面、小地图、重新寻路
+        this.cellEdits = new CellEdits(this.nav, this.chunks, this.minimap, this.navigator, this.monsters);
+
+        // 时间和存档
+        this.saves.register(this.clock);
+        this.unregisterTime = registerReadout("时间", () => this.clock.describe());
+        this.autoSave = new AutoSave(this.saves, new LocalBackend());
+        await this.autoSave.start();
+        if (this.destroyed) return;
+
+        this.ready = true;
+    }
+
+    /**
+     * 每帧调用。rawDt 是这一帧的真实间隔（秒），截断到 MAX_DT。
+     * 顺序和拆分前的 Main.onUpdate 逐行一致：
+     *  1. 移动（WASD / 摇杆 / 沿路径走、分段寻路续接）  PlayerMovement
+     *  2. 砍树（冷却、走到树旁边后砍）                  ChopController
+     *  3. 按键轮询（按住砍树、按住射箭）                PlayerInput
+     *  4. 寻路队列                                      PathService
+     *  5. 怪物                                          MonsterManager
+     *  6. 主角动作 / 放箭                               PlayerCombat（Player.animate）
+     *  7. 箭                                            ArrowManager
+     *  8. 石头 / 受伤（→ playerHurt → HurtFlash 闪红）  RockManager → PlayerCombat.takeRockHits
+     *  9. 粒子                                          ParticlePool
+     * 10. 闪红淡出                                      HurtFlash
+     * 11. 块加载                                        ChunkManager
+     * 12. 镜头                                          CameraRig
+     * 13. 寻路线                                        PathDebugDraw
+     * 14. 小地图                                        Minimap
+     * 15. 横幅                                          AreaBanner
+     * 16. 天气                                          Weather
+     * 17. HUD                                           Hud
+     * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）
+     */
+    update(rawDt: number) {
+        if (!this.ready) return;   // start 还在等 shader 加载
+        const dt = Math.min(rawDt, MAX_DT);
+        const p = this.player;
+        this.movement.update(dt);
+        this.chop.update(dt);
+        this.playerInput.update();
+        this.paths.update();
+        this.monsters.update(dt, p.pos);
+        this.combat.update(dt);
+        this.arrows.update(dt);
+        this.combat.takeRockHits(this.rocks.update(dt, p.pos.x, p.centerY, p.pos.z));
+        this.particles.update(dt);
+        this.hurtFlash.update(dt);
+        this.chunks.update(p.pos.x, p.pos.z);
+        this.cameraRig.update(dt, p.pos);
+        this.pathDraw.update(p, this.monsters.monsters);
+        this.minimap.update(p.pos, p.heading, this.monsters.monsters, this.navigator.markerTarget);
+        this.banner.update(dt, p.pos.x, p.pos.z);
+        this.weather.update(dt, p.pos.x, p.pos.z);
+        this.hud.update(dt);
+        this.clock.advance(dt);
+        this.saves.addPlayTime(dt);
+    }
+
+    /** 依次销毁各系统（start 没完成时部分系统还没创建，所以都用 ?.） */
+    destroy() {
+        this.destroyed = true;
+        this.ready = false;
+        this.autoSave?.destroy();
+        this.unregisterTime();
+        this.cellEdits?.destroy();
+        this.playerInput?.destroy();
+        this.input?.destroy();
+        this.hud?.destroy();
+        this.hurtFlash?.destroy();
+        this.minimap?.destroy();
+        this.banner?.destroy();
+        this.debugPanel?.destroy();
+        this.touch?.destroy();
+    }
+}
+

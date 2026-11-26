@@ -2,6 +2,7 @@
  * 怪物随块生成/回收、伤害和击杀计数（由 0.2 从 world/Actors.ts 拆出）。
  * 实现 world/Targets.ts 的 TargetSource，world/Projectiles.ts 的 ArrowManager 只通过这个接口找目标和造成伤害。
  */
+import { events } from "../../core/GameEvents";
 import { hash2 } from "../../world/Noise";
 import { NavGrid } from "../../world/NavGrid";
 import { PathService, Vec2 } from "../../world/PathFinder";
@@ -84,11 +85,17 @@ export class MonsterManager implements TargetSource {
 
     /** 对怪物造成伤害，打死则移除。（打死的怪物在它出生的块重新加载时会再刷出来） */
     damage(m: Monster, amount: number) {
-        if (m.dead || !m.hurt(amount)) return;
+        if (m.dead) return;
+        if (!m.hurt(amount)) {
+            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: amount });
+            return;
+        }
         const i = this.monsters.indexOf(m);
         if (i >= 0) this.monsters.splice(i, 1);
         m.destroy();
         this.kills++;
+        // spawnId：Monster 目前不记录来自哪个刷怪点，暂时一律为 null（见 docs/进度/0.3.md 已知问题）
+        events.emit("monsterKilled", { kind: m.kind, spawnId: null, pos: { x: m.pos.x, z: m.pos.z } });
     }
 
     /** 离 pos 最近、且在 range 米以内的怪物 */

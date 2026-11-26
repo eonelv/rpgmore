@@ -68,6 +68,14 @@ export interface SaveBackend {
     list(): Promise<SaveMeta[]>;
 }
 
+/** backup 的结果。ok 时 key 是备份写入的键；槽为空时 ok 为 true、key 为 null */
+export interface BackupResult {
+    ok: boolean;
+    key: string | null;
+    /** 失败原因（中文） */
+    error?: string;
+}
+
 /** 当前存档结构版本 */
 export const CURRENT_VERSION = 1;
 /** 存档槽数量（设计 17 §5） */
@@ -374,6 +382,26 @@ export class LocalBackend implements SaveBackend {
         } catch (e) {
             // 最常见的是超出存储配额
             return Promise.resolve({ ok: false, error: `写入本地存储失败：${e}` });
+        }
+    }
+
+    /**
+     * 把槽里的原始内容（不解析，损坏的也照样）原样复制到 "<槽的键>.bak.<stamp>"，写后读回比对。
+     * 存档无法加载、要退回新存档时，在第一次覆盖之前调用（0.3 复核后新增，不影响其他方法）。
+     * @param stamp 备份键的后缀，默认当前毫秒时间戳
+     */
+    backup(slot: number, stamp: number = Date.now()): Promise<BackupResult> {
+        if (!this.validSlot(slot)) return Promise.resolve({ ok: false, key: null, error: `存档槽无效：${slot}` });
+        const key = `${this.key(slot)}.bak.${stamp}`;
+        try {
+            const raw = this.store.getItem(this.key(slot));
+            if (raw === null) return Promise.resolve({ ok: true, key: null });
+            this.store.setItem(key, raw);
+            if (this.store.getItem(key) !== raw)
+                return Promise.resolve({ ok: false, key: null, error: "写入备份失败：读回的内容不一致（存储可能已满）" });
+            return Promise.resolve({ ok: true, key });
+        } catch (e) {
+            return Promise.resolve({ ok: false, key: null, error: `写入备份失败：${e}` });
         }
     }
 
