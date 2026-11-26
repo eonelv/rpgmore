@@ -1,0 +1,17 @@
+{
+  "name": "rpgmore-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "rpgmore 的开发工具：测试、数值模拟、配置检查。只在开发时使用，不进入游戏构建。",
+  "type": "module",
+  "scripts": {
+    "test": "tsx test/run.ts",
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit -p ../tsconfig.json",
+    "balance": "tsx balanceSim.ts",
+    "check": "tsx configCheck.ts"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

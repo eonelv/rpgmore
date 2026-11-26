@@ -1,0 +1,27 @@
+{
+  // tools/ 自身的 TypeScript 配置（Node 环境，由 tsx 运行，不产出文件）。
+  // 游戏本身用项目根的 tsconfig.json，两者互不影响。
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    // 没有装 @types/node（依赖只允许 typescript、tsx），所以这份配置目前只给编辑器和 tsx 用，
+    // 不能对 tools/ 单独跑 tsc。需要时加 @types/node 并在这里写 "types": ["node"]。
+    "strict": true,
+    // 和项目根一致：src/core、src/data 是按 strictNullChecks 关闭写的，打开会报错
+    "strictNullChecks": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "experimentalDecorators": true,
+    // 预留：tools 里可以直接 import ../src/core 和 ../src/data（这两个目录不依赖 Laya 运行时）
+    "baseUrl": ".",
+    "paths": {
+      "@core/*": ["../src/core/*"],
+      "@data/*": ["../src/data/*"]
+    }
+  },
+  "include": ["./**/*.ts"],
+  "exclude": ["node_modules"]
+}
