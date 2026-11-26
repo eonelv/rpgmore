@@ -98,7 +98,22 @@ export function stdDef(level: number): number {
     return baseDef(level) * STD_DEF_MUL;
 }
 
+/**
+ * 阶段 1 主角的装备系数（倍数）：取设计 02 §3 的"标准装"（同级蓝装 +5：攻击 ×1.6、生命 ×1.5、防御 ×2）。
+ * 阶段 1 还没有装备系统（背包和装备在阶段 2），而 §3.1 的怪物数值和 §4.1 的验算都按标准装校准，
+ * 用标准装才能得到"同级 4 箭打死普通怪"。阶段 2 有了真实装备后，由装备计算替换这里（任务 1.1 的决定，见进度/1.1.md）。
+ */
+export const STAGE1_GEAR = { atk: STD_ATK_MUL, hp: STD_HP_MUL, def: STD_DEF_MUL } as const;
+
 // ───────────────────────── §3.1 怪物标准值 ─────────────────────────
+
+/**
+ * 怪物的暴击率（比例）。设计 02、09 没有写怪物会暴击（暴击来自饰品、词条、天赋，都是玩家侧），
+ * 任务 1.1 取 0；以后精英词缀需要暴击时再改设计和这里。
+ */
+export const MONSTER_CRIT_RATE = 0;
+/** 怪物的防御（点）：设计 02 §4.1"怪物没有防御"，玩家打怪不算减伤 */
+export const MONSTER_DEF = 0;
 
 /** 普通怪生命 = 4 × 标准攻击(L)（倍数），设计 02 §3.1 */
 export const MONSTER_HP_PER_STD_ATK = 4;
