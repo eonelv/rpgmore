@@ -652,7 +652,7 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                         break;
                     }
                     const scale = inField ? 0.5 + hs(0) * 0.55 : 0.85 + hs(0) * 0.2;
-                    stoneCell(granite, strata, gx, gz, cxw, baseY, czw, jitter, scale, stoneHeightScale(cxw, czw), strataZone);
+                    stoneCell(granite, strata, gx, gz, cxw, baseY, czw, jitter, scale, stoneHeightScale(cxw, czw), strataZone, far);
                     if (!far) pebbles(granite, strata, gx, gz, x0, z0, baseY, bigStones, strataZone, 0);
                     break;
                 }
@@ -1003,9 +1003,10 @@ function treeCell(v: Veg, gx: number, gz: number, x: number, y: number, z: numbe
     v.bark.prism(mx, my, mz, 0.15 * s, tx, ty, tz, 0.11 * s, bark, 5, rot);
     // 果子和长叶画在纯顶点色的 base 层：树叶贴图是一片片小叶子，投影到一整片长叶上会变成斑点
     v.base.blob(tx, ty - 0.1 * s, tz, 0.3 * s, 0.25 * s, 0.3 * s, shade(TRUNK, 0.8), TRUNK, rnd(9), 4);
-    // 七片长叶：每片是一整条先上扬再下垂的弧形叶片；一高一低交替，树冠上下有层次
-    for (let k = 0; k < 7; k++) {
-        const a = rot + (k / 7) * Math.PI * 2 + (h(50 + k) - 0.5) * 0.4;
+    // 七片长叶（远处的块五片）：每片是一整条先上扬再下垂的弧形叶片；一高一低交替，树冠上下有层次
+    const fronds = v.far ? 5 : 7;
+    for (let k = 0; k < fronds; k++) {
+        const a = rot + (k / fronds) * Math.PI * 2 + (h(50 + k) - 0.5) * 0.4;
         const high = (k & 1) === 1;
         const len = (high ? 1.5 : 2.0) * (0.9 + h(20 + k) * 0.25) * s;
         const rise = (high ? 0.75 : 0.4) * s;
@@ -1020,10 +1021,12 @@ function treeCell(v: Veg, gx: number, gz: number, x: number, y: number, z: numbe
  * 0 圆滚的大石头；1 一大两小的石堆；2 长苔藓的大石头（花岗岩）；
  * 3 叠起来的扁平石板；4 往上收的石柱（层状砂岩）。
  * 朝向、尺寸、颜色都有随机变化。scale 决定水平尺寸（1 = 基本占满格子），
- * hScale 是这一带石头的整体高矮（石林里有的地方高耸、有的地方低矮）
+ * hScale 是这一带石头的整体高矮（石林里有的地方高耸、有的地方低矮）。
+ * far = true（远处的块）时切面减少：7 -> 5，高大石柱 9 -> 7
  */
 function stoneCell(granite: MeshBuilder, strata: MeshBuilder, gx: number, gz: number,
-    x: number, y: number, z: number, jitter: number, scale = 1, hScale = 1, strataZone = 0.4) {
+    x: number, y: number, z: number, jitter: number, scale = 1, hScale = 1, strataZone = 0.4, far = false) {
+    const seg = far ? 5 : 7;
     const rnd = (k: number) => (i: number) => hash2(gx * 97 + i, gz * 89 + k, SEED + 4000);
     const h = (k: number) => hash2(gx, gz, SEED + 4100 + k);
     // 岩性按区域决定（一片灰色花岗岩、一片黄色砂岩），不再逐格随机混在一起
@@ -1040,24 +1043,24 @@ function stoneCell(granite: MeshBuilder, strata: MeshBuilder, gx: number, gz: nu
     switch (variant) {
         case 0: {
             const s = 0.85 + h(4) * 0.3;
-            granite.rock(x + ox, y, z + oz, R * 0.95 * s, R * (0.75 + h(5) * 0.2) * s, (1.3 + h(6) * 0.6) * s * hScale, rot, gcol, rnd(0), 1.08);
+            granite.rock(x + ox, y, z + oz, R * 0.95 * s, R * (0.75 + h(5) * 0.2) * s, (1.3 + h(6) * 0.6) * s * hScale, rot, gcol, rnd(0), 1.08, undefined, seg);
             break;
         }
         case 1: {
-            granite.rock(x + ox, y, z + oz, R * 0.7, R * 0.6, (1.3 + h(4) * 0.4) * hScale, rot, gcol, rnd(0), 1.05);
+            granite.rock(x + ox, y, z + oz, R * 0.7, R * 0.6, (1.3 + h(4) * 0.4) * hScale, rot, gcol, rnd(0), 1.05, undefined, seg);
             for (let k = 0; k < 2; k++) {
                 const a = rot + k * 2.4 + h(10 + k);
                 const d = R * 0.6;
                 const s = 0.3 + h(12 + k) * 0.2;
                 granite.rock(x + Math.cos(a) * d, y, z + Math.sin(a) * d, R * s, R * s * 0.85, 0.7 * s * 2 * hScale,
-                    a, shade(gcol, 0.92 + h(14 + k) * 0.15), rnd(1 + k), 1.1);
+                    a, shade(gcol, 0.92 + h(14 + k) * 0.15), rnd(1 + k), 1.1, undefined, seg);
             }
             break;
         }
         case 2: {
             const s = 0.9 + h(4) * 0.25;
             granite.rock(x + ox, y, z + oz, R * 0.92 * s, R * 0.82 * s, (1.1 + h(5) * 0.4) * s * hScale, rot, gcol, rnd(0), 1.12,
-                shade(MOSS, 0.9 + h(6) * 0.2));
+                shade(MOSS, 0.9 + h(6) * 0.2), seg);
             break;
         }
         case 3: {
@@ -1068,7 +1071,7 @@ function stoneCell(granite: MeshBuilder, strata: MeshBuilder, gx: number, gz: nu
                 const s = 1 - k * 0.24;
                 const th = (0.45 + h(5 + k) * 0.25) * hScale;
                 strata.rock(x + ox * (1 + k), yy, z + oz * (1 - k), R * 0.95 * s, R * 0.8 * s, th + 0.2, rot + k * 0.4,
-                    shade(scol, 0.95 + h(8 + k) * 0.12), rnd(k), 1.02);
+                    shade(scol, 0.95 + h(8 + k) * 0.12), rnd(k), 1.02, undefined, seg);
                 yy += th;
             }
             break;
@@ -1082,10 +1085,10 @@ function stoneCell(granite: MeshBuilder, strata: MeshBuilder, gx: number, gz: nu
             const fat = big ? (1.3 + h(22) * 0.4) / Math.max(scale, 0.6) : 1;
             const pr = R * fat;
             strata.rock(x + ox, y, z + oz, pr * 0.75 * s, pr * 0.65 * s, (2.2 + h(5) * 0.9) * s * tall * hScale, rot, scol, rnd(0),
-                big ? 0.86 : 0.82, undefined, big ? 9 : 7);
+                big ? 0.86 : 0.82, undefined, big ? seg + 2 : seg);
             const a = rot + 1.9;
             strata.rock(x + Math.cos(a) * pr * 0.7, y, z + Math.sin(a) * pr * 0.7, pr * 0.3, pr * 0.25, 0.45 * hScale * (big ? 1.5 : 1),
-                a, shade(scol, 0.9), rnd(1), 1.1);
+                a, shade(scol, 0.9), rnd(1), 1.1, undefined, seg);
             break;
         }
     }
