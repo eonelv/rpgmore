@@ -4,14 +4,14 @@
  * - held(action)：这个动作现在是否按住（每帧轮询，例如按住连射）
  * - bind(action, owner, fn)：动作被按下的一瞬间（键盘 KEY_DOWN、触屏按钮按下）
  * - readMove(out)：移动方向（WASD / 方向键 / 摇杆）
- * - onPoint / onWheel / onRotate / onPinch：点地面、滚轮、拖动转镜头、双指缩放（原样转发坐标和数值）
+ * - onPoint：手机轻点 / 鼠标右键按下（寻路、点树砍树）
+ * - onPrimaryDown + primaryHeld：鼠标左键按下 / 是否按着（射击，按住连射；只有电脑上有）
+ * - onWheel / onRotate / onPinch：滚轮、拖动转镜头、双指缩放（原样转发坐标和数值）
  *
- * 键位保持 0.3 拆分前的样子（键位迁移是 0.6）：
- *   J / 空格 → attack；F → interact（砍树，0.6 并入 E）；M → map；左键 / 轻点 → onPoint；
- *   G → debugFar（去远方）；H → debugPeak（去山顶）；数字键 1~6 → debugLayer1~6；0 → debugMsaa。
- *
+ * 键位表（键名 → 动作、触屏按钮 → 动作）在 data/Input.ts（计划修订 #37）。core/ 不能 import data/，
+ * 所以由组装根把表传给构造函数；键名在构造时按 Laya.Keyboard 的属性名解析成键码，解析不了的键 console.error 后忽略。
  * core/ 不能 import ui/，所以触屏控件（ui/TouchControls）由组装根创建后传进来，这里只认 TouchInput 接口。
- * Laya 的键码在构造时才读取，模块本身可以在 Node 里加载。
+ * Laya 只在构造时才读取，模块本身可以在 Node 里加载。
  */
 
 /** 游戏动作（§2.3 定稿后只能加不能改） */
@@ -52,44 +52,48 @@ export interface MoveInput {
     k: number;
 }
 
-/** 触屏按钮 → 动作（按钮 id 见 ui/TouchControls 的 TouchButton） */
-const TOUCH_BUTTONS: [InputAction, string][] = [
-    ["attack", "attack"],
-    ["interact", "chop"],
-    ["debugFar", "far"],
-    ["debugPeak", "peak"],
-];
-
-/** 默认键位。调用时才读取 Laya.Keyboard，避免模块加载时依赖 Laya */
-function defaultKeys(): [InputAction, number[]][] {
-    const K = Laya.Keyboard;
-    return [
-        ["attack", [K.J, K.SPACE]],
-        ["interact", [K.F]],
-        ["map", [K.M]],
-        ["debugFar", [K.G]],
-        ["debugPeak", [K.H]],
-        ["debugLayer1", [K.NUMBER_1]],
-        ["debugLayer2", [K.NUMBER_2]],
-        ["debugLayer3", [K.NUMBER_3]],
-        ["debugLayer4", [K.NUMBER_4]],
-        ["debugLayer5", [K.NUMBER_5]],
-        ["debugLayer6", [K.NUMBER_6]],
-        ["debugMsaa", [K.NUMBER_0]],
-    ];
+/** 一个动作绑定的键：键名是 Laya.Keyboard 的静态属性名，例如 "J"、"SPACE"、"NUMBER_1" */
+export interface KeyBinding {
+    action: InputAction;
+    keys: readonly string[];
 }
 
-/** 移动用的四个方向键 */
-function defaultMoveKeys() {
-    const K = Laya.Keyboard;
-    return { up: [K.W, K.UP], down: [K.S, K.DOWN], left: [K.A, K.LEFT], right: [K.D, K.RIGHT] };
+/** 一个触屏按钮按下时触发的动作（id 是 ui/TouchControls 的按钮 id） */
+export interface TouchBinding {
+    action: InputAction;
+    id: string;
+}
+
+/** InputMap 的完整输入表（默认表是 data/Input.ts 的 INPUT_BINDINGS） */
+export interface InputBindings {
+    keys: readonly KeyBinding[];
+    /** 移动用的四个方向，各自的键名 */
+    move: { up: readonly string[]; down: readonly string[]; left: readonly string[]; right: readonly string[] };
+    touch: readonly TouchBinding[];
+}
+
+/** 键名 → Laya 键码。解析不了的键名报错并跳过，其他键照常可用 */
+function resolveKeys(names: readonly string[], action: string): number[] {
+    const K = Laya.Keyboard as unknown as Record<string, unknown>;
+    const out: number[] = [];
+    for (const n of names) {
+        const code = K[n];
+        if (typeof code === "number") out.push(code);
+        else console.error(`[InputMap] 动作 "${action}" 的键名 "${n}" 不是 Laya.Keyboard 的键，已忽略`);
+    }
+    return out;
 }
 
 interface Binding { owner: unknown; fn: () => void; }
 
+/** Laya.Event.button 的取值：2 = 鼠标右键（0 左键、1 中键） */
+const RIGHT_BUTTON = 2;
+
 export class InputMap {
-    /** 鼠标左键按下 / 手机轻点：舞台坐标 */
+    /** 手机轻点 / 鼠标右键按下：舞台坐标 */
     onPoint: (x: number, y: number) => void = () => { };
+    /** 鼠标左键按下（只有电脑上有）：舞台坐标 */
+    onPrimaryDown: (x: number, y: number) => void = () => { };
     /** 鼠标滚轮：Laya 事件的 delta */
     onWheel: (delta: number) => void = () => { };
     /** 触屏拖动转镜头：本次移动的像素（已按屏幕大小归一） */
@@ -97,25 +101,57 @@ export class InputMap {
     /** 触屏双指缩放：两指距离的比值（> 1 = 张开） */
     onPinch: (ratio: number) => void = () => { };
 
-    private keys = defaultKeys();
-    private moveKeys = defaultMoveKeys();
+    private keys: [InputAction, number[]][];
+    private moveKeys: { up: number[]; down: number[]; left: number[]; right: number[] };
+    private touchButtons: readonly TouchBinding[];
     private binds = new Map<InputAction, Binding[]>();
+    /** 鼠标左键是否按着。Laya 没有查询鼠标按键状态的接口，自己记：按下置 true，松开、移出画布、窗口失焦置 false */
+    private primaryDown = false;
+    /** 电脑上挂了原生监听的画布（destroy 时移除）；手机上为 null */
+    private canvas: HTMLCanvasElement | null = null;
+    private readonly onContextMenu = (e: Event) => e.preventDefault();
+    private readonly onCanvasLeave = () => { this.primaryDown = false; };
 
     /**
-     * @param touch 触屏控件；电脑上传 null，改为监听舞台的鼠标按下。
-     * 监听注册顺序和拆分前一致：触屏控件（已在外面创建）或鼠标按下 → 滚轮 → 键盘
+     * @param bindings 键位表和触屏按钮表（data/Input.ts 的 INPUT_BINDINGS）
+     * @param touch 触屏控件；电脑上传 null，改为监听舞台的鼠标左右键。
+     * 监听注册顺序和拆分前一致：触屏控件（已在外面创建）或鼠标左键按下 → 滚轮 → 键盘；0.6 新增的鼠标监听排在最后
      */
-    constructor(private touch: TouchInput | null) {
+    constructor(bindings: InputBindings, private touch: TouchInput | null) {
+        this.keys = bindings.keys.map(b => [b.action, resolveKeys(b.keys, b.action)] as [InputAction, number[]]);
+        const m = bindings.move;
+        this.moveKeys = {
+            up: resolveKeys(m.up, "move.up"), down: resolveKeys(m.down, "move.down"),
+            left: resolveKeys(m.left, "move.left"), right: resolveKeys(m.right, "move.right"),
+        };
+        this.touchButtons = bindings.touch;
         if (touch) {
             touch.onTap = (x, y) => this.onPoint(x, y);
             touch.onRotate = (dx, dy) => this.onRotate(dx, dy);
             touch.onPinch = ratio => this.onPinch(ratio);
             touch.onPress = id => this.pressButton(id);
         } else {
-            Laya.stage.on(Laya.Event.MOUSE_DOWN, this, () => this.onPoint(Laya.stage.mouseX, Laya.stage.mouseY));
+            // Laya 只在左键时派发 MOUSE_DOWN / MOUSE_UP，右键派发的是 RIGHT_MOUSE_DOWN / RIGHT_MOUSE_UP
+            Laya.stage.on(Laya.Event.MOUSE_DOWN, this, () => {
+                this.primaryDown = true;
+                this.onPrimaryDown(Laya.stage.mouseX, Laya.stage.mouseY);
+            });
         }
         Laya.stage.on(Laya.Event.MOUSE_WHEEL, this, (e: Laya.Event) => this.onWheel(e.delta));
         Laya.stage.on(Laya.Event.KEY_DOWN, this, (e: Laya.Event) => this.pressKey(e.keyCode));
+        if (!touch) this.listenMouse();
+    }
+
+    /**
+     * 鼠标左键现在是否按着（手机上总是 false）。
+     * 引擎 3.4.2 在画布 pointerdown 时 setPointerCapture，按住拖出画布时浏览器可能不发 mouseleave，
+     * 所以这里再检查鼠标是否还在舞台范围内，出界就当作松开
+     */
+    get primaryHeld(): boolean {
+        if (!this.primaryDown) return false;
+        const x = Laya.stage.mouseX, y = Laya.stage.mouseY;
+        if (x < 0 || y < 0 || x > Laya.stage.width || y > Laya.stage.height) this.primaryDown = false;
+        return this.primaryDown;
     }
 
     /** 这个动作现在是否按住（键盘任一绑定键按下，或对应的触屏按钮按着） */
@@ -127,7 +163,7 @@ export class InputMap {
         }
         const t = this.touch;
         if (!t) return false;
-        for (const [a, id] of TOUCH_BUTTONS) if (a === action && t.held(id)) return true;
+        for (const b of this.touchButtons) if (b.action === action && t.held(b.id)) return true;
         return false;
     }
 
@@ -165,7 +201,34 @@ export class InputMap {
 
     destroy() {
         Laya.stage.offAllCaller(this);
+        if (this.canvas) {
+            this.canvas.removeEventListener("contextmenu", this.onContextMenu);
+            this.canvas.removeEventListener("mouseleave", this.onCanvasLeave);
+            this.canvas = null;
+        }
+        this.primaryDown = false;
         this.binds.clear();
+    }
+
+    /**
+     * 电脑上的右键、左键松开、失焦、右键菜单（0.6 新增）。
+     * - 右键按下 → onPoint（原来左键的寻路 / 点树砍树）
+     * - 左键松开、窗口失焦（舞台 BLUR）、鼠标移出画布 → 停止连射。
+     *   移出画布听原生 mouseleave：Laya 的 MOUSE_OUT 是节点级的翻出事件，不保证派发到舞台
+     * - 画布上屏蔽浏览器右键菜单。引擎 3.4.2 初始化时也设了 canvas.oncontextmenu，这里再挂一个自己的，destroy 时移除
+     */
+    private listenMouse() {
+        // Laya 对左键以外的所有按键（中键、侧键）都派发 RIGHT_MOUSE_DOWN，只认右键，保持中键无操作（和原来一样）
+        Laya.stage.on(Laya.Event.RIGHT_MOUSE_DOWN, this, (e: Laya.Event) => {
+            if (e.button === RIGHT_BUTTON) this.onPoint(Laya.stage.mouseX, Laya.stage.mouseY);
+        });
+        Laya.stage.on(Laya.Event.MOUSE_UP, this, () => { this.primaryDown = false; });
+        Laya.stage.on(Laya.Event.BLUR, this, () => { this.primaryDown = false; });
+        const canvas = Laya.Browser.mainCanvas ? Laya.Browser.mainCanvas.source : null;
+        if (!canvas) return;
+        canvas.addEventListener("contextmenu", this.onContextMenu);
+        canvas.addEventListener("mouseleave", this.onCanvasLeave);
+        this.canvas = canvas;
     }
 
     private pressKey(code: number) {
@@ -173,7 +236,7 @@ export class InputMap {
     }
 
     private pressButton(id: string) {
-        for (const [a, b] of TOUCH_BUTTONS) if (b === id) this.fire(a);
+        for (const b of this.touchButtons) if (b.id === id) this.fire(b.action);
     }
 
     private fire(action: InputAction) {

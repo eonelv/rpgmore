@@ -1,5 +1,5 @@
 /**
- * 砍树：点树走过去砍、按住 F / 砍树按钮砍面前的树、冷却、砍树计数。
+ * 砍树：点树走过去砍（右键 / 手机轻点）、按住 E / 砍树按钮砍面前的树、冷却、砍树计数。
  * 由 0.3 从 Main.ts 拆出（walkToChop、chopNearby、chop、updateChop、chopTarget、chopCooldown、chopCount），逻辑和数值不变。
  * 格子改动之后的画面重建、重新寻路在 CellEdits（监听 cellChanged）。
  */

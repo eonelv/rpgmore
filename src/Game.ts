@@ -2,17 +2,19 @@
  * 组装根（实现计划 §2.2、§4.1）：创建各系统、注入依赖、接线，并按固定顺序每帧调用各系统的 update。
  * 这里只做接线，不写游戏规则；每个功能在各自的类里。由 0.3 从 Main.ts 拆出。
  *
- * 操作（键位见 core/InputMap，0.6 之前保持原样）：
- *   鼠标左键点击地面 → 主角自动寻路；点击小地图/大地图 → 寻路到地图上对应的位置；点击树 → 走过去砍掉；
- *   按住 F 砍面前的树；WASD 直接移动；滚轮缩放；J / 空格 射箭（按住连射，自动瞄准附近最近的怪物）；
+ * 操作（键位表见 data/Input，鼠标分工见 game/actors/PlayerInput；0.6 按设计 19 §2.1 迁移）：
+ *   鼠标右键点击地面 → 主角自动寻路；右键点击树 → 走过去砍掉；左键或右键点击小地图/大地图 → 寻路到地图上对应的位置；
+ *   左键点 3D 世界 / J 射箭（按住连射，自动瞄准附近最近的怪物）；按住 E 砍面前的树；空格翻滚、F 喝药（阶段 1 实现）；
+ *   WASD 直接移动；滚轮缩放；
  *   G 键自动前往 1~2 公里外的随机地点（测试长距离分段寻路和流式加载）；H 键沿山路去最近的山顶（在山顶再按去下一座）；
  *   M 键切换小地图/大地图。
- * 手机：左手边摇杆移动，其他区域拖动旋转镜头、双指缩放、轻点同鼠标左键；右下角攻击 / 砍树 / 去山顶 / 去远方按钮。
+ * 手机：左手边摇杆移动，其他区域拖动旋转镜头、双指缩放、轻点同鼠标右键（地图、树、地面寻路，0.6 之前的左键行为）；右下角攻击 / 砍树 / 去山顶 / 去远方按钮。
  * 刷怪点：在场景里任意位置放挂了 SpawnPoint 组件的节点，启动时自动收集。
  */
 import { registerReadout } from "./core/Debug";
 import { GameClock } from "./core/GameClock";
 import { InputMap } from "./core/InputMap";
+import { INPUT_BINDINGS } from "./data/Input";
 import { LocalBackend, SaveManager } from "./core/Save";
 import { SpawnCollector } from "./editor/SpawnCollector";
 import { MonsterManager } from "./game/actors/MonsterManager";
@@ -137,10 +139,10 @@ export class Game {
         });
         this.hurtFlash = new HurtFlash();
 
-        // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标按下
+        // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标左右键。键位表在 data/Input
         const blocked = (x: number, y: number) => !!this.debugPanel && this.debugPanel.hitTestPoint(x, y);
         if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight());
-        this.input = new InputMap(this.touch);
+        this.input = new InputMap(INPUT_BINDINGS, this.touch);
         this.debugPanel = RenderDebugPanel.create(this.chunks, camera, this.weather, this.input);
 
         // 玩法控制器
@@ -172,7 +174,7 @@ export class Game {
      * 顺序和拆分前的 Main.onUpdate 逐行一致：
      *  1. 移动（WASD / 摇杆 / 沿路径走、分段寻路续接）  PlayerMovement
      *  2. 砍树（冷却、走到树旁边后砍）                  ChopController
-     *  3. 按键轮询（按住砍树、按住射箭）                PlayerInput
+     *  3. 按键轮询（按住砍树、按住射箭 / 左键连射）      PlayerInput
      *  4. 寻路队列                                      PathService
      *  5. 怪物                                          MonsterManager
      *  6. 主角动作 / 放箭                               PlayerCombat（Player.animate）

@@ -8,7 +8,8 @@
     "test": "tsx test/run.ts",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit -p ../tsconfig.json",
     "balance": "tsx balanceSim.ts",
-    "check": "tsx configCheck.ts"
+    "check": "tsx configCheck.ts",
+    "typecheck:ts49": "node \"C:/Program Files/LayaAirIDE/resources/node_modules/typescript/bin/tsc\" --noEmit -p ../tsconfig.json"
   },
   "devDependencies": {
     "tsx": "4.23.15",

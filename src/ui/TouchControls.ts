@@ -1,5 +1,7 @@
-/** 屏幕右下角操作区的按钮 */
-export type TouchButton = "attack" | "chop" | "far" | "peak";
+import { TOUCH_BUTTONS, TouchButtonId } from "../data/Input";
+
+/** 屏幕右下角操作区的按钮（id 和文字来自 data/Input 的 TOUCH_BUTTONS，和 InputMap 读的是同一张表） */
+export type TouchButton = TouchButtonId;
 
 interface Btn { id: TouchButton; label: string; x: number; y: number; r: number; view: Laya.Sprite; text: Laya.Text; held: number | null }
 
@@ -64,8 +66,7 @@ export class TouchControls {
         this.root.mouseEnabled = false;
         this.root.addChild(this.stickBase);
         this.root.addChild(this.stickKnob);
-        const defs: [TouchButton, string][] = [["attack", "攻击"], ["chop", "砍树"], ["peak", "去山顶"], ["far", "去远方"]];
-        for (const [id, label] of defs) {
+        for (const { id, label } of TOUCH_BUTTONS) {
             const view = new Laya.Sprite();
             const text = new Laya.Text();
             text.text = label;

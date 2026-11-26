@@ -6,6 +6,8 @@
  * 显存：构建时每个顶点是 10 或 12 个 float，上传前压缩成 20 / 28 字节
  * （位置 3×float、法线 4×int8、颜色 4×uint8、UV 2×float），比全用 float 的 40 / 48 字节少四成。
  */
+import type { RGB } from "../core/Types";
+
 const FLOATS_PER_VERTEX = 10;
 const MAX_VERTS = 65000;
 
@@ -43,7 +45,7 @@ function toByte(v: number): number {
     return v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255);
 }
 
-export type RGB = [number, number, number];
+export type { RGB };
 const ZERO_UV = [0, 0, 0, 0, 0, 0];
 const ONE_ALPHA = [1, 1, 1];
 const ZERO_UV8 = [0, 0, 0, 0, 0, 0, 0, 0];

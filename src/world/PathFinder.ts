@@ -1,3 +1,4 @@
+import type { Vec2 } from "../core/Types";
 import { NavGrid } from "./NavGrid";
 import { CELL, CHUNK_CELLS } from "./WorldConfig";
 
@@ -12,7 +13,7 @@ import { CELL, CHUNK_CELLS } from "./WorldConfig";
  * 分帧：每个请求每次 step() 最多展开固定数量的节点，PathService 按每帧时间预算推进队列。
  */
 
-export interface Vec2 { x: number; z: number; }
+export type { Vec2 };
 
 export interface PathResult {
     ok: boolean;

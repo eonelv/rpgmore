@@ -1,12 +1,13 @@
 /**
- * 主角的输入分发：把 InputMap 的动作接到各系统（由 0.3 从 Main.ts 拆出，逻辑不变）。
- * - 每帧轮询：按住 interact（F / 砍树按钮）连续砍；按住 attack（J / 空格 / 攻击按钮）连续射箭
- * - 按下：debugFar（G / 去远方）、debugPeak（H / 去山顶）、map（M）
- * - 点击（鼠标左键 / 手机轻点）的优先级：DEBUG 面板 > 小地图/大地图 > 树 > 地面
+ * 主角的输入分发：把 InputMap 的动作接到各系统（由 0.3 从 Main.ts 拆出；0.6 按设计 19 §2.1、计划修订 #36 改键位）。
+ * - 每帧轮询：按住 interact（E / 砍树按钮）连续砍；按住 attack（J / 攻击按钮）或按住鼠标左键（点在 3D 世界里按下的）连续射箭
+ * - 按下：debugFar（G / 去远方）、debugPeak（H / 去山顶）、map（M）；dodge（空格）、potion（F）先空实现，只提示一次
+ * - 手机轻点 / 鼠标右键的优先级：DEBUG 面板 > 小地图/大地图 > 树 > 地面（和原来的左键一样）
+ * - 鼠标左键的优先级：DEBUG 面板（不处理） > 小地图/大地图（寻路） > 3D 世界（射箭，按住连射）
  * - 滚轮、拖动、双指缩放 → 镜头
  * 小地图属于 ui/，这里只认 MapControl 结构，不 import ui/。
  */
-import { InputMap } from "../../core/InputMap";
+import { InputAction, InputMap } from "../../core/InputMap";
 import { CameraRig } from "../../world/CameraRig";
 import { Vec2 } from "../../world/PathFinder";
 import { CELL } from "../../world/WorldConfig";
@@ -22,7 +23,18 @@ export interface MapControl {
     toggle(): void;
 }
 
+/** 阶段 1 才实现的动作：按下时只提示一次，不改任何游戏状态 */
+const PENDING_HINTS: [InputAction, string][] = [
+    ["dodge", "翻滚将在阶段 1 实现"],
+    ["potion", "喝药将在阶段 1 实现"],
+];
+
 export class PlayerInput {
+    /** 这次按住的鼠标左键是在 3D 世界里按下的（按在地图或 DEBUG 面板上的不算射击） */
+    private shooting = false;
+    /** 已经提示过的未实现动作 */
+    private hinted = new Set<InputAction>();
+
     /**
      * @param blocked 这个舞台位置被别的界面占了（DEBUG 面板），点击不寻路
      */
@@ -30,29 +42,52 @@ export class PlayerInput {
         private chop: ChopController, private combat: PlayerCombat, private travel: DebugTravel,
         private map: MapControl, private blocked: (x: number, y: number) => boolean) {
         input.onPoint = (x, y) => this.onClick(x, y);
+        input.onPrimaryDown = (x, y) => this.onPrimaryDown(x, y);
         input.onWheel = delta => camera.wheel(delta);
         input.onRotate = (dx, dy) => camera.rotate(dx, dy);
         input.onPinch = ratio => camera.pinch(ratio);
         input.bind("debugFar", this, () => travel.travelFar());
         input.bind("debugPeak", this, () => travel.climbNearestPeak());
         input.bind("map", this, () => map.toggle());
+        for (const [action, hint] of PENDING_HINTS) input.bind(action, this, () => this.hintOnce(action, hint));
     }
 
     /** 每帧轮询按住的动作（顺序和原来一样：先砍树，后射箭） */
     update() {
-        if (this.input.held("interact")) this.chop.chopNearby();   // 按住 F / 砍树按钮 连续砍
-        if (this.input.held("attack")) this.combat.attack();       // 按住 J / 空格 / 攻击按钮 连续射箭
+        if (this.input.held("interact")) this.chop.chopNearby();   // 按住 E / 砍树按钮 连续砍
+        if (!this.input.primaryHeld) this.shooting = false;
+        // 按住 J / 攻击按钮 / 鼠标左键（在 3D 世界里按下的）连续射箭
+        if (this.input.held("attack") || this.shooting) this.combat.attack();
     }
 
     destroy() {
         this.input.unbindAll(this);
         this.input.onPoint = () => { };
+        this.input.onPrimaryDown = () => { };
         this.input.onWheel = () => { };
         this.input.onRotate = () => { };
         this.input.onPinch = () => { };
     }
 
-    /** 鼠标左键 / 手机轻点：(x, y) 是舞台坐标 */
+    /**
+     * 鼠标左键按下：(x, y) 是舞台坐标。DEBUG 面板上不处理；地图上寻路（和原来一样）；
+     * 3D 世界里开始射箭，之后每帧在 update 里按住连射，松开为止
+     */
+    private onPrimaryDown(x: number, y: number) {
+        this.shooting = false;
+        if (this.blocked(x, y)) return;
+        const mapHit = this.map.pick(x, y);
+        if (mapHit) { this.navigator.walkTo(mapHit); return; }
+        this.shooting = true;
+    }
+
+    private hintOnce(action: InputAction, hint: string) {
+        if (this.hinted.has(action)) return;
+        this.hinted.add(action);
+        console.log(`[输入] ${hint}`);
+    }
+
+    /** 手机轻点 / 鼠标右键：(x, y) 是舞台坐标 */
     private onClick(x: number, y: number) {
         // 点在排查帧率的按钮上：不寻路
         if (this.blocked(x, y)) return;
