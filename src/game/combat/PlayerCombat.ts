@@ -2,15 +2,14 @@
  * 主角射箭：按攻击键时停下、锁定射程内最近的怪物、转身拉弓；拉满松手时再瞄一次并放箭。
  * 由 0.3 从 Main.ts 拆出（attack、faceTarget、releaseArrow、atkTarget、muzzle、ATTACK_RANGE），逻辑和数值不变。
  */
+// 自动瞄准距离 ATTACK_RANGE 是玩法数值，0.4 移到 data/Player.ts
+import { ATTACK_RANGE } from "../../data/Player";
 import { Monster } from "../actors/Monster";
 import { MonsterManager } from "../actors/MonsterManager";
 import { Player } from "../actors/Player";
 import { PlayerNavigator } from "../actors/PlayerNavigator";
 import { ArrowManager } from "../../world/Projectiles";
 import { groundY } from "../../world/WorldGen";
-
-/** 射箭时自动瞄准这个距离内最近的怪物（米） */
-const ATTACK_RANGE = 26;
 
 export class PlayerCombat {
     /** 开始拉弓时调用（在取消路径之前）。原来 attack 会清空砍树目标，由组装根接到 ChopController.cancel */

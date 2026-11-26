@@ -9,9 +9,9 @@
  */
 import { events } from "../core/GameEvents";
 import { BackupResult, SaveBackend, SaveFile, SaveManager } from "../core/Save";
+// 自动保存间隔 AUTOSAVE_MS 是玩法数值，0.4 移到 data/Balance.ts
+import { AUTOSAVE_MS } from "../data/Balance";
 
-/** 自动保存的间隔（毫秒） */
-const AUTOSAVE_MS = 60 * 1000;
 /** 本地存档用的槽 */
 const SAVE_SLOT = 0;
 

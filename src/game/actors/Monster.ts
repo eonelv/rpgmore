@@ -2,11 +2,11 @@
  * 怪物：闲逛、追击、扔石头、挨打抖动（由 0.2 从 world/Actors.ts 拆出）。
  * 实现 world/Targets.ts 的 ArrowTarget，箭的追踪和命中判定只通过这个接口读怪物。
  */
+import { HIT_SHAKE, THROW_WINDUP, UnitDef } from "../../data/Units";
 import { Mover } from "../../world/Mover";
 import { NavGrid } from "../../world/NavGrid";
 import { PathService, Vec2 } from "../../world/PathFinder";
 import { ArrowTarget } from "../../world/Targets";
-import { UnitDef } from "../../world/UnitDefs";
 import { groundY } from "../../world/WorldGen";
 
 /** 纯色材质。怪物身体和眼睛用，MonsterManager 给每种怪物建闲逛/追击两种颜色时也用，所以导出 */
@@ -19,10 +19,7 @@ export function makeMat(r: number, g: number, b: number): Laya.BlinnPhongMateria
 
 type MonsterState = "idle" | "wander" | "chase";
 
-/** 挨打后抖动的时长（秒） */
-const HIT_SHAKE = 0.18;
-/** 扔石头前的蓄力时长（秒）：身体往下压再弹起，提示玩家该躲了 */
-const THROW_WINDUP = 0.4;
+// 挨打抖动时长 HIT_SHAKE、扔石头蓄力时长 THROW_WINDUP 是玩法数值，0.4 移到 data/Units.ts
 
 /** 所有怪物共用的网格，避免每只怪物各建一份 */
 let shared: { body: Laya.Mesh; eye: Laya.Mesh; eyeMat: Laya.Material } | null = null;

@@ -1,5 +1,5 @@
 import { SpawnInfo, spawnPosition } from "../world/Spawns";
-import { UNIT_ENUM, unitDef } from "../world/UnitDefs";
+import { UNIT_ENUM, unitDef } from "../data/Units";
 import { groundY } from "../world/WorldGen";
 import { editorNav } from "./EditorNav";
 

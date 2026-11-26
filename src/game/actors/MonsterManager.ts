@@ -8,7 +8,7 @@ import { NavGrid } from "../../world/NavGrid";
 import { PathService, Vec2 } from "../../world/PathFinder";
 import { SpawnRegistry, spawnPosition } from "../../world/Spawns";
 import { TargetSource } from "../../world/Targets";
-import { RANDOM_KIND, unitDef } from "../../world/UnitDefs";
+import { RANDOM_KIND, unitDef } from "../../data/Units";
 import { CELL, CHUNK_CELLS, SEED, chunkKey } from "../../world/WorldConfig";
 import { Monster, makeMat } from "./Monster";
 

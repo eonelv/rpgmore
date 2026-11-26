@@ -1,7 +1,7 @@
 import { cellColor } from "../world/ChunkRenderer";
 import { Vec2 } from "../world/PathFinder";
 import { SpawnInfo } from "../world/Spawns";
-import { rgbToCss, unitDef } from "../world/UnitDefs";
+import { rgbToCss, unitDef } from "../data/Units";
 import { NavGrid } from "../world/NavGrid";
 import { CELL, CHUNK_CELLS, CHUNK_SIZE, Cell, chunkKey } from "../world/WorldConfig";
 import { areaKeyAt, isNamedArea, newPlaceInfo, placeAt } from "../world/Areas";

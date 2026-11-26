@@ -1,15 +1,16 @@
 /**
- * balanceSim 公式测试，对照设计/02-角色成长与数值.md 的表格和验算。
- * 0.4 完成后，被测对象改为 src/data/Balance.ts，这里的期望值不变。
+ * 数值公式测试：被测对象是 src/data/Balance.ts（任务 0.4 起），对照设计/02-角色成长与数值.md 的表格和验算。
+ * §4.1 四个验算用 balanceSim.ts 的 check()（它只组合 Balance.ts 的公式）。期望值和 0.5 时完全相同。
  */
 import { test, assert, near } from "./run.ts";
 import {
   g, baseAtk, stdAtk, baseHp, stdHp, stdDef, baseDef,
   monsterHp, monsterAtk, damageReduction, damage,
   levelFactorPlayerHit, levelFactorMonsterHit,
-  xpToNext, totalXp, monsterXp, xpDecay, check,
+  xpToNext, totalXp, monsterXp, xpDecay,
   BASE_CRIT_DMG,
-} from "../balanceSim.ts";
+} from "../../src/data/Balance.ts";
+import { check } from "../balanceSim.ts";
 
 // 期望值是设计文档里的原始数字，故意放在测试文件里，不和被测代码放在一起（复核意见 0.5 #3）
 /** 设计 02 §3 表格里写的数字：[L, g, 基础攻击, 标准攻击, 基础生命, 标准生命, 标准防御] */

@@ -2,25 +2,14 @@
  * 主角：卡通弓手。射箭动作的时间轴、血量和回血（由 0.2 从 world/Actors.ts 拆出）。
  */
 import { events } from "../../core/GameEvents";
+import { ATTACK_FIRE, ATTACK_HOLD, ATTACK_RAISE, ATTACK_TIME, PLAYER_HP, PLAYER_SPEED, REGEN_DELAY, REGEN_RATE } from "../../data/Player";
 import { ArcherModel, DRAW_MAX } from "../../world/Archer";
 import { Mover } from "../../world/Mover";
 import { NavGrid } from "../../world/NavGrid";
 import { Vec2 } from "../../world/PathFinder";
 import { groundY } from "../../world/WorldGen";
 
-/** 一次射箭动作的时间轴（秒）：举弓 → 拉满 → ATTACK_FIRE 时松手 → 收弓，ATTACK_TIME 后可以射下一箭 */
-const ATTACK_RAISE = 0.12;
-const ATTACK_FIRE = 0.28;
-const ATTACK_HOLD = 0.42;
-const ATTACK_TIME = 0.6;
-
-/** 主角的血量；被石头砸中扣 1 点，最少剩 1 点（打不死） */
-const PLAYER_HP = 10;
-/** 多久没挨打开始回血（秒），之后每秒回多少 */
-const REGEN_DELAY = 3;
-const REGEN_RATE = 1;
-/** 主角移动速度（米/秒）。原来是 7，验证区域地貌时临时加快一倍，验证完改回 7 */
-const PLAYER_SPEED = 14;
+// 生命、回血、移动速度、射箭节奏是玩法数值，0.4 移到 data/Player.ts
 
 /** 主角：卡通弓手 */
 export class Player extends Mover {
