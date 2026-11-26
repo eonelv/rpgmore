@@ -1,7 +1,7 @@
-import { Monster, MonsterManager } from "./Actors";
 import { actorMaterial, arrowMesh } from "./Archer";
 import { MeshBuilder, RGB } from "./MeshBuilder";
 import { NavGrid } from "./NavGrid";
+import { ArrowTarget, TargetSource } from "./Targets";
 import { CELL, Cell } from "./WorldConfig";
 import { groundY } from "./WorldGen";
 
@@ -262,7 +262,7 @@ function closestOnSegment(x0: number, y0: number, z0: number, dx: number, dy: nu
 interface Arrow extends Ballistic {
     node: Laya.MeshSprite3D;
     /** 追踪的目标（射出时锁定的怪物）：每帧按它当前位置重新瞄准落点，弧线保持平滑 */
-    target: Monster | null;
+    target: ArrowTarget | null;
     age: number;
     /** 离上一颗拖尾粒子飞了多远 */
     sinceTrail: number;
@@ -277,11 +277,11 @@ export class ArrowManager {
     private scale = new Laya.Vector3(ARROW_SCALE, ARROW_SCALE, ARROW_SCALE);
     private step = [0, 0, 0];
 
-    constructor(private scene: Laya.Scene3D, private nav: NavGrid, private monsters: MonsterManager,
+    constructor(private scene: Laya.Scene3D, private nav: NavGrid, private monsters: TargetSource,
         private particles: ParticlePool) { }
 
     /** 从 from 抛射一支箭，落到 (tx,ty,tz)；target 不为空时落点会跟着它移动 */
-    fire(from: Laya.Vector3, tx: number, ty: number, tz: number, target: Monster | null) {
+    fire(from: Laya.Vector3, tx: number, ty: number, tz: number, target: ArrowTarget | null) {
         const node = new Laya.MeshSprite3D(arrowMesh());
         node.meshRenderer.sharedMaterial = actorMaterial();
         node.meshRenderer.castShadow = false;
@@ -329,8 +329,8 @@ export class ArrowManager {
         const dx = st[0] / len, dy = st[1] / len, dz = st[2] / len;
 
         // 这一帧飞过的线段上，最先碰到的怪物
-        let hit: Monster | null = null, hitS = len;
-        for (const m of this.monsters.monsters) {
+        let hit: ArrowTarget | null = null, hitS = len;
+        for (const m of this.monsters.targets) {
             const [s, d2] = closestOnSegment(x0, y0, z0, dx, dy, dz, len, m.pos.x, m.centerY, m.pos.z);
             const r = m.def.size * 0.6 + 0.2;
             if (d2 <= r * r && s <= hitS) { hit = m; hitS = s; }
