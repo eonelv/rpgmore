@@ -6,6 +6,8 @@ const ENTER_MARGIN = 8;
 const FADE_IN = 0.5, HOLD = 2.2, FADE_OUT = 1.0;
 /** 只换了小地名时的提示短一些 */
 const PLACE_HOLD = 1.6;
+/** 一次性操作提示（hint）的停留时间（秒），比地名长，留时间读完 */
+const HINT_HOLD = 4;
 
 /**
  * 进入区域时屏幕上方的提示：
@@ -66,6 +68,17 @@ export class AreaBanner {
         const m = ENTER_MARGIN;
         return placeKeyAt(wx - m, wz) === key && placeKeyAt(wx + m, wz) === key &&
             placeKeyAt(wx, wz - m) === key && placeKeyAt(wx, wz + m) === key;
+    }
+
+    /**
+     * 一行小字的一次性提示（批次 1.10 接线：第一次触摸时的操作说明）。复用地名小字那一行，和地名同样淡入淡出；
+     * 之后进入新地名时会被地名替换
+     */
+    hint(text: string) {
+        this.title.text = "";
+        this.sub.text = text;
+        this.hold = HINT_HOLD;
+        this.t = 0;
     }
 
     /** 每帧调用 */

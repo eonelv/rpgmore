@@ -16,6 +16,7 @@ import { registerReadout } from "./core/Debug";
 import { GameClock } from "./core/GameClock";
 import { events } from "./core/GameEvents";
 import { InputMap } from "./core/InputMap";
+import { quality } from "./core/Quality";
 import { TimeScale } from "./core/TimeScale";
 import { SFX_LIST } from "./data/Audio";
 import { INPUT_BINDINGS } from "./data/Input";
@@ -118,6 +119,7 @@ export class Game {
     private playerInput: PlayerInput;
     private cellEdits: CellEdits;
     private unregisterTime: () => void = () => { };
+    private unregisterQuality: () => void = () => { };
     /** start 完成前为 false（还在等 shader 加载） */
     private ready = false;
     /** 已经 destroy：start 里每个 await 之后检查，加载期间被销毁时不再创建系统、注册监听和定时器 */
@@ -130,6 +132,8 @@ export class Game {
         const scene = this.scene3D, camera = this.camera;
         // 音频越早越好：构造时只挂手势监听（第一次触摸 / 点击时解锁），不出声（1.9 集成说明）
         this.audio = new AudioSystem(SFX_LIST);
+        // 画质档位（1.10a）：各同屏上限按档位取值；这里立即检测并注册 DEBUG 读数
+        this.unregisterQuality = quality.init();
         this.sfx = new SfxRouter(this.audio);
         // 雾和背景同色，远处的块在雾中淡入，看不到加载边界。
         // 雾色、雾距离、环境光每帧由 Weather 按主角所在的地貌设置
@@ -188,6 +192,8 @@ export class Game {
         const blocked = (x: number, y: number) => !!this.debugPanel && this.debugPanel.hitTestPoint(x, y);
         if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight());
         this.input = new InputMap(INPUT_BINDINGS, this.touch);
+        // 触屏笔记本（1.11，规则 A）：第一次手指触摸时提示操作方式
+        this.input.onFirstTouch = () => this.banner.hint("检测到触屏：轻点地面寻路、点树砍树");
         this.debugPanel = RenderDebugPanel.create(this.chunks, camera, this.weather, this.input);
 
         // 玩法控制器
@@ -202,6 +208,8 @@ export class Game {
         this.combat.onAttack = () => this.chop.cancel();
         // 子弹时间（1.2 的极限闪避）
         this.combat.time = this.timeScale;
+        // 主角倒地时追击的怪全部放弃（1.10a）
+        this.monsters.playerState = this.player;
         // 战斗规则（批次 B）：箭伤 resolver、扑咬和石头的无敌判断、怪物前摇提醒主角、升级后更新怪物看到的主角属性
         this.rules = new CombatRules(this.player, this.monsters, this.combat, this.progression);
         this.arrows.resolver = this.rules.resolveArrow;
@@ -223,6 +231,8 @@ export class Game {
         this.life.onRevive = () => {
             this.navigator.cancel();
             this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
+            // 镜头直接对准复活点，不从死亡地点插值过去（1.10b，计划修订 #68）
+            this.cameraRig.snap(this.player.pos);
         };
         // 状态条（1.8）：要用 combat.energy 和 life，所以放在它们之后；受击方向读镜头 yaw。图层顺序由 ui/Layers 的 zOrder 决定
         this.playerBars = new PlayerBars({
@@ -317,6 +327,7 @@ export class Game {
         this.ready = false;
         this.autoSave?.destroy();
         this.unregisterTime();
+        this.unregisterQuality();
         this.xpRewards?.destroy();
         this.sfx?.destroy();
         this.audio?.destroy();
