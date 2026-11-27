@@ -15,7 +15,7 @@
  *
  * 时间：update 传玩法 dt（gdt = timeScale.scaled(dt)，实现计划 §3.1 第 11 条），回血、倒地、标记倒计时都用它。
  * 分层：纯逻辑，不依赖 Laya；主角、钱包、标记显示都只认结构接口，不 import Player、Wallet（计划修订 #28）。
- * GameEvents 里还没有 playerDeath，死亡、复活、拾回用回调字段通知，由组装根转成事件。
+ * 死亡、复活、拾回用回调字段通知，由组装根转成事件（playerDeath、itemGained，批次 C 接线）。
  */
 import { registerReadout } from "../../core/Debug";
 import { events } from "../../core/GameEvents";

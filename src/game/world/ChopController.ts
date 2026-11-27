@@ -30,6 +30,7 @@ export class ChopController {
 
     /** 点击了一棵树：寻路到它旁边的可走格子，到达后砍掉 */
     walkToChop(gx: number, gz: number) {
+        if (this.player.dead) return;   // 倒地中不能砍树（批次 C，计划修订 #66）
         const p = this.player.pos;
         let best: Vec2 | null = null, bestD = Infinity;
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -46,6 +47,7 @@ export class ChopController {
     /** F 键：砍掉面前（或身边最近）的一棵树/灌木 */
     chopNearby() {
         const p = this.player;
+        if (p.dead) return;
         const pgx = Math.floor(p.pos.x / CELL), pgz = Math.floor(p.pos.z / CELL);
         // 先看面朝方向的格子
         const fx = Math.floor((p.pos.x + Math.sin(p.heading) * CELL) / CELL);
@@ -63,6 +65,7 @@ export class ChopController {
         const t = this.chopTarget;
         if (!t) return;
         const p = this.player;
+        if (p.dead) { this.chopTarget = null; return; }
         if (p.path.length || p.pending) return;   // 还在路上
         const d = Math.hypot((t.gx + 0.5) * CELL - p.pos.x, (t.gz + 0.5) * CELL - p.pos.z);
         if (d <= CELL * 1.6) {

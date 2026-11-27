@@ -17,8 +17,13 @@ import { Vec2 } from "./Types";
 
 /** 事件表：事件名 → 参数。阶段 0 只放已有行为需要的事件，其余按 §2.3 在后续阶段补上 */
 export interface EventMap {
-    /** 主角受到伤害。dmg 是实际扣掉的血量，hpAfter 是扣完后的生命 */
-    playerHurt: { dmg: number; hpAfter: number };
+    /**
+     * 主角受到伤害。dmg 是实际扣掉的血量，hpAfter 是扣完后的生命。
+     * from（可选，批次 C 接线，计划修订 #65）：伤害来源的水平位置（米），扑咬是怪物位置、投石是扔出点；受击方向指示用，没有时只泛红
+     */
+    playerHurt: { dmg: number; hpAfter: number; from?: Vec2 };
+    /** 主角死亡（1.7，批次 C 接线，计划修订 #66）。pos 是死亡位置（米），goldLost 是掉落的金币（留在遗落标记里） */
+    playerDeath: { pos: Vec2; goldLost: number };
     /**
      * 怪物被击杀。kind 是怪物种类 id；spawnId 是刷怪点 id，野生怪为 null；pos 是死亡位置（米）。
      * 以下为可选字段（阶段 1 批次 A 接线加入，计划修订 #49；由 1.4/1.5 填值，缺少时按默认处理）：
@@ -34,6 +39,8 @@ export interface EventMap {
     arrowFired: { charge: number; perfect: boolean };
     /** 蓄力满的一瞬间（1.2） */
     chargeFull: {};
+    /** 开始拉弓（普攻或蓄力，1.2；批次 C 接线加，拉弓音效用，计划修订 #67） */
+    bowDraw: {};
     /** 获得物品（1.6）。id 是物品 id（金币为 "gold"），count 数量，source 来源（例如 "loot"） */
     itemGained: { id: string; count: number; source: string };
     /** 某个格子的内容变了（例如树被砍掉）。cx/cz 是块坐标，gx/gz 是全局格子坐标 */

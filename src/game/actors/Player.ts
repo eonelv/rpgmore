@@ -102,14 +102,16 @@ export class Player extends Mover {
 
     /**
      * 被打中：扣 damage 点血（怪物按 Damage.calc 算好的伤害，任务 1.4）。扣到 0 时死亡（1.7）：打断蓄力、普攻、翻滚，放弃寻路路径。
+     * from 是伤害来源的水平位置（可选），复制一份放进事件。
      * 活着时每次调用都 emit playerHurt（PlayerLife 监听它重置脱战计时，hpAfter 为 0 时开始死亡流程）；已经死了的不再受伤、不发事件
      */
-    hurt(damage: number) {
+    hurt(damage: number, from?: Vec2) {
         if (this._dead) return;
         const before = this.hp;
         this.hp = Math.max(0, this.hp - (damage > 0 ? damage : 0));   // 负数、NaN 按 0 处理
         if (this.hp <= 0) this.die();
-        events.emit("playerHurt", { dmg: before - this.hp, hpAfter: this.hp });
+        // from：伤害来源的水平位置（批次 C 接线），受击方向指示用。事件对象每次新建：受击频率低（每秒几次），不进帧循环
+        events.emit("playerHurt", from ? { dmg: before - this.hp, hpAfter: this.hp, from: { x: from.x, z: from.z } } : { dmg: before - this.hp, hpAfter: this.hp });
     }
 
     /**

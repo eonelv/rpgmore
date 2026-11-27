@@ -60,8 +60,8 @@ export class MonsterManager implements TargetSource {
      * 只在命中时读，不每帧算
      */
     defender: Readonly<Stats> = playerStats(1);
-    /** 扑咬咬中主角时调用，dmg 是 Damage.calc 算好的伤害（组装根接到 Player.hurt） */
-    hurtPlayer: ((dmg: number) => void) | null = null;
+    /** 扑咬咬中主角时调用，dmg 是 Damage.calc 算好的伤害（组装根接到 Player.hurt）。from 是怪物位置的活引用，接收方要保存时先复制 */
+    hurtPlayer: ((dmg: number, from: Vec2) => void) | null = null;
     /**
      * 怪物开始攻击前摇时调用，timeToHit 是距离命中的秒数：扑咬和投石现在都只算前摇时长，投石的飞行时间还没加（计划修订 #62，任务 1.10）。
      * 组装根接到主角的 incomingHit（极限闪避，设计 01 §5；批次 B 接线）
@@ -181,7 +181,7 @@ export class MonsterManager implements TargetSource {
 
     private bite(m: Monster) {
         this.bites++;
-        if (this.hurtPlayer) this.hurtPlayer(this.attackDamage(m));
+        if (this.hurtPlayer) this.hurtPlayer(this.attackDamage(m), m.pos);
     }
 
     private throwRock(m: Monster, player: Vec2) {

@@ -4,24 +4,28 @@
  *
  * 操作（键位表见 data/Input，鼠标分工见 game/actors/PlayerInput；0.6 按设计 19 §2.1 迁移）：
  *   鼠标右键点击地面 → 主角自动寻路；右键点击树 → 走过去砍掉；左键或右键点击小地图/大地图 → 寻路到地图上对应的位置；
- *   左键点 3D 世界 / J 射箭（按住连射，自动瞄准附近最近的怪物）；按住 E 砍面前的树；空格翻滚、F 喝药（阶段 1 实现）；
+ *   左键点 3D 世界 / J 射箭（按住连射，自动瞄准附近最近的怪物）；K 蓄力；按住 E 砍面前的树；空格翻滚；Shift 冲刺；F 喝药；
  *   WASD 直接移动；滚轮缩放；
  *   G 键自动前往 1~2 公里外的随机地点（测试长距离分段寻路和流式加载）；H 键沿山路去最近的山顶（在山顶再按去下一座）；
  *   M 键切换小地图/大地图。
- * 手机：左手边摇杆移动，其他区域拖动旋转镜头、双指缩放、轻点同鼠标右键（地图、树、地面寻路，0.6 之前的左键行为）；右下角攻击 / 砍树 / 去山顶 / 去远方按钮。
+ * 手机：左手边摇杆移动，其他区域拖动旋转镜头、双指缩放、轻点同鼠标右键（地图、树、地面寻路，0.6 之前的左键行为）；右下角攻击 / 翻滚 / 药 / 砍树 / 去山顶 / 去远方按钮。
  * 刷怪点：在场景里任意位置放挂了 SpawnPoint 组件的节点，启动时自动收集。
  */
+import { AudioSystem } from "./core/Audio";
 import { registerReadout } from "./core/Debug";
 import { GameClock } from "./core/GameClock";
 import { events } from "./core/GameEvents";
 import { InputMap } from "./core/InputMap";
 import { TimeScale } from "./core/TimeScale";
+import { SFX_LIST } from "./data/Audio";
 import { INPUT_BINDINGS } from "./data/Input";
 import { LocalBackend, SaveManager } from "./core/Save";
 import { SpawnCollector } from "./editor/SpawnCollector";
+import { DeathMarkerView } from "./game/actors/DeathMarker";
 import { MonsterManager } from "./game/actors/MonsterManager";
 import { Player } from "./game/actors/Player";
 import { PlayerInput } from "./game/actors/PlayerInput";
+import { PlayerLife } from "./game/actors/PlayerLife";
 import { PlayerMovement } from "./game/actors/PlayerMovement";
 import { PlayerNavigator } from "./game/actors/PlayerNavigator";
 import { CombatRules } from "./game/combat/CombatRules";
@@ -32,14 +36,18 @@ import { XpRewards } from "./game/combat/XpRewards";
 import { Loot, LootBeams } from "./game/items/Loot";
 import { Wallet } from "./game/items/Wallet";
 import { AutoSave } from "./game/SaveManager";
+import { SfxRouter } from "./game/SfxRouter";
 import { CellEdits } from "./game/world/CellEdits";
 import { ChopController } from "./game/world/ChopController";
 import { DebugTravel } from "./game/world/DebugTravel";
 import { AreaBanner } from "./ui/AreaBanner";
 import { DamageText } from "./ui/DamageText";
+import { HitDirection } from "./ui/HitDirection";
 import { Hud } from "./ui/Hud";
 import { HurtFlash } from "./ui/HurtFlash";
+import { destroyUiLayers } from "./ui/Layers";
 import { Minimap } from "./ui/Minimap";
+import { PlayerBars } from "./ui/PlayerBars";
 import { RenderDebugPanel } from "./ui/RenderDebugPanel";
 import { TouchControls } from "./ui/TouchControls";
 import { CameraRig } from "./world/CameraRig";
@@ -71,6 +79,15 @@ export class Game {
     /** 战斗规则接线（批次 B）：箭伤、无敌判断、即将命中、升级后的主角属性、射箭事件 */
     private rules: CombatRules;
     private wallet = new Wallet();
+    /** 生存循环（1.7）：生命上限随等级、脱战回血、药瓶、死亡和复活、遗落标记 */
+    private life: PlayerLife;
+    private deathMarkerView: DeathMarkerView;
+    /** 音频（1.9）和事件 → 音效（批次 C） */
+    private audio: AudioSystem;
+    private sfx: SfxRouter;
+    /** 状态条、受击方向（1.8） */
+    private playerBars: PlayerBars;
+    private hitDir: HitDirection;
     private loot: Loot;
     private lootView: LootBeams;
     private hitFeedback: HitFeedback;
@@ -111,6 +128,9 @@ export class Game {
     /** 创建全部系统。创建顺序和拆分前的 Main.onStart 一致（场景节点、舞台节点、舞台事件的先后都不变） */
     async start() {
         const scene = this.scene3D, camera = this.camera;
+        // 音频越早越好：构造时只挂手势监听（第一次触摸 / 点击时解锁），不出声（1.9 集成说明）
+        this.audio = new AudioSystem(SFX_LIST);
+        this.sfx = new SfxRouter(this.audio);
         // 雾和背景同色，远处的块在雾中淡入，看不到加载边界。
         // 雾色、雾距离、环境光每帧由 Weather 按主角所在的地貌设置
         camera.clearFlag = Laya.CameraClearFlags.SolidColor;
@@ -140,7 +160,8 @@ export class Game {
         this.chunks.onChunkUnloaded = (cx, cz) => this.monsters.despawnForChunk(cx, cz);
 
         // 出生在大区 (0,0) 的主干道交汇处
-        this.player = new Player(scene, spawnWorldPoint(), this.nav);
+        const spawn = spawnWorldPoint();
+        this.player = new Player(scene, { x: spawn.x, z: spawn.z }, this.nav);
         this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
         // 先按出生点的地貌设好雾和环境光（不做时间过渡）
         this.weather.update(0, this.player.pos.x, this.player.pos.z);
@@ -189,6 +210,25 @@ export class Game {
         this.lootView = new LootBeams(scene);
         this.loot = new Loot({ player: this.player, wallet: this.wallet, view: this.lootView });
         this.loot.onPickup = (id, count, source) => events.emit("itemGained", { id, count, source });
+        // 生存循环（1.7）：死亡时取消寻路和砍树目标；复活在出生点，先同步建好周围的块（复活点可能离死亡地点很远）
+        this.deathMarkerView = new DeathMarkerView(scene);
+        this.life = new PlayerLife({ player: this.player, wallet: this.wallet, spawn, view: this.deathMarkerView });
+        this.playerInput.potions = this.life;
+        this.life.onItemGained = (id, count, source) => events.emit("itemGained", { id, count, source });
+        this.life.onDeath = (x, z, goldLost) => {
+            this.navigator.cancel();
+            this.chop.cancel();
+            events.emit("playerDeath", { pos: { x, z }, goldLost });
+        };
+        this.life.onRevive = () => {
+            this.navigator.cancel();
+            this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
+        };
+        // 状态条（1.8）：要用 combat.energy 和 life，所以放在它们之后；受击方向读镜头 yaw。图层顺序由 ui/Layers 的 zOrder 决定
+        this.playerBars = new PlayerBars({
+            player: this.player, progress: this.progression, wallet: this.wallet, energy: this.combat.energy, life: this.life,
+        });
+        this.hitDir = new HitDirection(this.player, this.cameraRig);
         // 格子改动：NavGrid.onCellChanged → cellChanged 事件 → 重建画面、小地图、重新寻路
         this.cellEdits = new CellEdits(this.nav, this.chunks, this.minimap, this.navigator, this.monsters);
 
@@ -196,6 +236,7 @@ export class Game {
         this.saves.register(this.clock);
         this.saves.register(this.progression);
         this.saves.register(this.wallet);
+        this.saves.register(this.life);
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
@@ -204,6 +245,7 @@ export class Game {
         if (this.destroyed) return;
         // 读档恢复了等级，但不会发 levelUp：按读档后的等级重算战斗属性
         this.rules.refresh();
+        this.life.refresh(this.progression.level);
 
         this.ready = true;
     }
@@ -220,6 +262,7 @@ export class Game {
      *  6. 主角动作 / 放箭                               PlayerCombat（Player.animate） gdt
      *  7. 箭                                            ArrowManager                 gdt
      *  8. 石头 / 受伤（→ playerHurt → HurtFlash 闪红）  RockManager → CombatRules.takeHit（翻滚无敌时不扣血）  edt
+     *  8b. 回血、倒地、复活、遗落标记（1.7）            PlayerLife（同一帧的致命伤先结算）           gdt
      *  9. 粒子                                          ParticlePool                 gdt
      * 10. 闪红淡出                                      HurtFlash                    dt
      * 11. 块加载                                        ChunkManager                 —
@@ -229,7 +272,7 @@ export class Game {
      * 14. 小地图                                        Minimap
      * 15. 横幅                                          AreaBanner
      * 16. 天气                                          Weather
-     * 17. HUD                                           Hud
+     * 17. HUD、状态条、受击方向（1.8）                 Hud、PlayerBars、HitDirection   dt
      * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）
      * 1.3 新增：帧开头 TimeScale.tick；伤害数字放在镜头之后（投影要用这一帧镜头的最终位置，含震动）。
      * dt 分工（实现计划 §3.1 第 11 条）：gdt = 玩法（只受顿帧）、edt = 敌人（顿帧 + 子弹时间）、dt = 真实时间
@@ -249,7 +292,8 @@ export class Game {
         p.tickIncoming(edt);
         this.combat.update(gdt);
         this.arrows.update(gdt);
-        this.rules.takeHit(this.rocks.update(edt, p.pos.x, p.centerY, p.pos.z));
+        this.rules.takeHit(this.rocks.update(edt, p.pos.x, p.centerY, p.pos.z), this.rocks.lastHitFrom);
+        this.life.update(gdt);
         this.particles.update(gdt);
         this.loot.update(gdt);
         this.hurtFlash.update(dt);
@@ -261,6 +305,8 @@ export class Game {
         this.banner.update(dt, p.pos.x, p.pos.z);
         this.weather.update(dt, p.pos.x, p.pos.z);
         this.hud.update(dt);
+        this.playerBars.update(dt);
+        this.hitDir.update(dt);
         this.clock.advance(dt);
         this.saves.addPlayTime(dt);
     }
@@ -272,6 +318,10 @@ export class Game {
         this.autoSave?.destroy();
         this.unregisterTime();
         this.xpRewards?.destroy();
+        this.sfx?.destroy();
+        this.audio?.destroy();
+        this.life?.destroy();
+        this.deathMarkerView?.destroy();
         this.rules?.destroy();
         this.loot?.destroy();
         this.lootView?.destroy();
@@ -283,11 +333,14 @@ export class Game {
         this.playerInput?.destroy();
         this.input?.destroy();
         this.hud?.destroy();
+        this.playerBars?.destroy();
+        this.hitDir?.destroy();
         this.hurtFlash?.destroy();
         this.minimap?.destroy();
         this.banner?.destroy();
         this.debugPanel?.destroy();
         this.touch?.destroy();
+        destroyUiLayers();
     }
 }
 

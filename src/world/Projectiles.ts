@@ -557,6 +557,8 @@ interface Rock extends Ballistic {
     dmg: number;
     /** 落点的地面预警圈（1.4）：飞行中保持满格并闪烁，石头碎掉时归还；null = 没有 */
     tele: Telegraph | null;
+    /** 扔出点的水平位置（批次 C：砸中主角时作为伤害来源，受击方向指示用） */
+    ox: number; oz: number;
 }
 
 let rockAssets: { mesh: Laya.Mesh; mat: Laya.Material } | null = null;
@@ -589,6 +591,8 @@ function sharedRock() {
  * 伤害在扔出时就定下来，所以投掷者在石头飞行中死掉或被回收也没关系（石头不引用怪物）。
  */
 export class RockManager {
+    /** 最近一次 update 里砸中主角的石头的扔出点（同一帧几块时取最后一块）。update 返回 0 时内容无意义（批次 C） */
+    readonly lastHitFrom: Vec2 = { x: 0, z: 0 };
     private rocks: Rock[] = [];
     private step = [0, 0, 0];
 
@@ -607,7 +611,7 @@ export class RockManager {
             node, pos: new Laya.Vector3(fx, fy, fz), vx: 0, vy: 0, vz: 0, tLeft: 0,
             rot: new Laya.Vector3(Math.random() * 360, Math.random() * 360, 0),
             spinX: 300 + Math.random() * 300, spinY: 200 + Math.random() * 200, sinceDust: 0,
-            dmg, tele,
+            dmg, tele, ox: fx, oz: fz,
         };
         aimAt(r, tx, ty, tz, ROCK_T0 + Math.hypot(tx - fx, tz - fz) / ROCK_T_PER);
         node.transform.position = r.pos;
@@ -648,6 +652,7 @@ export class RockManager {
                 for (let k = 0; k < 9; k++) P.burst("dust", x1, gy, z1, 2.6, 0.7, 0.55, 1.2, 2);
                 if (hitPlayer) {
                     dmg += r.dmg;
+                    this.lastHitFrom.x = r.ox; this.lastHitFrom.z = r.oz;
                     for (let k = 0; k < 6; k++) P.burst("spark", x1, y1, z1, 4, 0.25, 0.22, 0.5, 5);
                 }
                 if (r.tele) { r.tele.release(); r.tele = null; }
