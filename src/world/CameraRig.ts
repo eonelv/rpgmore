@@ -6,10 +6,46 @@
  * 镜头震动（1.3 新增，设计 01 §6）：shake(strength, duration) 请求一次震动，update 在跟随结果上叠加一个
  * 沿镜头右方和上方的平移偏移（整个镜头平移，朝向不变）。跟随的插值以去掉偏移后的位置为准，所以震动不会累积进跟随；
  * pickGround 把射线起点减去当前偏移，拾取结果和不震动时一样。update 的 dt 应传真实时间（顿帧时也要震）。
+ *
+ * 立即对准（1.10b 新增，计划修订 #68）：snap(p) 把镜头直接放到跟随 p 的位置，跳过插值（复活传送到出生点时用，
+ * 免得镜头从死亡地点扫过一大段没加载的地面）。始终保持"镜头位置 = 跟随位置 + 这一帧的震动偏移"：
+ * snap 把当前偏移加回去，所以下一帧 update 减掉偏移后正好从跟随位置开始插值，不会插值回旧位置；
+ * 震动的剩余时间和相位不变，正在进行的震动接着震完（snap 本身不推进震动时间）。
+ * 跟随位置的计算拆成纯函数 followPoint / followK，不依赖 Laya，可以在 Node 里测。
  */
 import { SHAKE_FREQ, SHAKE_MAX } from "../data/Feedback";
 import { Vec2 } from "./PathFinder";
 import { groundY } from "./WorldGen";
+
+/** followPoint 的输出（世界坐标，米） */
+export interface CamPoint { x: number; y: number; z: number; }
+
+/**
+ * 跟随位置（纯函数）：镜头绕角色 (px, pz) 按 dist / yaw / pitch 应该在的位置，不含震动。
+ * 镜头到角色的距离和原来固定镜头一样（水平 0.75、竖直 0.85 倍 dist）；视线被山挡住时抬高，
+ * 沿 角色->镜头 采样 12 次，保证视线高出地面至少 1.5 米。ground 是地面高度函数（游戏里是 groundY）。
+ */
+export function followPoint(px: number, pz: number, dist: number, yaw: number, pitch: number,
+    ground: (x: number, z: number) => number, out: CamPoint): CamPoint {
+    const py = ground(px, pz);
+    const r = dist * Math.hypot(0.75, 0.85);
+    const horiz = r * Math.cos(pitch);
+    const tx = px + Math.sin(yaw) * horiz, tz = pz + Math.cos(yaw) * horiz;
+    const eye = py + 1;
+    let ty = py + r * Math.sin(pitch);
+    for (let i = 1; i <= 12; i++) {
+        const t = i / 12;
+        const h = ground(px + (tx - px) * t, pz + (tz - pz) * t) + 1.5;
+        ty = Math.max(ty, eye + (h - eye) / t);
+    }
+    out.x = tx; out.y = ty; out.z = tz;
+    return out;
+}
+
+/** 跟随插值系数（纯函数）：每帧从当前位置向跟随位置走 k，k = 1 − e^(−8·dt)，和帧率无关 */
+export function followK(dt: number): number {
+    return 1 - Math.exp(-dt * 8);
+}
 
 export class CameraRig {
     private camDist = 26;
@@ -33,6 +69,8 @@ export class CameraRig {
     private shakeOff = new Laya.Vector3();
     private camRight = new Laya.Vector3();
     private camUp = new Laya.Vector3();
+    /** followPoint 的输出，复用，不在帧循环里 new */
+    private follow: CamPoint = { x: 0, y: 0, z: 0 };
 
     constructor(private camera: Laya.Camera) { }
 
@@ -99,20 +137,26 @@ export class CameraRig {
 
     /** 每帧跟随 p（角色的水平位置） */
     update(dt: number, p: Vec2) {
+        this.place(p, followK(dt));
+        this.applyShake(dt);
+    }
+
+    /**
+     * 立即对准 p（1.10b，计划修订 #68）：镜头直接放到跟随位置，跳过插值。用在复活、传送这类瞬移之后。
+     * 当前的震动偏移原样加回去（不推进震动），下一帧 update 照常从跟随位置插值、震动接着衰减。
+     */
+    snap(p: Vec2) {
+        this.place(p, 1);
+        const c = this.camPos, so = this.shakeOff;
+        c.setValue(c.x + so.x, c.y + so.y, c.z + so.z);
+        this.camera.transform.position = c;
+    }
+
+    /** 从去掉震动偏移的当前位置向跟随 p 的位置插值 k（k = 1 直接到位），并朝向角色。结果不含震动偏移 */
+    private place(p: Vec2, k: number) {
         const py = groundY(p.x, p.z);
-        const k = 1 - Math.exp(-dt * 8);
-        // 镜头到角色的距离和原来固定镜头一样（水平 0.75、竖直 0.85 倍 camDist），按 yaw / pitch 绕角色转
-        const r = this.camDist * Math.hypot(0.75, 0.85);
-        const horiz = r * Math.cos(this.camPitch);
-        const tx = p.x + Math.sin(this.camYaw) * horiz, tz = p.z + Math.cos(this.camYaw) * horiz;
-        // 视线被山挡住时抬高相机：沿 角色->相机 采样，保证视线高出地面至少 1.5 米
-        const eye = py + 1;
-        let ty = py + r * Math.sin(this.camPitch);
-        for (let i = 1; i <= 12; i++) {
-            const t = i / 12;
-            const h = groundY(p.x + (tx - p.x) * t, p.z + (tz - p.z) * t) + 1.5;
-            ty = Math.max(ty, eye + (h - eye) / t);
-        }
+        const f = followPoint(p.x, p.z, this.camDist, this.camYaw, this.camPitch, groundY, this.follow);
+        const tx = f.x, ty = f.y, tz = f.z;
         // 跟随从去掉上一帧震动偏移的位置开始插值（没有震动时偏移为 0，和原来完全一样）。
         // 不直接改 transform.position 返回的向量（可能是引擎内部的那一份），用局部变量
         const c = this.camera.transform.position, so = this.shakeOff;
@@ -122,7 +166,6 @@ export class CameraRig {
         this.camera.transform.position = this.camPos;
         this.camTarget.setValue(p.x, py + 1, p.z);
         this.camera.transform.lookAt(this.camTarget, this.up, false, true);
-        this.applyShake(dt);
     }
 
     /** 在跟随结果上叠加震动偏移（沿镜头右方和上方平移，朝向不变） */

@@ -8,6 +8,7 @@ import { DodgeControl, DodgeMotion, IncomingHits } from "../../src/game/actors/D
 import { Stamina } from "../../src/game/actors/Stamina.ts";
 import { UltimateEnergy } from "../../src/game/combat/UltimateEnergy.ts";
 import { events } from "../../src/core/GameEvents.ts";
+import { PlayerMovement } from "../../src/game/actors/PlayerMovement.ts";
 import type { ShotInfo } from "../../src/world/Targets.ts";
 
 const EPS = 1e-9;
@@ -292,4 +293,57 @@ test("重击和蓄力标记：0.29 秒都没有；0.3 / 0.99 秒蓄力但不重�
   const c = shotFromCharge(0.99, shot()); assert.equal(c.charged, true);  assert.equal(c.heavy, false);
   const d = shotFromCharge(1.0, shot());  assert.equal(d.charged, true);  assert.equal(d.heavy, true);
   const e = shotFromCharge(1.5, shot());  assert.equal(e.charged, true);  assert.equal(e.heavy, true); assert.equal(e.perfect, false);
+});
+
+// ---------------- 冲刺与倒地（1.10b，1.7 复核建议 2） ----------------
+// 真实的 PlayerMovement + 真实的 Stamina，主角、输入、镜头、寻路用结构相同的假对象（不加载 Laya）。
+
+function makeMovement(dead: boolean) {
+  const stamina = new Stamina();
+  const moves: Array<[number, number]> = [];
+  const player = {
+    dead, dodging: false, drawing: false, charging: false, pending: false,
+    path: [] as unknown[], speed: 5, moveDirX: 9, moveDirZ: 9, stamina,
+    dodgeStep() { },
+    moveFree(dx: number, dz: number) { moves.push([dx, dz]); },
+    advance() { return false; },
+  };
+  const input = {
+    readMove(out: { x: number; z: number; k: number }) { out.x = 1; out.z = 0; out.k = 1; },
+    held(a: string) { return a === "sprint"; },
+  };
+  let cancels = 0, manual = 0;
+  const nav = { cancel() { cancels++; }, continuePartial() { } };
+  const mv = new PlayerMovement(player as never, input as never, { yaw: 0 } as never, nav as never);
+  mv.onManualMove = () => { manual++; };
+  return { mv, player, stamina, moves, counts: () => ({ cancels, manual }) };
+}
+
+test("冲刺：按住 Shift + 方向键 1 秒，扣 10 灵息，速度 ×1.5", () => {
+  const m = makeMovement(false);
+  for (let i = 0; i < 100; i++) m.mv.update(0.01);
+  near(m.stamina.value, 90, 1e-9);
+  assert.equal(m.mv.sprinting, true);
+  near(m.moves[0][0], 5 * 1.5 * 0.01, 1e-12);
+});
+
+test("倒地时按住 Shift + 方向键：不冲刺、不扣灵息、不移动、不调 onManualMove、不取消寻路，移动方向为 0", () => {
+  const m = makeMovement(true);
+  for (let i = 0; i < 100; i++) m.mv.update(0.01);
+  assert.equal(m.stamina.value, 100, "灵息不变");
+  assert.equal(m.mv.sprinting, false);
+  assert.equal(m.moves.length, 0);
+  assert.deepEqual(m.counts(), { cancels: 0, manual: 0 });
+  assert.equal(m.player.moveDirX, 0);
+  assert.equal(m.player.moveDirZ, 0);
+  // 复活后恢复正常
+  m.player.dead = false;
+  m.mv.update(0.1);
+  near(m.stamina.value, 99, 1e-9);
+  assert.equal(m.mv.sprinting, true);
+  // 冲刺中倒地：这一帧 sprinting 归零（HUD 不再显示冲刺），灵息不再扣
+  m.player.dead = true;
+  m.mv.update(0.1);
+  assert.equal(m.mv.sprinting, false);
+  near(m.stamina.value, 99, 1e-9);
 });

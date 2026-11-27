@@ -8,13 +8,17 @@
  * - 蓄力中：移速 ×CHARGE_MOVE_MUL（0.4），不会被冲刺加速
  * - 冲刺（按住 Shift）：直接移动时移速 ×SPRINT_SPEED_MUL（1.5），每秒消耗 SPRINT_STAMINA_RATE（10）灵息，灵息耗尽就恢复正常速度。
  *   自动寻路不冲刺
+ *
+ * 1.10b：倒地（Player.dead）时整帧跳过：不冲刺、不扣灵息、不调 onManualMove、不取消寻路，移动方向写 0
+ * （1.7 复核建议 2：原来倒地中按住 Shift + 方向键仍会扣灵息）。
+ * Player、CameraRig、PlayerNavigator 只作类型用（import type），测试可以传结构相同的假对象，不加载 Laya。
  * dt：玩法 dt（gdt）
  */
 import { InputMap, MoveInput } from "../../core/InputMap";
 import { CHARGE_MOVE_MUL, SPRINT_SPEED_MUL, SPRINT_STAMINA_RATE } from "../../data/Player";
-import { CameraRig } from "../../world/CameraRig";
-import { Player } from "./Player";
-import { PlayerNavigator } from "./PlayerNavigator";
+import type { CameraRig } from "../../world/CameraRig";
+import type { Player } from "./Player";
+import type { PlayerNavigator } from "./PlayerNavigator";
 
 export class PlayerMovement {
     /** 直接移动时调用（在取消路径之前）。原来 WASD 会清空砍树目标，由组装根接到 ChopController.cancel */
@@ -28,6 +32,13 @@ export class PlayerMovement {
 
     update(dt: number) {
         const p = this.player;
+        this.sprinting = false;
+        if (p.dead) {
+            // 倒地：不读移动输入，不冲刺、不扣灵息，也不取消寻路（Player 自己在 die 时清了路径）
+            p.moveDirX = 0;
+            p.moveDirZ = 0;
+            return;
+        }
         // WASD 移动（取消自动寻路）；摇杆：推的幅度决定速度（键盘一直是全速）
         this.input.readMove(this.move);
         let mx = this.move.x, mz = this.move.z;
@@ -40,7 +51,6 @@ export class PlayerMovement {
         }
         p.moveDirX = mx;
         p.moveDirZ = mz;
-        this.sprinting = false;
         if (p.dodging) {
             // 翻滚：按翻滚方向位移，撞墙停下
             p.dodgeStep(dt);

@@ -117,6 +117,11 @@ interface Entry {
     last: number;
 }
 
+/** v 是有限数就返回 v，否则（NaN、Infinity、非 number）返回默认值 d。浏览器给 AudioParam 赋非有限数会抛 TypeError */
+function finiteOr(v: unknown, d: number): number {
+    return typeof v === "number" && isFinite(v) ? v : d;
+}
+
 /** 断开一次播放的源和增益节点（已经断开或为 null 时忽略） */
 function disconnectPair(src: AudioNode | null, gain: AudioNode | null): void {
     try { if (src) src.disconnect(); } catch (e) { /* 已断开 */ }
@@ -281,10 +286,11 @@ export class AudioSystem {
         const v = this.pickVoice(now, priority);
         if (!v) { this.stats.dropped++; return false; }
 
-        let semi = (opts && opts.pitch) || 0;
+        // opts 的音量、变调不是有限数时按默认值（音量 1、变调 0）处理，和 setVolume 一样不让坏值进 AudioParam
+        let semi = finiteOr(opts && opts.pitch, 0);
         if (e.def.pitchVar > 0) semi += (Math.random() * 2 - 1) * e.def.pitchVar;   // 音效变调：纯表现，允许 Math.random（计划 §3.1 第 1 条）
         const rate = Math.pow(SEMITONE, semi);
-        const vol = e.def.volume * (opts && opts.volume !== undefined ? opts.volume : 1);
+        const vol = e.def.volume * finiteOr(opts && opts.volume, 1);
         try {
             const src = ctx.createBufferSource();
             src.buffer = buf;

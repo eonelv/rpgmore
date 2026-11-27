@@ -450,3 +450,67 @@ test("FileSource：decodeAudioData 同时调失败回调并返回被拒的 Promi
         proc.off("unhandledRejection", onUnhandled);
     }
 });
+
+// ───────── 1.10b 补充（计划修订 #67 ③④） ─────────
+
+test("淡出记录写满：同一时刻连续替换 20 次、ended 都没到，最早 4 条被断开，其余仍在淡出，连着的源不超过 32 个", async () => {
+    const list: SfxDef[] = [];
+    for (let i = 0; i < 36; i++) list.push(def("v" + i));
+    const { ctx, sys } = await make(list);
+    // 先占满 16 个槽位（时长 1 秒，0.5 秒时都还在响）
+    for (let i = 0; i < 16; i++) { ctx.currentTime = i * 0.001; assert.equal(sys.play("v" + i), true); }
+    // 同一时刻再播 20 个：每个都替换一个，被替换的进淡出记录；ended 一直不派发
+    ctx.currentTime = 0.5;
+    for (let i = 16; i < 36; i++) assert.equal(sys.play("v" + i), true, `第 ${i + 1} 个`);
+    const s = ctx.started;
+    assert.equal(s.length, 36);
+    // 共替换 20 次：前 16 次替换原来的 16 个（s[0..15]，按开始时间从老到新），之后 4 次替换本轮播的。
+    // 淡出记录 16 条：写到第 17 条时覆盖第 1 条（s[0]），……，第 20 条覆盖第 4 条（s[3]）
+    assert.equal(s.filter(x => x.stoppedAt >= 0).length, 20, "替换了 20 次");
+    for (let i = 0; i < 4; i++) {
+        assert.equal(s[i].disconnects, 1, `s[${i}] 的源被覆盖时断开`);
+        assert.equal(s[i].gainNode.disconnects, 1, `s[${i}] 的增益被覆盖时断开`);
+    }
+    for (let i = 4; i < 36; i++) {
+        assert.equal(s[i].disconnects, 0, `s[${i}] 还在淡出或在响，不能断开`);
+        assert.equal(s[i].gainNode.disconnects, 0, `s[${i}] 的增益`);
+    }
+    const connected = s.filter(x => x.disconnects === 0).length;
+    assert.ok(connected <= 32, `连着的源 ${connected} 个，上限 16 个槽位 + 16 条淡出记录`);
+    assert.equal(connected, 32);
+    // 被覆盖的旧节点的 ended 晚到：不再断开第二次，也不误断别的
+    s[0].finish();
+    assert.equal(s[0].disconnects, 1);
+    assert.equal(s.filter(x => x.disconnects === 0).length, 32);
+    // 还在淡出记录里的 16 个（被 stop 过、还没断开）的 ended 到了：各断开一次，不影响正在响的 16 个
+    const fading = s.filter(x => x.stoppedAt >= 0 && x.disconnects === 0);
+    assert.equal(fading.length, 16);
+    for (const f of fading) f.finish();
+    for (const f of fading) assert.equal(f.gainNode.disconnects, 1, "ended 后断开");
+    assert.equal(sys.activeVoices(), 16);
+    assert.equal(s.filter(x => x.disconnects === 0).length, 16);
+});
+
+test("play 的 opts.volume、opts.pitch 是 NaN、Infinity 或非 number 时按默认值（音量 1、变调 0）", async () => {
+    const { ctx, sys } = await make([def("s", { volume: 0.5 })]);
+    const bad: unknown[] = [NaN, Infinity, -Infinity, "0.3", null, {}];
+    let t = 0;
+    for (const b of bad) {
+        ctx.currentTime = t; t += 1;
+        assert.equal(sys.play("s", { volume: b as number }), true, `volume ${String(b)}`);
+        const src = ctx.started[ctx.started.length - 1];
+        near(src.gainNode.gain.value, 0.5, 1e-9, `volume ${String(b)} → 清单默认 0.5 × 1`);
+        ctx.currentTime = t; t += 1;
+        assert.equal(sys.play("s", { pitch: b as number }), true, `pitch ${String(b)}`);
+        near(ctx.started[ctx.started.length - 1].playbackRate.value, 1, 1e-9, `pitch ${String(b)} → rate 1`);
+    }
+    // 正常值不受影响
+    ctx.currentTime = t; t += 1;
+    sys.play("s", { volume: 0.4, pitch: 12 });
+    const last = ctx.started[ctx.started.length - 1];
+    near(last.gainNode.gain.value, 0.2, 1e-9);
+    near(last.playbackRate.value, 2, 1e-9);
+    ctx.currentTime = t;
+    sys.play("s", { volume: 0 });
+    near(ctx.started[ctx.started.length - 1].gainNode.gain.value, 0, 1e-9, "音量 0 是合法值，不当成默认");
+});
