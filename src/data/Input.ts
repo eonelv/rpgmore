@@ -23,7 +23,8 @@ export interface TouchButtonDef {
  * 触屏按钮表。顺序就是 TouchControls 创建按钮的顺序（决定叠放和点击检测的先后），和 0.6 之前一致
  */
 export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
-    { action: "attack", id: "attack", label: "攻击" },
+    // 攻击键接 charge（1.2，设计 19 §2.2）：点按 = 普攻，按住 0.3 秒以上 = 蓄力，松开发射。和 K 键的规则相同，见 game/actors/PlayerInput
+    { action: "charge", id: "attack", label: "攻击" },
     { action: "interact", id: "chop", label: "砍树" },
     { action: "debugPeak", id: "peak", label: "去山顶" },
     { action: "debugFar", id: "far", label: "去远方" },
@@ -33,7 +34,9 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
 export const INPUT_BINDINGS: InputBindings = {
     keys: [
         { action: "attack", keys: ["J"] },            // 按住连射（左键点 3D 世界也是射击）
-        { action: "dodge", keys: ["SPACE"] },         // 翻滚（阶段 1 实现，现在只提示）
+        { action: "charge", keys: ["K"] },            // 按住蓄力，松开发射（1.2）
+        { action: "dodge", keys: ["SPACE"] },         // 翻滚（1.2）
+        { action: "sprint", keys: ["SHIFT"] },        // 按住冲刺，消耗灵息（1.2）
         { action: "interact", keys: ["E"] },          // 按住砍面前的树
         { action: "potion", keys: ["F"] },            // 喝药（阶段 1 实现，现在只提示）
         { action: "map", keys: ["M"] },

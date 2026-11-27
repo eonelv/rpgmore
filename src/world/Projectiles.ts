@@ -6,6 +6,7 @@ import { MeshBuilder, RGB } from "./MeshBuilder";
 import { NavGrid } from "./NavGrid";
 import { Vec2 } from "./PathFinder";
 import { ArrowTarget, DamageResolver, HitInfo, ShotInfo, TargetSource } from "./Targets";
+import type { Telegraph } from "./Telegraph";
 import { CELL, Cell } from "./WorldConfig";
 import { groundY } from "./WorldGen";
 
@@ -548,6 +549,10 @@ interface Rock extends Ballistic {
     rot: Laya.Vector3;
     spinX: number; spinY: number;
     sinceDust: number;
+    /** 砸中主角时的伤害（点）：扔出时由投掷的怪物按伤害公式算好（任务 1.4） */
+    dmg: number;
+    /** 落点的地面预警圈（1.4）：飞行中保持满格并闪烁，石头碎掉时归还；null = 没有 */
+    tele: Telegraph | null;
 }
 
 let rockAssets: { mesh: Laya.Mesh; mat: Laya.Material } | null = null;
@@ -573,15 +578,23 @@ function sharedRock() {
     return rockAssets;
 }
 
-/** 管理怪物扔出的石头：高抛的弧线，砸中玩家、落地或撞到树/石头就碎成一团尘土 */
+/**
+ * 管理怪物扔出的石头：高抛的弧线，砸中玩家、落地或撞到树/石头就碎成一团尘土。
+ * 任务 1.4：每块石头带上扔出时算好的伤害 dmg（由 game/actors/MonsterManager 用 Damage.calc 按投掷者的属性算），
+ * 和落点预警圈 tele（world/Telegraph，石头碎掉时归还）。update 返回这一帧砸中主角的伤害合计。
+ * 伤害在扔出时就定下来，所以投掷者在石头飞行中死掉或被回收也没关系（石头不引用怪物）。
+ */
 export class RockManager {
     private rocks: Rock[] = [];
     private step = [0, 0, 0];
 
     constructor(private scene: Laya.Scene3D, private nav: NavGrid, private particles: ParticlePool) { }
 
-    /** 从 from 扔一块石头，落到 (tx,ty,tz)（扔出时玩家所在的位置，不预判，玩家移动就能躲开） */
-    throw(fx: number, fy: number, fz: number, tx: number, ty: number, tz: number) {
+    /**
+     * 从 from 扔一块石头，落到 (tx,ty,tz)（扔出时玩家所在的位置，不预判，玩家移动就能躲开）。
+     * dmg：砸中主角的伤害（点），不传时为 1（1.4 之前的行为）；tele：落点预警圈，石头碎掉时由这里归还
+     */
+    throw(fx: number, fy: number, fz: number, tx: number, ty: number, tz: number, dmg = 1, tele: Telegraph | null = null) {
         const a = sharedRock();
         const node = new Laya.MeshSprite3D(a.mesh);
         node.meshRenderer.sharedMaterial = a.mat;
@@ -590,17 +603,22 @@ export class RockManager {
             node, pos: new Laya.Vector3(fx, fy, fz), vx: 0, vy: 0, vz: 0, tLeft: 0,
             rot: new Laya.Vector3(Math.random() * 360, Math.random() * 360, 0),
             spinX: 300 + Math.random() * 300, spinY: 200 + Math.random() * 200, sinceDust: 0,
+            dmg, tele,
         };
         aimAt(r, tx, ty, tz, ROCK_T0 + Math.hypot(tx - fx, tz - fz) / ROCK_T_PER);
         node.transform.position = r.pos;
         node.transform.localRotationEuler = r.rot;
+        if (tele) tele.moveTo(tx, tz);
         this.rocks.push(r);
         for (let i = 0; i < 4; i++) this.particles.burst("dust", fx, fy, fz, 1, 0.45, 0.35, 0.5);
     }
 
-    /** 飞一帧；(px,py,pz) 是玩家身体中心。返回这一帧砸中玩家的石头数 */
+    /**
+     * 飞一帧（dt 用敌人 dt，实现计划 §3.1 第 11 条）；(px,py,pz) 是玩家身体中心。
+     * 返回这一帧砸中玩家的伤害合计（点，0 = 没砸中；同一帧砸中几块时相加）
+     */
     update(dt: number, px: number, py: number, pz: number): number {
-        let hits = 0;
+        let dmg = 0;
         const st = this.step, P = this.particles;
         for (let i = this.rocks.length - 1; i >= 0; i--) {
             const r = this.rocks[i];
@@ -612,6 +630,7 @@ export class RockManager {
             const move = hitPlayer ? s : len;
             const x1 = x0 + st[0] / len * move, y1 = y0 + st[1] / len * move, z1 = z0 + st[2] / len * move;
             r.pos.setValue(x1, y1, z1);
+            if (r.tele) r.tele.setProgress(1, dt);
 
             // 飞行中偶尔掉一点碎屑
             r.sinceDust += move;
@@ -624,9 +643,10 @@ export class RockManager {
                 const gy = Math.max(y1, groundY(x1, z1) + 0.1);
                 for (let k = 0; k < 9; k++) P.burst("dust", x1, gy, z1, 2.6, 0.7, 0.55, 1.2, 2);
                 if (hitPlayer) {
-                    hits++;
+                    dmg += r.dmg;
                     for (let k = 0; k < 6; k++) P.burst("spark", x1, y1, z1, 4, 0.25, 0.22, 0.5, 5);
                 }
+                if (r.tele) { r.tele.release(); r.tele = null; }
                 r.node.destroy(true);
                 this.rocks.splice(i, 1);
                 continue;
@@ -635,7 +655,7 @@ export class RockManager {
             r.node.transform.position = r.pos;
             r.node.transform.localRotationEuler = r.rot;
         }
-        return hits;
+        return dmg;
     }
 
     get count() { return this.rocks.length; }

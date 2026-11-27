@@ -1,7 +1,10 @@
 /**
  * 主角的输入分发：把 InputMap 的动作接到各系统（由 0.3 从 Main.ts 拆出；0.6 按设计 19 §2.1、计划修订 #36 改键位）。
- * - 每帧轮询：按住 interact（E / 砍树按钮）连续砍；按住 attack（J / 攻击按钮）或按住鼠标左键（点在 3D 世界里按下的）连续射箭
- * - 按下：debugFar（G / 去远方）、debugPeak（H / 去山顶）、map（M）；dodge（空格）、potion（F）先空实现，只提示一次
+ * - 每帧轮询：按住 interact（E / 砍树按钮）连续砍；按住 attack（J）或按住鼠标左键（点在 3D 世界里按下的）连续射箭
+ * - 按下：debugFar（G / 去远方）、debugPeak（H / 去山顶）、map（M）；potion（F）先空实现，只提示一次
+ * - 1.2：dodge（空格 / 翻滚按钮）翻滚；charge（按住 K / 手机攻击键）蓄力，松开发射（< 0.3 秒按普攻）；
+ *   鼠标左键每次按下至少射一箭（计划修订 #42：按下和松开在同一帧也射；正在射箭、翻滚时先记住，能射时马上射）。
+ *   sprint（Shift）由 PlayerMovement 轮询
  * - 手机轻点 / 鼠标右键的优先级：DEBUG 面板 > 小地图/大地图 > 树 > 地面（和原来的左键一样）
  * - 鼠标左键的优先级：DEBUG 面板（不处理） > 小地图/大地图（寻路） > 3D 世界（射箭，按住连射）
  * - 滚轮、拖动、双指缩放 → 镜头
@@ -25,7 +28,6 @@ export interface MapControl {
 
 /** 阶段 1 才实现的动作：按下时只提示一次，不改任何游戏状态 */
 const PENDING_HINTS: [InputAction, string][] = [
-    ["dodge", "翻滚将在阶段 1 实现"],
     ["potion", "喝药将在阶段 1 实现"],
 ];
 
@@ -34,6 +36,10 @@ export class PlayerInput {
     private shooting = false;
     /** 已经提示过的未实现动作 */
     private hinted = new Set<InputAction>();
+    /** 鼠标左键按下过、还没射出这一箭（计划修订 #42） */
+    private clickPending = false;
+    /** 蓄力键按下过（KEY_DOWN / 按钮按下的一瞬间）：这一帧即使已经松开也先开始蓄力，保证点按也能射出 */
+    private chargePressed = false;
 
     /**
      * @param blocked 这个舞台位置被别的界面占了（DEBUG 面板），点击不寻路
@@ -49,15 +55,26 @@ export class PlayerInput {
         input.bind("debugFar", this, () => travel.travelFar());
         input.bind("debugPeak", this, () => travel.climbNearestPeak());
         input.bind("map", this, () => map.toggle());
+        input.bind("dodge", this, () => combat.dodge());
+        input.bind("charge", this, () => { this.chargePressed = true; });
         for (const [action, hint] of PENDING_HINTS) input.bind(action, this, () => this.hintOnce(action, hint));
     }
 
-    /** 每帧轮询按住的动作（顺序和原来一样：先砍树，后射箭） */
+    /** 每帧轮询按住的动作（顺序和原来一样：先砍树，后射箭；1.2 的蓄力放在射箭之后） */
     update() {
         if (this.input.held("interact")) this.chop.chopNearby();   // 按住 E / 砍树按钮 连续砍
         if (!this.input.primaryHeld) this.shooting = false;
-        // 按住 J / 攻击按钮 / 鼠标左键（在 3D 世界里按下的）连续射箭
-        if (this.input.held("attack") || this.shooting) this.combat.attack();
+        // 按住 J / 鼠标左键（在 3D 世界里按下的）连续射箭；左键点一下至少射一箭
+        if (this.input.held("attack") || this.shooting || this.clickPending) {
+            if (this.combat.attack()) this.clickPending = false;
+        }
+        // 蓄力：按住时（忙的话等能射时）开始蓄力，松开时发射。按下和松开在同一帧也会射出一箭普攻
+        const chargeHeld = this.input.held("charge");
+        if ((chargeHeld || this.chargePressed) && !this.combat.charging) {
+            if (this.combat.beginCharge()) this.chargePressed = false;
+            else if (!chargeHeld) this.chargePressed = false;   // 点按时正忙：不缓冲（和按住 J 一样）
+        }
+        if (!chargeHeld && this.combat.charging) this.combat.releaseCharge();
     }
 
     destroy() {
@@ -79,6 +96,7 @@ export class PlayerInput {
         const mapHit = this.map.pick(x, y);
         if (mapHit) { this.navigator.walkTo(mapHit); return; }
         this.shooting = true;
+        this.clickPending = true;
     }
 
     private hintOnce(action: InputAction, hint: string) {

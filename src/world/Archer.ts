@@ -59,6 +59,10 @@ const OUTLINE = 0.007;
 export const DRAW_MAX = 0.3;
 /** 箭的长度（箭模型沿 +Z，中心在原点） */
 export const ARROW_LEN = 0.9;
+/** 翻滚姿势（1.2）：躯干最大前倾角（弧度）、身体最多放低胯高的多少、大腿前抬角、膝盖弯曲角（弧度） */
+const ROLL_LEAN = 1.1, ROLL_CROUCH = 0.4, ROLL_THIGH = 1.0, ROLL_KNEE = 1.7;
+/** 满蓄时弓弦颤动的幅度（米）和频率（弧度/秒）（1.2） */
+const CHARGE_TREMBLE = 0.008, CHARGE_TREMBLE_FREQ = 60;
 
 // ---------------- 建模工具 ----------------
 
@@ -649,6 +653,10 @@ export class ArcherModel {
     private vBody = new Laya.Vector3(0, HIP, 0);
     private vBow = new Laya.Vector3();
     private vNock = new Laya.Vector3();
+    /** 翻滚姿势用（1.2） */
+    private qRoll = new Laya.Quaternion();
+    /** 身体被 poseRoll 前倾过：下一次 pose 先把躯干转回来 */
+    private leaning = false;
 
     constructor() {
         // 腿：大腿接在胯上，小腿接在大腿的膝盖处
@@ -698,6 +706,12 @@ export class ArcherModel {
      * showArrow = 弦上有没有箭
      */
     pose(dt: number, moving: boolean, aim: number, draw: number, showArrow: boolean) {
+        if (this.leaning) {
+            // 翻滚结束：躯干转回直立（原来的动作从不旋转躯干，所以这里只在翻滚后执行一次）
+            this.qRoll.identity();
+            this.body.transform.localRotation = this.qRoll;
+            this.leaning = false;
+        }
         this.time += dt;
         this.walkAmp += ((moving ? 1 : 0) - this.walkAmp) * Math.min(1, dt * 12);
         this.flow += ((moving ? 1 : 0) - this.flow) * Math.min(1, dt * 5);
@@ -761,6 +775,36 @@ export class ArcherModel {
         const da = -swing * 0.6, dr = REACH - 0.07 * Math.max(0, da);
         const rx = -SHOULDER_X - 0.04, ry = SHOULDER_Y - dr * Math.cos(da), rz = dr * Math.sin(da);
         this.armDraw.reach(rx + (BOW_AIM[0] - rx) * k, ry + (BOW_AIM[1] - ry) * k, rz + (BOW_AIM[2] + nockZ - rz) * k);
+    }
+
+    /**
+     * 蓄力姿势（1.2）：和射箭一样举弓、拉弦，拉满后保持；full = 已经满蓄，弓弦轻微颤动表示蓄满。
+     * aim、draw 的含义同 pose。蓄力时可以慢走，所以照常传 moving
+     */
+    poseCharge(dt: number, moving: boolean, aim: number, draw: number, full: boolean) {
+        const tremble = full ? Math.sin(this.time * CHARGE_TREMBLE_FREQ) * CHARGE_TREMBLE : 0;
+        this.pose(dt, moving, aim, Math.max(0, draw + tremble), true);
+    }
+
+    /**
+     * 翻滚姿势（1.2）：先按站立姿势摆好，再把躯干往前压、身体放低、两腿收起来，形成一个低开销的"前扑"动作。
+     * progress = 翻滚进度 0~1，压低程度按 sin(π·progress) 先压下再起身
+     */
+    poseRoll(dt: number, progress: number) {
+        this.pose(dt, false, 0, 0, false);
+        const lean = Math.sin(Math.PI * Math.min(1, Math.max(0, progress)));
+        setSwing(this.qRoll, lean * ROLL_LEAN, 0);   // 绕 X 轴正向转 = 上半身朝 +Z（前方）倾
+        this.body.transform.localRotation = this.qRoll;
+        this.leaning = true;
+        this.vBody.y = HIP * (1 - ROLL_CROUCH * lean);
+        this.body.transform.localPosition = this.vBody;
+        // 大腿往前抬、小腿往后折（蹲下）
+        setSwing(this.qA, -lean * ROLL_THIGH, 0);
+        this.legL.transform.localRotation = this.qA;
+        this.legR.transform.localRotation = this.qA;
+        setSwing(this.qKneeL, lean * ROLL_KNEE, 0);
+        this.shinL.transform.localRotation = this.qKneeL;
+        this.shinR.transform.localRotation = this.qKneeL;
     }
 
     /** 箭离弦的位置（模型自己的坐标系：x 向左右、y 向上、z 向前） */

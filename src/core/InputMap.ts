@@ -14,9 +14,10 @@
  * Laya 只在构造时才读取，模块本身可以在 Node 里加载。
  */
 
-/** 游戏动作（§2.3 定稿后只能加不能改） */
+/** 游戏动作（§2.3 定稿后只能加不能改）。sprint（冲刺，设计 19 §2.1 Shift）由 1.2 加入 */
 export type Action = "move" | "attack" | "charge" | "dodge" | "skill1" | "skill2" | "skill3"
-    | "ultimate" | "element" | "potion" | "interact" | "spiritSight" | "mount" | "map" | "lockOn" | "menu";
+    | "ultimate" | "element" | "potion" | "interact" | "spiritSight" | "mount" | "map" | "lockOn" | "menu"
+    | "sprint";
 
 /**
  * 只在开发和排查时用的动作，不进入正式键位表（设计 19 没有它们）。
