@@ -12,6 +12,8 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { RANDOM_KIND, UNIT_DEFS } from "../src/data/Units.ts";
+import { DROP_TABLES, MAX_MAT_ENTRIES } from "../src/data/Drops.ts";
+import { MATERIALS } from "../src/data/Materials.ts";
 
 /** 一个检查项 */
 export interface CheckItem {
@@ -54,6 +56,34 @@ register("怪物种类表 UNIT_DEFS", () => {
     for (const c of [d.color, d.chaseColor]) {
       if (!Array.isArray(c) || c.length !== 3 || c.some((x) => !(x >= 0 && x <= 1))) errs.push(`${id}：颜色应为 3 个 0~1 的数`);
     }
+  }
+  return errs;
+});
+
+// 掉落表（data/Drops.ts，任务 1.6）：每个怪物种类都有掉落表、引用的素材存在、概率在 0~1、
+// 金币和数量范围 min ≤ max 且非负；素材表的 id 和键一致
+register("掉落表 DROP_TABLES", () => {
+  const errs: string[] = [];
+  const range = (where: string, r: readonly number[], int: boolean) => {
+    if (!Array.isArray(r) || r.length !== 2 || r.some((x) => !(typeof x === "number" && isFinite(x) && x >= 0)))
+      errs.push(`${where} 应为两个非负数，现为 ${JSON.stringify(r)}`);
+    else if (r[0] > r[1]) errs.push(`${where}：min(${r[0]}) > max(${r[1]})`);
+    else if (int && r.some((x) => x !== Math.floor(x))) errs.push(`${where} 应为整数，现为 ${JSON.stringify(r)}`);
+  };
+  for (const [id, m] of Object.entries(MATERIALS)) {
+    if (m.id !== id) errs.push(`素材 ${id}：id 字段是 "${m.id}"，应和键相同`);
+    if (!m.name) errs.push(`素材 ${id}：缺少 name`);
+  }
+  for (const kind of Object.keys(UNIT_DEFS)) if (!DROP_TABLES[kind]) errs.push(`怪物 ${kind} 没有掉落表`);
+  for (const [kind, t] of Object.entries(DROP_TABLES)) {
+    if (!UNIT_DEFS[kind]) errs.push(`掉落表 ${kind}：不是已有的怪物种类`);
+    range(`${kind}.gold`, t.gold, false);
+    t.mats.forEach((m, i) => {
+      if (!MATERIALS[m.id]) errs.push(`${kind}.mats[${i}]：素材 "${m.id}" 不在素材表里`);
+      if (!(typeof m.chance === "number" && m.chance >= 0 && m.chance <= 1)) errs.push(`${kind}.mats[${i}].chance 应在 0~1，现为 ${m.chance}`);
+      range(`${kind}.mats[${i}].count`, m.count, true);
+    });
+    if (t.mats.length > MAX_MAT_ENTRIES) errs.push(`${kind}：素材条目 ${t.mats.length} 个，超过 MAX_MAT_ENTRIES(${MAX_MAT_ENTRIES})`);
   }
   return errs;
 });
