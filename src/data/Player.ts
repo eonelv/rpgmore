@@ -50,7 +50,7 @@ export const ATTACK_RANGE = 28;
 // 蓄力射击（设计 01 §4）：按住 K（手机长按攻击键）开始计时，松手按蓄力时间决定这一箭的倍率和穿透
 /** 蓄力不足这个时间（秒）松手视为普攻，设计 01 §4"< 0.3 秒视为普攻"；手机攻击键"按住 0.3 秒以上 = 蓄力"也用它（设计 19 §2.2） */
 export const CHARGE_MIN_TIME = 0.3;
-/** 满蓄时间（秒），设计 01 §4"≥ 1.0 秒满蓄"。与 data/Projectile.ts 的 HEAVY_CHARGE_TIME 保持一致 */
+/** 满蓄时间（秒），设计 01 §4"≥ 1.0 秒满蓄"。全项目只在这里定义（计划修订 #59；重击标记由 Charge.ts 写进 ShotInfo.heavy） */
 export const CHARGE_FULL_TIME = 1.0;
 /** 蓄力 CHARGE_MIN_TIME 时的技能倍率（150%），设计 01 §4 */
 export const CHARGE_MUL_MIN = 1.5;

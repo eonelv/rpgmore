@@ -1,5 +1,5 @@
 import { Pool } from "../core/Pool";
-import { ARROW_FALLBACK_DAMAGE, ARROW_POOL_MAX, HEAVY_CHARGE_TIME, arrowFlightTime, hitRadiusOf } from "../data/Projectile";
+import { ARROW_FALLBACK_DAMAGE, ARROW_POOL_MAX, arrowFlightTime, hitRadiusOf } from "../data/Projectile";
 import { VelocityTracker, leadAim } from "./Aim";
 import { actorMaterial, arrowMesh } from "./Archer";
 import { MeshBuilder, RGB } from "./MeshBuilder";
@@ -289,7 +289,7 @@ export class ArrowManager {
     /** segHit / firstHit 的结果：[线段上的位置 s（米）, 距离平方] */
     private seg = [0, 0];
     /** 交给 TargetSource.damage 的命中信息（复用同一个对象，接收方要保存时需自己复制） */
-    private hitInfo: HitInfo = { amount: 0, crit: false, heavy: false, dir: { x: 0, z: 0 } };
+    private hitInfo: HitInfo = { amount: 0, crit: false, heavy: false, charged: false, dir: { x: 0, z: 0 } };
     /** 目标速度估算（一阶预判用），每帧在 update 开头更新 */
     private vel = new VelocityTracker<ArrowTarget>();
     private tmpVel: Vec2 = { x: 0, z: 0 };
@@ -312,7 +312,7 @@ export class ArrowManager {
                 return {
                     node, pos: new Laya.Vector3(), vx: 0, vy: 0, vz: 0, tLeft: 0,
                     target: null, age: 0, sinceTrail: 0, stuck: 0,
-                    hasShot: false, shot: { charge: 0, perfect: false, pierce: 0, skillMul: 1 }, pierce: 0, hits: [],
+                    hasShot: false, shot: { charge: 0, perfect: false, pierce: 0, skillMul: 1, heavy: false, charged: false, crit: false }, pierce: 0, hits: [],
                 };
             },
             reset: a => {
@@ -346,6 +346,9 @@ export class ArrowManager {
             a.shot.perfect = shot.perfect;
             a.shot.pierce = shot.pierce;
             a.shot.skillMul = shot.skillMul;
+            a.shot.heavy = !!shot.heavy;
+            a.shot.charged = !!shot.charged;
+            a.shot.crit = !!shot.crit;
             a.pierce = shot.pierce;
         } else a.pierce = 0;
         if (target && !target.dead) {
@@ -466,8 +469,9 @@ export class ArrowManager {
             h.amount = ARROW_FALLBACK_DAMAGE;
             h.crit = false;
         }
-        // 重击：满蓄或完美射击（设计 01 §4；伤害数字、顿帧、击退 3 米按设计 01 §6 的"满蓄"列）
-        h.heavy = a.hasShot && (a.shot.perfect || a.shot.charge >= HEAVY_CHARGE_TIME);
+        // 重击：满蓄或完美射击（设计 01 §4；伤害数字、顿帧、击退 3 米按设计 01 §6 的"满蓄"列）。由射手在 ShotInfo 里给出（计划修订 #59）
+        h.heavy = a.hasShot && (!!a.shot.heavy || a.shot.perfect);
+        h.charged = a.hasShot && !!a.shot.charged;
         // 箭当前的水平飞行方向（击退方向，不必归一化）
         h.dir.x = a.vx;
         h.dir.z = a.vz;

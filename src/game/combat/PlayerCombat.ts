@@ -52,7 +52,7 @@ export class PlayerCombat {
     private atkTarget: Monster | null = null;
     private muzzle = new Laya.Vector3();
     /** 复用的射击参数（fire 只复制字段，不保存这个对象） */
-    private shot: PlayerShot = { charge: 0, perfect: false, pierce: 0, skillMul: 1, crit: false };
+    private shot: PlayerShot = { charge: 0, perfect: false, pierce: 0, skillMul: 1, crit: false, heavy: false, charged: false };
     private unregisterReadout: () => void;
 
     constructor(private player: Player, private monsters: MonsterManager, private arrows: ArrowManager,
@@ -115,6 +115,7 @@ export class PlayerCombat {
     }
 
     /**
+     * @deprecated 批次 B 接线起石头伤害改走 CombatRules.takeHit（带翻滚无敌判断），这里不判断无敌，不要再调用；1.7 删除。
      * 这一帧被石头砸中的伤害合计 dmg（RockManager.update 的返回值；1.4 起是按 Damage.calc 算好的伤害，之前是命中次数）。
      * 砸中了才扣血：Player.hurt 会 emit playerHurt，HurtFlash 监听后闪红（原来是 Main 里的 if (hits > 0) { hurt; flashHurt }）
      */

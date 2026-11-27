@@ -2,7 +2,7 @@
  * 大招能量（任务 1.2，设计 01 §9）：阶段 1 只累计，不做大招。纯逻辑 + 事件监听，不依赖 Laya。
  * - 上限 100
  * - 普攻命中 +2、蓄力命中 +8：监听 monsterHit 和 monsterKilled（击杀的那一箭也是一次命中），带 heavy 的算蓄力命中。
- *   1.5 的 heavy = 满蓄或完美射击，所以 0.3–1.0 秒的蓄力箭现在按普攻 +2 算（已知问题，见 docs/进度/1.2.md）
+ *   事件的 charged = 蓄力 ≥ 0.3 秒（计划修订 #59 接线后），heavy = 满蓄或完美射击；两者任一为真都算蓄力命中
  * - 受击 +3：监听 playerHurt（dmg 为 0 的也算：怪物确实打中了）
  * - 极限闪避 +15：由 PlayerCombat 在 Player.onPerfectDodge 里调用 perfectDodge()
  * 能量不存档（设计没有要求跨存档保留）。
@@ -18,8 +18,8 @@ export class UltimateEnergy {
     /** @param listen 是否监听事件（测试纯累计时可以传 false） */
     constructor(listen = true) {
         if (!listen) return;
-        events.on("monsterHit", this, e => this.hit(!!e.heavy));
-        events.on("monsterKilled", this, e => this.hit(!!e.heavy));
+        events.on("monsterHit", this, e => this.hit(!!e.charged || !!e.heavy));
+        events.on("monsterKilled", this, e => this.hit(!!e.charged || !!e.heavy));
         events.on("playerHurt", this, () => this.add(ULT_GAIN_HURT));
     }
 

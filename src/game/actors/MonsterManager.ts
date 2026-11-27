@@ -63,6 +63,11 @@ export class MonsterManager implements TargetSource {
     /** 扑咬咬中主角时调用，dmg 是 Damage.calc 算好的伤害（组装根接到 Player.hurt） */
     hurtPlayer: ((dmg: number) => void) | null = null;
     /**
+     * 怪物开始攻击前摇时调用，timeToHit 是距离命中的秒数：扑咬和投石现在都只算前摇时长，投石的飞行时间还没加（计划修订 #62，任务 1.10）。
+     * 组装根接到主角的 incomingHit（极限闪避，设计 01 §5；批次 B 接线）
+     */
+    onWindup: ((timeToHit: number) => void) | null = null;
+    /**
      * 扔石头的接收方（组装根设为 RockManager）。设置后由这里直接扔：带上伤害和落点预警圈。
      * 没设置时退回旧的 onThrow 回调（石头伤害为 1，预警圈出手时收起），保证接线前也能运行
      */
@@ -156,6 +161,7 @@ export class MonsterManager implements TargetSource {
             if (m.brain.wantsChase(dist)) granted = this.slots.want(m.id);
             else this.slots.release(m.id);
             const act = m.update(dt, player, dist, this.paths, granted);
+            if (m.windupStarted && this.onWindup) this.onWindup(m.brain.windupTime);
             if (act === "biteHit") this.bite(m);
             else if (act === "throw") this.throwRock(m, player);
         }
@@ -197,10 +203,10 @@ export class MonsterManager implements TargetSource {
      */
     damage(m: Monster, amount: number, hit?: HitInfo) {
         if (m.dead) return;
-        const crit = hit ? hit.crit : false, heavy = hit ? hit.heavy : false;
+        const crit = hit ? hit.crit : false, heavy = hit ? hit.heavy : false, charged = hit ? hit.charged : false;
         const dir = hit && hit.dir ? { x: hit.dir.x, z: hit.dir.z } : undefined;
         if (!m.hurt(amount)) {
-            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: amount, crit, heavy, id: m.id, dir });
+            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: amount, crit, heavy, charged, id: m.id, dir });
             return;
         }
         const i = this.monsters.indexOf(m);
@@ -212,7 +218,7 @@ export class MonsterManager implements TargetSource {
         // spawnId：Monster 目前不记录来自哪个刷怪点，暂时一律为 null（见 docs/进度/0.3.md 已知问题）
         events.emit("monsterKilled", {
             kind: m.kind, spawnId: null, pos: { x: m.pos.x, z: m.pos.z },
-            level: m.stats.level, elite: STAGE1_ELITE, dmg: amount, crit, heavy, id: m.id, dir,
+            level: m.stats.level, elite: STAGE1_ELITE, dmg: amount, crit, heavy, charged, id: m.id, dir,
         });
     }
 

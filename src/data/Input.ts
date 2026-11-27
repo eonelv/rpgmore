@@ -10,13 +10,20 @@
 import type { InputAction, InputBindings } from "../core/InputMap";
 
 /** 屏幕右下角操作区的按钮 id（位置和外观在 ui/TouchControls） */
-export type TouchButtonId = "attack" | "chop" | "far" | "peak";
+export type TouchButtonId = "attack" | "chop" | "far" | "peak" | "dodge";
 
 /** 一个触屏按钮：按下触发的动作、按钮 id、按钮上的文字 */
 export interface TouchButtonDef {
     action: InputAction;
     id: TouchButtonId;
     label: string;
+    /**
+     * 位置和大小（计划修订 #59：加按钮只改这张表）：相对攻击键中心的偏移和半径，单位都是"攻击键半径 R"。
+     * 例如 dx = -2.1 表示在攻击键中心左边 2.1R 处；r = 0.62 表示半径 0.62R
+     */
+    dx: number;
+    dy: number;
+    r: number;
 }
 
 /**
@@ -24,10 +31,12 @@ export interface TouchButtonDef {
  */
 export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     // 攻击键接 charge（1.2，设计 19 §2.2）：点按 = 普攻，按住 0.3 秒以上 = 蓄力，松开发射。和 K 键的规则相同，见 game/actors/PlayerInput
-    { action: "charge", id: "attack", label: "攻击" },
-    { action: "interact", id: "chop", label: "砍树" },
-    { action: "debugPeak", id: "peak", label: "去山顶" },
-    { action: "debugFar", id: "far", label: "去远方" },
+    { action: "charge", id: "attack", label: "攻击", dx: 0, dy: 0, r: 1 },
+    { action: "interact", id: "chop", label: "砍树", dx: -2.1, dy: 0.3, r: 0.62 },
+    { action: "debugPeak", id: "peak", label: "去山顶", dx: -1.75, dy: -1.6, r: 0.62 },
+    { action: "debugFar", id: "far", label: "去远方", dx: 0.05, dy: -2.2, r: 0.62 },
+    // 翻滚（1.2，批次 B 接线加入）：设计 19 §2.2 的草图放在攻击键下方，但攻击键离屏幕下边只有 1.5R、放不下，改放在砍树键和去山顶键左侧（计划修订 #61）
+    { action: "dodge", id: "dodge", label: "翻滚", dx: -2.9, dy: -0.85, r: 0.55 },
 ];
 
 /** 默认键位：InputMap 读取的完整输入表 */

@@ -16,8 +16,8 @@ const shot = (): ShotInfo => ({ charge: -1, perfect: true, pierce: -1, skillMul:
 // ---------------- 蓄力（设计 01 §4） ----------------
 
 test("蓄力 0 秒和 0.29 秒：普攻 { 0, false, 0, 1 }", () => {
-  assert.deepEqual(shotFromCharge(0, shot()), { charge: 0, perfect: false, pierce: 0, skillMul: 1 });
-  assert.deepEqual(shotFromCharge(0.29, shot()), { charge: 0, perfect: false, pierce: 0, skillMul: 1 });
+  assert.deepEqual(shotFromCharge(0, shot()), { charge: 0, perfect: false, pierce: 0, skillMul: 1, heavy: false, charged: false });
+  assert.deepEqual(shotFromCharge(0.29, shot()), { charge: 0, perfect: false, pierce: 0, skillMul: 1, heavy: false, charged: false });
 });
 
 test("蓄力 0.3 秒：150%，穿透 1", () => {
@@ -283,4 +283,13 @@ test("能量：监听 monsterHit / monsterKilled / playerHurt", () => {
   }
   events.emit("playerHurt", { dmg: 20, hpAfter: 260 });
   assert.equal(e.value, 15);   // 销毁后不再监听
+});
+
+// 批次 B 接线（计划修订 #59）：重击和蓄力标记由 Charge.ts 给出，满蓄阈值只在 data/Player.ts 定义
+test("重击和蓄力标记：0.29 秒都没有；0.3 / 0.99 秒蓄力但不重击；1.0 秒起两者都有", () => {
+  const a = shotFromCharge(0.29, shot()); assert.equal(a.charged, false); assert.equal(a.heavy, false);
+  const b = shotFromCharge(0.3, shot());  assert.equal(b.charged, true);  assert.equal(b.heavy, false);
+  const c = shotFromCharge(0.99, shot()); assert.equal(c.charged, true);  assert.equal(c.heavy, false);
+  const d = shotFromCharge(1.0, shot());  assert.equal(d.charged, true);  assert.equal(d.heavy, true);
+  const e = shotFromCharge(1.5, shot());  assert.equal(e.charged, true);  assert.equal(e.heavy, true); assert.equal(e.perfect, false);
 });

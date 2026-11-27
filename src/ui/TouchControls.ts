@@ -105,17 +105,12 @@ export class TouchControls {
         this.restY = H - this.stickR * 1.6;
         this.drawStick();
         this.placeStick(this.restX, this.restY, 0, 0);
-        // 右下角操作区：攻击键最大，砍树、去山顶、去远方沿着它左上方排成一圈
-        const R = this.S * 0.1, r = R * 0.62;
+        // 右下角操作区：攻击键最大，其余按钮的位置在 data/Input 的 TOUCH_BUTTONS 里（相对攻击键，单位是攻击键半径）
+        const R = this.S * 0.1;
         const ax = W - R * 1.5, ay = H - R * 1.5;
-        const pos: Record<TouchButton, [number, number, number]> = {
-            attack: [ax, ay, R],
-            chop: [ax - R * 2.1, ay + R * 0.3, r],
-            peak: [ax - R * 1.75, ay - R * 1.6, r],
-            far: [ax + R * 0.05, ay - R * 2.2, r],
-        };
         for (const b of this.buttons) {
-            [b.x, b.y, b.r] = pos[b.id];
+            const d = TOUCH_BUTTONS.find(t => t.id === b.id);
+            b.x = ax + d.dx * R; b.y = ay + d.dy * R; b.r = d.r * R;
             b.text.fontSize = Math.round(Math.min(b.r * 0.55, b.r * 1.6 / b.label.length));
             b.text.size(b.r * 2, b.r * 2);
             b.text.pos(b.x - b.r, b.y - b.r);

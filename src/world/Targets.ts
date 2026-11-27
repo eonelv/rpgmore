@@ -22,6 +22,12 @@ export interface ShotInfo {
     pierce: number;
     /** 技能倍率（普攻 1、蓄力 1.5~4，设计 01 §4） */
     skillMul: number;
+    /** 重击：满蓄或完美射击（伤害数字、顿帧档位、击退 3 米用）。由 1.2 按蓄力时间给出，1.5 直接读（计划修订 #59） */
+    heavy?: boolean;
+    /** 蓄力射击（≥ 0.3 秒）：大招能量按"蓄力命中 +8"算（设计 01 §9，计划修订 #59） */
+    charged?: boolean;
+    /** 必定暴击（完美射击、极限闪避后的下一箭，设计 01 §4–5；计划修订 #59） */
+    crit?: boolean;
 }
 
 /**
@@ -41,6 +47,8 @@ export interface HitInfo {
     crit: boolean;
     /** 满蓄或完美射击这一类"重击"（伤害数字、顿帧档位用） */
     heavy: boolean;
+    /** 蓄力射击（≥ 0.3 秒），大招能量用（计划修订 #59） */
+    charged: boolean;
     /** 箭的水平飞行方向（不必归一化），击退方向用 */
     dir: Vec2;
 }

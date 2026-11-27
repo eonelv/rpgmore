@@ -58,7 +58,7 @@ export class Hud {
             `刷怪点 ${s.spawns.all.length}  怪物 ${s.monsters.monsters.length}  追击 ${s.monsters.chasingCount}  击杀 ${s.monsters.kills}  箭 ${s.arrows.count}  石头 ${s.rocks.count}  粒子 ${s.particles.count}  寻路排队 ${s.paths.pending}  寻路耗时 ${s.paths.lastFrameMs.toFixed(1)}ms\n` +
             (s.touchMode
                 ? `左边摇杆: 移动   拖动: 转镜头   双指: 缩放   轻点地面/地图: 自动寻路   轻点树: 走过去砍掉`
-                : `右键点地面 / 点地图: 自动寻路   右键点树: 走过去砍掉   E(按住): 砍面前的树   左键 / J(按住): 射箭   空格: 翻滚   F: 喝药
+                : `右键点地面 / 点地图: 自动寻路   右键点树: 走过去砍掉   E(按住): 砍面前的树   左键 / J(按住): 射箭   K(按住): 蓄力   空格: 翻滚   Shift(按住): 冲刺   F: 喝药
 WASD: 移动   滚轮: 缩放   G: 前往远方   H: 去最近的山顶   M: 大地图`);
     }
 

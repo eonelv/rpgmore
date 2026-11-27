@@ -25,11 +25,17 @@ export interface EventMap {
      * level 怪物等级、elite 是否精英、dmg 最后一击的伤害、crit 暴击、heavy 满蓄、id 怪物唯一编号、dir 命中方向（水平，不必归一化）
      */
     monsterKilled: { kind: string; spawnId: string | null; pos: Vec2;
-        level?: number; elite?: boolean; dmg?: number; crit?: boolean; heavy?: boolean; id?: number; dir?: Vec2 };
+        level?: number; elite?: boolean; dmg?: number; crit?: boolean; heavy?: boolean; charged?: boolean; id?: number; dir?: Vec2 };
     /** 怪物被命中（未死）。pos 是命中时怪物的位置（米）。可选字段含义同 monsterKilled */
-    monsterHit: { kind: string; pos: Vec2; dmg: number; crit?: boolean; heavy?: boolean; id?: number; dir?: Vec2 };
+    monsterHit: { kind: string; pos: Vec2; dmg: number; crit?: boolean; heavy?: boolean; charged?: boolean; id?: number; dir?: Vec2 };
     /** 主角升级。level 是升级后的等级（一次获得大量经验可能连升，只发一次，带最终等级） */
     levelUp: { level: number };
+    /** 放出一箭（1.2）。charge 是蓄力秒数（0 = 普攻），perfect 是完美射击 */
+    arrowFired: { charge: number; perfect: boolean };
+    /** 蓄力满的一瞬间（1.2） */
+    chargeFull: {};
+    /** 获得物品（1.6）。id 是物品 id（金币为 "gold"），count 数量，source 来源（例如 "loot"） */
+    itemGained: { id: string; count: number; source: string };
     /** 某个格子的内容变了（例如树被砍掉）。cx/cz 是块坐标，gx/gz 是全局格子坐标 */
     cellChanged: { cx: number; cz: number; gx: number; gz: number };
     /** 请求保存存档。reason 说明来源，例如 "timer"、"bossKilled"、"pagehide" */

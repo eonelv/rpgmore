@@ -13,6 +13,7 @@
  */
 import { registerReadout } from "./core/Debug";
 import { GameClock } from "./core/GameClock";
+import { events } from "./core/GameEvents";
 import { InputMap } from "./core/InputMap";
 import { TimeScale } from "./core/TimeScale";
 import { INPUT_BINDINGS } from "./data/Input";
@@ -23,10 +24,13 @@ import { Player } from "./game/actors/Player";
 import { PlayerInput } from "./game/actors/PlayerInput";
 import { PlayerMovement } from "./game/actors/PlayerMovement";
 import { PlayerNavigator } from "./game/actors/PlayerNavigator";
+import { CombatRules } from "./game/combat/CombatRules";
 import { HitFeedback } from "./game/combat/HitFeedback";
 import { PlayerCombat } from "./game/combat/PlayerCombat";
 import { Progression } from "./game/combat/Progression";
 import { XpRewards } from "./game/combat/XpRewards";
+import { Loot, LootBeams } from "./game/items/Loot";
+import { Wallet } from "./game/items/Wallet";
 import { AutoSave } from "./game/SaveManager";
 import { CellEdits } from "./game/world/CellEdits";
 import { ChopController } from "./game/world/ChopController";
@@ -64,6 +68,11 @@ export class Game {
     private timeScale = new TimeScale();
     private progression = new Progression();
     private xpRewards: XpRewards;
+    /** 战斗规则接线（批次 B）：箭伤、无敌判断、即将命中、升级后的主角属性、射箭事件 */
+    private rules: CombatRules;
+    private wallet = new Wallet();
+    private loot: Loot;
+    private lootView: LootBeams;
     private hitFeedback: HitFeedback;
     private damageText: DamageText;
     private saves = new SaveManager(SEED);
@@ -123,11 +132,8 @@ export class Game {
         this.particles = new ParticlePool(scene, camera);
         this.arrows = new ArrowManager(scene, this.nav, this.monsters, this.particles);
         this.rocks = new RockManager(scene, this.nav, this.particles);
-        // 怪物扔石头：落向扔出时主角的位置（主角在下面才创建，所以回调里再取）
-        this.monsters.onThrow = m => {
-            const p = this.player;
-            this.rocks.throw(m.pos.x, m.throwY, m.pos.z, p.pos.x, p.centerY, p.pos.z);
-        };
+        // 怪物扔石头（1.4）：伤害和落点预警圈交给石头
+        this.monsters.rocks = this.rocks;
         this.minimap = new Minimap(this.nav, this.spawns.all);
         this.banner = new AreaBanner();
         this.chunks.onChunkLoaded = (cx, cz) => this.monsters.spawnForChunk(cx, cz);
@@ -154,6 +160,8 @@ export class Game {
         this.cameraRig = new CameraRig(camera);
         this.hitFeedback = new HitFeedback({ time: this.timeScale, camera: this.cameraRig, playerPos: this.player.pos });
         this.damageText = new DamageText(camera, this.hitFeedback);
+        // 受击闪白和击退（1.4 的 HitReactor）
+        this.hitFeedback.findReactor = e => this.monsters.reactorFor(e);
 
         // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标左右键。键位表在 data/Input
         const blocked = (x: number, y: number) => !!this.debugPanel && this.debugPanel.hitTestPoint(x, y);
@@ -171,18 +179,31 @@ export class Game {
         this.navigator.onWalk = () => this.chop.cancel();
         this.movement.onManualMove = () => this.chop.cancel();
         this.combat.onAttack = () => this.chop.cancel();
+        // 子弹时间（1.2 的极限闪避）
+        this.combat.time = this.timeScale;
+        // 战斗规则（批次 B）：箭伤 resolver、扑咬和石头的无敌判断、怪物前摇提醒主角、升级后更新怪物看到的主角属性
+        this.rules = new CombatRules(this.player, this.monsters, this.combat, this.progression);
+        this.arrows.resolver = this.rules.resolveArrow;
+        this.monsters.onWindup = t => this.rules.warnIncoming(t);
+        // 掉落物（1.6）
+        this.lootView = new LootBeams(scene);
+        this.loot = new Loot({ player: this.player, wallet: this.wallet, view: this.lootView });
+        this.loot.onPickup = (id, count, source) => events.emit("itemGained", { id, count, source });
         // 格子改动：NavGrid.onCellChanged → cellChanged 事件 → 重建画面、小地图、重新寻路
         this.cellEdits = new CellEdits(this.nav, this.chunks, this.minimap, this.navigator, this.monsters);
 
         // 时间和存档
         this.saves.register(this.clock);
         this.saves.register(this.progression);
+        this.saves.register(this.wallet);
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
         this.autoSave = new AutoSave(this.saves, new LocalBackend());
         await this.autoSave.start();
         if (this.destroyed) return;
+        // 读档恢复了等级，但不会发 levelUp：按读档后的等级重算战斗属性
+        this.rules.refresh();
 
         this.ready = true;
     }
@@ -198,7 +219,7 @@ export class Game {
      *  5. 怪物                                          MonsterManager               edt
      *  6. 主角动作 / 放箭                               PlayerCombat（Player.animate） gdt
      *  7. 箭                                            ArrowManager                 gdt
-     *  8. 石头 / 受伤（→ playerHurt → HurtFlash 闪红）  RockManager → PlayerCombat.takeRockHits  edt
+     *  8. 石头 / 受伤（→ playerHurt → HurtFlash 闪红）  RockManager → CombatRules.takeHit（翻滚无敌时不扣血）  edt
      *  9. 粒子                                          ParticlePool                 gdt
      * 10. 闪红淡出                                      HurtFlash                    dt
      * 11. 块加载                                        ChunkManager                 —
@@ -225,10 +246,12 @@ export class Game {
         this.playerInput.update();
         this.paths.update();
         this.monsters.update(edt, p.pos);
+        p.tickIncoming(edt);
         this.combat.update(gdt);
         this.arrows.update(gdt);
-        this.combat.takeRockHits(this.rocks.update(edt, p.pos.x, p.centerY, p.pos.z));
+        this.rules.takeHit(this.rocks.update(edt, p.pos.x, p.centerY, p.pos.z));
         this.particles.update(gdt);
+        this.loot.update(gdt);
         this.hurtFlash.update(dt);
         this.chunks.update(p.pos.x, p.pos.z);
         this.cameraRig.update(dt, p.pos);
@@ -249,6 +272,11 @@ export class Game {
         this.autoSave?.destroy();
         this.unregisterTime();
         this.xpRewards?.destroy();
+        this.rules?.destroy();
+        this.loot?.destroy();
+        this.lootView?.destroy();
+        this.combat?.destroy();
+        this.monsters?.destroy();
         this.damageText?.destroy();
         this.hitFeedback?.destroy();
         this.cellEdits?.destroy();

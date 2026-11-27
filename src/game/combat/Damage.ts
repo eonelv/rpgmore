@@ -19,8 +19,8 @@ export type HitSide = "playerHitsMonster" | "monsterHitsPlayer";
 export interface DamageCalcInput {
     /** 攻击方属性（用 atk、level、critRate、critDmg、mastery） */
     attacker: Readonly<Stats>;
-    /** 受击方属性（用 def、level） */
-    defender: Readonly<Stats>;
+    /** 防御方：只读 level 和 def（放宽为这两个字段，世界层的箭目标只提供这两项；计划修订 #56） */
+    defender: Readonly<Pick<Stats, "level" | "def">>;
     /** 谁打谁 */
     side: HitSide;
     /** 随机数源，返回 [0, 1)。每次 calc 先取一次判暴击，再取一次算浮动 */
@@ -57,7 +57,7 @@ export interface DamageResult {
  * 等级差系数（设计 02 §4.1）：d = 怪物等级 − 玩家等级，按 side 取对应一列。
  * 玩家打怪时怪物是 defender，怪打玩家时怪物是 attacker。
  */
-export function levelFactorOf(attacker: Readonly<Stats>, defender: Readonly<Stats>, side: HitSide): number {
+export function levelFactorOf(attacker: Readonly<Pick<Stats, "level">>, defender: Readonly<Pick<Stats, "level">>, side: HitSide): number {
     if (side === "playerHitsMonster") return levelFactorPlayerHit(defender.level - attacker.level);
     return levelFactorMonsterHit(attacker.level - defender.level);
 }

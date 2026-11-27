@@ -70,6 +70,8 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     /** 命中半径（米），world/Targets.ts 的 ArrowTarget.hitRadius */
     readonly hitRadius: number;
     readonly brain: MonsterBrain;
+    /** 这一帧刚开始攻击前摇（扑咬或投石）：MonsterManager 据此提醒主角"即将命中"（极限闪避，批次 B 接线） */
+    windupStarted = false;
 
     private thinkTimer = 0;
     private lastChaseTarget: Vec2 = { x: 0, z: 0 };
@@ -175,6 +177,7 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         else if (!granted && this.state === "chase") { this.setState("idle"); this.cancelPath(); }
 
         let action: MonsterAction = "none";
+        this.windupStarted = ev === "biteStart" || ev === "throwStart";
         switch (ev) {
             case "biteStart":
                 this.face(player);

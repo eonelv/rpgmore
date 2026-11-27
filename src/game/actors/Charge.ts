@@ -19,6 +19,8 @@ import {
  */
 export interface PlayerShot extends ShotInfo {
     crit: boolean;
+    heavy: boolean;
+    charged: boolean;
 }
 
 /** 满蓄后 PERFECT_SHOT_WINDOW 秒内松手算完美射击 */
@@ -34,17 +36,23 @@ export function shotFromCharge<T extends ShotInfo>(charge: number, out: T): T {
         out.perfect = false;
         out.pierce = 0;
         out.skillMul = 1;
+        out.heavy = false;
+        out.charged = false;
     } else if (charge < CHARGE_FULL_TIME) {
         const k = (charge - CHARGE_MIN_TIME) / (CHARGE_FULL_TIME - CHARGE_MIN_TIME);
         out.charge = charge;
         out.perfect = false;
         out.pierce = CHARGE_PIERCE;
         out.skillMul = CHARGE_MUL_MIN + (CHARGE_MUL_MAX - CHARGE_MUL_MIN) * k;
+        out.heavy = false;
+        out.charged = true;
     } else {
         out.charge = charge;
         out.perfect = isPerfectRelease(charge);
         out.pierce = CHARGE_FULL_PIERCE;
         out.skillMul = CHARGE_FULL_MUL;
+        out.heavy = true;      // 满蓄（含完美射击）= 重击（计划修订 #59）
+        out.charged = true;
     }
     return out;
 }

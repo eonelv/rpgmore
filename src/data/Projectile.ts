@@ -35,14 +35,8 @@ export function hitRadiusOf(size: number): number {
 export const ARROW_FALLBACK_DAMAGE = 1;
 
 /**
- * 蓄力达到这个时间算满蓄（秒），满蓄的箭是"重击"（HitInfo.heavy）。设计 01 §4"≥ 1.0 秒（满蓄）"。
- * 应与 1.2 在 data/Player.ts 定义的满蓄时间相同
- */
-export const HEAVY_CHARGE_TIME = 1.0;
-
-/**
- * 完美射击的额外伤害倍数（×1.2，并且必定暴击），设计 01 §4。由 Game.ts 注入的 DamageResolver 使用
- * （乘到 skillMul 上、forceCrit = true）；如果 1.2 已经把它算进 ShotInfo.skillMul，resolver 就不要再乘
+ * 完美射击的额外伤害倍数（×1.2，并且必定暴击），设计 01 §4。由 game/combat/CombatRules 的 resolveArrow 使用
+ * （乘到 skillMul 上、forceCrit = true）；1.2 的 ShotInfo.skillMul 不含这一项，不会算两次
  */
 export const PERFECT_SHOT_MUL = 1.2;
 
