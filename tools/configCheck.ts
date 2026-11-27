@@ -11,6 +11,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { RANDOM_KIND, UNIT_DEFS } from "../src/data/Units.ts";
 
 /** 一个检查项 */
 export interface CheckItem {
@@ -36,6 +37,25 @@ const TOOLS_DIR = dirname(fileURLToPath(import.meta.url));
 register("tools 目录结构", () => {
   const required = ["package.json", "tsconfig.json", "balanceSim.ts", "configCheck.ts", "test/run.ts"];
   return required.filter((f) => !existsSync(join(TOOLS_DIR, f))).map((f) => `缺少 tools/${f}`);
+});
+
+// 怪物种类表（data/Units.ts，计划修订 #34）：野外随机种类存在；倍数、速度、距离、体型为正数；放弃追击距离不小于仇恨距离
+register("怪物种类表 UNIT_DEFS", () => {
+  const errs: string[] = [];
+  if (!UNIT_DEFS[RANDOM_KIND]) errs.push(`RANDOM_KIND "${RANDOM_KIND}" 不在表中`);
+  const positive = ["hpMul", "atkMul", "xpMul", "speed", "aggro", "leash", "size", "throwRange", "throwCd"] as const;
+  for (const [id, d] of Object.entries(UNIT_DEFS)) {
+    if (!d.name) errs.push(`${id}：缺少 name`);
+    for (const k of positive) {
+      const v = (d as unknown as Record<string, number>)[k];
+      if (!(typeof v === "number" && isFinite(v) && v > 0)) errs.push(`${id}.${k} 应为正数，现为 ${v}`);
+    }
+    if (d.leash < d.aggro) errs.push(`${id}：leash(${d.leash}) 小于 aggro(${d.aggro})`);
+    for (const c of [d.color, d.chaseColor]) {
+      if (!Array.isArray(c) || c.length !== 3 || c.some((x) => !(x >= 0 && x <= 1))) errs.push(`${id}：颜色应为 3 个 0~1 的数`);
+    }
+  }
+  return errs;
 });
 
 // ───────────────────────── 运行 ─────────────────────────

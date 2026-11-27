@@ -14,6 +14,7 @@
 import { registerReadout } from "./core/Debug";
 import { GameClock } from "./core/GameClock";
 import { InputMap } from "./core/InputMap";
+import { TimeScale } from "./core/TimeScale";
 import { INPUT_BINDINGS } from "./data/Input";
 import { LocalBackend, SaveManager } from "./core/Save";
 import { SpawnCollector } from "./editor/SpawnCollector";
@@ -22,12 +23,16 @@ import { Player } from "./game/actors/Player";
 import { PlayerInput } from "./game/actors/PlayerInput";
 import { PlayerMovement } from "./game/actors/PlayerMovement";
 import { PlayerNavigator } from "./game/actors/PlayerNavigator";
+import { HitFeedback } from "./game/combat/HitFeedback";
 import { PlayerCombat } from "./game/combat/PlayerCombat";
+import { Progression } from "./game/combat/Progression";
+import { XpRewards } from "./game/combat/XpRewards";
 import { AutoSave } from "./game/SaveManager";
 import { CellEdits } from "./game/world/CellEdits";
 import { ChopController } from "./game/world/ChopController";
 import { DebugTravel } from "./game/world/DebugTravel";
 import { AreaBanner } from "./ui/AreaBanner";
+import { DamageText } from "./ui/DamageText";
 import { Hud } from "./ui/Hud";
 import { HurtFlash } from "./ui/HurtFlash";
 import { Minimap } from "./ui/Minimap";
@@ -55,6 +60,12 @@ export class Game {
     private paths = new PathService(this.nav, PATH_BUDGET_MS);
     private spawns = new SpawnRegistry();
     private clock = new GameClock();
+    /** 全局时间缩放（顿帧、子弹时间）。三种 dt 的分工见实现计划 §3.1 第 11 条 */
+    private timeScale = new TimeScale();
+    private progression = new Progression();
+    private xpRewards: XpRewards;
+    private hitFeedback: HitFeedback;
+    private damageText: DamageText;
     private saves = new SaveManager(SEED);
     private autoSave: AutoSave;
     private weather: Weather;
@@ -138,6 +149,11 @@ export class Game {
             particles: this.particles, paths: this.paths, touchMode: Laya.Browser.onMobile,
         });
         this.hurtFlash = new HurtFlash();
+        // 命中反馈（1.3）：顿帧、震屏、伤害数字。CameraRig 构造不建节点，提前创建没有副作用。
+        // 伤害数字的图层在闪红之后、触屏按钮和 DEBUG 面板之前创建：数字盖住闪红，按钮盖住数字
+        this.cameraRig = new CameraRig(camera);
+        this.hitFeedback = new HitFeedback({ time: this.timeScale, camera: this.cameraRig, playerPos: this.player.pos });
+        this.damageText = new DamageText(camera, this.hitFeedback);
 
         // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标左右键。键位表在 data/Input
         const blocked = (x: number, y: number) => !!this.debugPanel && this.debugPanel.hitTestPoint(x, y);
@@ -146,7 +162,6 @@ export class Game {
         this.debugPanel = RenderDebugPanel.create(this.chunks, camera, this.weather, this.input);
 
         // 玩法控制器
-        this.cameraRig = new CameraRig(camera);
         this.combat = new PlayerCombat(this.player, this.monsters, this.arrows, this.navigator);
         this.travel = new DebugTravel(this.player, this.navigator);
         this.movement = new PlayerMovement(this.player, this.input, this.cameraRig, this.navigator);
@@ -161,6 +176,9 @@ export class Game {
 
         // 时间和存档
         this.saves.register(this.clock);
+        this.saves.register(this.progression);
+        // 击杀经验、升级事件（1.1）
+        this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
         this.autoSave = new AutoSave(this.saves, new LocalBackend());
         await this.autoSave.start();
@@ -172,41 +190,49 @@ export class Game {
     /**
      * 每帧调用。rawDt 是这一帧的真实间隔（秒），截断到 MAX_DT。
      * 顺序和拆分前的 Main.onUpdate 逐行一致：
-     *  1. 移动（WASD / 摇杆 / 沿路径走、分段寻路续接）  PlayerMovement
-     *  2. 砍树（冷却、走到树旁边后砍）                  ChopController
-     *  3. 按键轮询（按住砍树、按住射箭 / 左键连射）      PlayerInput
-     *  4. 寻路队列                                      PathService
-     *  5. 怪物                                          MonsterManager
-     *  6. 主角动作 / 放箭                               PlayerCombat（Player.animate）
-     *  7. 箭                                            ArrowManager
-     *  8. 石头 / 受伤（→ playerHurt → HurtFlash 闪红）  RockManager → PlayerCombat.takeRockHits
-     *  9. 粒子                                          ParticlePool
-     * 10. 闪红淡出                                      HurtFlash
-     * 11. 块加载                                        ChunkManager
-     * 12. 镜头                                          CameraRig
+     *  0. 时间缩放                                      TimeScale.tick（真实 dt）
+     *  1. 移动（WASD / 摇杆 / 沿路径走、分段寻路续接）  PlayerMovement               gdt
+     *  2. 砍树（冷却、走到树旁边后砍）                  ChopController               gdt
+     *  3. 按键轮询（按住砍树、按住射箭 / 左键连射）      PlayerInput                  —（只读按键）
+     *  4. 寻路队列                                      PathService                  —（按毫秒预算）
+     *  5. 怪物                                          MonsterManager               edt
+     *  6. 主角动作 / 放箭                               PlayerCombat（Player.animate） gdt
+     *  7. 箭                                            ArrowManager                 gdt
+     *  8. 石头 / 受伤（→ playerHurt → HurtFlash 闪红）  RockManager → PlayerCombat.takeRockHits  edt
+     *  9. 粒子                                          ParticlePool                 gdt
+     * 10. 闪红淡出                                      HurtFlash                    dt
+     * 11. 块加载                                        ChunkManager                 —
+     * 12. 镜头                                          CameraRig                    dt
+     * 12b. 伤害数字（1.3，要在镜头之后）                DamageText                   dt
      * 13. 寻路线                                        PathDebugDraw
      * 14. 小地图                                        Minimap
      * 15. 横幅                                          AreaBanner
      * 16. 天气                                          Weather
      * 17. HUD                                           Hud
      * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）
+     * 1.3 新增：帧开头 TimeScale.tick；伤害数字放在镜头之后（投影要用这一帧镜头的最终位置，含震动）。
+     * dt 分工（实现计划 §3.1 第 11 条）：gdt = 玩法（只受顿帧）、edt = 敌人（顿帧 + 子弹时间）、dt = 真实时间
      */
     update(rawDt: number) {
         if (!this.ready) return;   // start 还在等 shader 加载
         const dt = Math.min(rawDt, MAX_DT);
+        const ts = this.timeScale;
+        ts.tick(dt);
+        const gdt = ts.scaled(dt), edt = ts.scaledEnemy(dt);
         const p = this.player;
-        this.movement.update(dt);
-        this.chop.update(dt);
+        this.movement.update(gdt);
+        this.chop.update(gdt);
         this.playerInput.update();
         this.paths.update();
-        this.monsters.update(dt, p.pos);
-        this.combat.update(dt);
-        this.arrows.update(dt);
-        this.combat.takeRockHits(this.rocks.update(dt, p.pos.x, p.centerY, p.pos.z));
-        this.particles.update(dt);
+        this.monsters.update(edt, p.pos);
+        this.combat.update(gdt);
+        this.arrows.update(gdt);
+        this.combat.takeRockHits(this.rocks.update(edt, p.pos.x, p.centerY, p.pos.z));
+        this.particles.update(gdt);
         this.hurtFlash.update(dt);
         this.chunks.update(p.pos.x, p.pos.z);
         this.cameraRig.update(dt, p.pos);
+        this.damageText.update(dt);
         this.pathDraw.update(p, this.monsters.monsters);
         this.minimap.update(p.pos, p.heading, this.monsters.monsters, this.navigator.markerTarget);
         this.banner.update(dt, p.pos.x, p.pos.z);
@@ -222,6 +248,9 @@ export class Game {
         this.ready = false;
         this.autoSave?.destroy();
         this.unregisterTime();
+        this.xpRewards?.destroy();
+        this.damageText?.destroy();
+        this.hitFeedback?.destroy();
         this.cellEdits?.destroy();
         this.playerInput?.destroy();
         this.input?.destroy();
