@@ -56,7 +56,9 @@ import { destroyUiLayers } from "./ui/Layers";
 import { Minimap } from "./ui/Minimap";
 import { PlayerBars } from "./ui/PlayerBars";
 import { RenderDebugPanel } from "./ui/RenderDebugPanel";
-import { TouchControls } from "./ui/TouchControls";
+import { TouchControls, topRightButtonsBottom } from "./ui/TouchControls";
+import { UiAssets } from "./ui/kit/Assets";
+import { Toast } from "./ui/kit/Toast";
 import { CameraRig } from "./world/CameraRig";
 import { ChunkManager } from "./world/ChunkManager";
 import { NavGrid } from "./world/NavGrid";
@@ -118,6 +120,10 @@ export class Game {
     private rocks: RockManager;
     private minimap: Minimap;
     private banner: AreaBanner;
+    /** 提示（2.7a）：右上"事件"卡片、左侧"拾取"列表；替换了 AreaBanner.hint */
+    private toast: Toast;
+    /** UI 图片预加载（2.7a）；没加载完或缺图时面板画纯色块 */
+    private uiAssets: UiAssets;
     private player: Player;
     private pathDraw: PathDebugDraw;
     private navigator: PlayerNavigator;
@@ -175,6 +181,9 @@ export class Game {
         this.monsters.rocks = this.rocks;
         this.minimap = new Minimap(this.nav, this.spawns.all);
         this.banner = new AreaBanner();
+        this.toast = new Toast();
+        this.uiAssets = new UiAssets();
+        this.uiAssets.preload();
         this.chunks.onChunkLoaded = (cx, cz) => this.monsters.spawnForChunk(cx, cz);
         this.chunks.onChunkUnloaded = (cx, cz) => this.monsters.despawnForChunk(cx, cz);
 
@@ -206,9 +215,15 @@ export class Game {
         // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标左右键。键位表在 data/Input
         const blocked = (x: number, y: number) => !!this.debugPanel && this.debugPanel.hitTestPoint(x, y);
         if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight());
+        // 手机上事件卡片排到右上按钮（背包、角色）下面；按钮位置随舞台短边变，RESIZE 时跟着调
+        if (this.touch) {
+            const placeToast = () => this.toast.setEventTop(topRightButtonsBottom(Laya.stage.width, Laya.stage.height) + 10);
+            placeToast();
+            Laya.stage.on(Laya.Event.RESIZE, this, placeToast);
+        }
         this.input = new InputMap(INPUT_BINDINGS, this.touch);
         // 触屏笔记本（1.11，规则 A）：第一次手指触摸时提示操作方式
-        this.input.onFirstTouch = () => this.banner.hint("检测到触屏：轻点地面寻路、点树砍树");
+        this.input.onFirstTouch = () => this.toast.event("检测到触屏：轻点地面寻路、点树砍树");
         this.debugPanel = RenderDebugPanel.create(this.chunks, camera, this.weather, this.input);
 
         // 玩法控制器
@@ -237,8 +252,8 @@ export class Game {
             allocUid: () => this.inventory.allocUid(), playerLevel: () => this.progression.level, view: this.lootView,
         });
         this.loot.onPickup = (id, count, source) => events.emit("itemGained", { id, count, source });
-        this.loot.onInventoryFull = () => this.banner.hint("背包已满，装备留在地上");
-        this.loot.onMaterialFull = id => this.banner.hint(`${materialDef(id)?.name ?? id}已满（上限 999），多出的已丢弃`);
+        this.loot.onInventoryFull = () => this.toast.pickupText("背包已满，装备留在地上");
+        this.loot.onMaterialFull = id => this.toast.pickupText(`${materialDef(id)?.name ?? id}已满（上限 999），多出的已丢弃`);
         // 生存循环（1.7）：死亡时取消寻路和砍树目标；复活在出生点，先同步建好周围的块（复活点可能离死亡地点很远）
         this.deathMarkerView = new DeathMarkerView(scene);
         this.life = new PlayerLife({ player: this.player, wallet: this.wallet, spawn, view: this.deathMarkerView, stats: this.playerStatsNow });
@@ -281,7 +296,7 @@ export class Game {
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
         // 后端：浏览器 / IDE 用 localStorage，微信、抖音小游戏用平台存储（2.4）
         this.autoSave = new AutoSave(this.saves, createSaveBackend());
-        this.saveNotices = new SaveNotices(this.autoSave, text => this.banner.hint(text));
+        this.saveNotices = new SaveNotices(this.autoSave, text => this.toast.event(text));
         await this.autoSave.start();
         if (this.destroyed) return;
         // 读档恢复了等级和装备，但不会发 levelUp：按读档后的状态重算属性（§3.1 第 12 条）
@@ -313,7 +328,7 @@ export class Game {
      * 12b. 伤害数字（1.3，要在镜头之后）                DamageText                   dt
      * 13. 寻路线                                        PathDebugDraw
      * 14. 小地图                                        Minimap
-     * 15. 横幅                                          AreaBanner
+     * 15. 横幅、提示（2.7a）                          AreaBanner、Toast              dt
      * 16. 天气                                          Weather
      * 17. HUD、状态条、受击方向（1.8）                 Hud、PlayerBars、HitDirection   dt
      * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）；存档计时 AutoSave.tick（2.4）   dt
@@ -347,6 +362,7 @@ export class Game {
         this.pathDraw.update(p, this.monsters.monsters);
         this.minimap.update(p.pos, p.heading, this.monsters.monsters, this.navigator.markerTarget);
         this.banner.update(dt, p.pos.x, p.pos.z);
+        this.toast.update(dt);
         this.weather.update(dt, p.pos.x, p.pos.z);
         this.hud.update(dt);
         this.playerBars.update(dt);
@@ -392,6 +408,9 @@ export class Game {
         this.hurtFlash?.destroy();
         this.minimap?.destroy();
         this.banner?.destroy();
+        this.toast?.destroy();
+        this.uiAssets?.destroy();
+        Laya.stage.offAllCaller(this);
         this.debugPanel?.destroy();
         this.touch?.destroy();
         destroyUiLayers();
