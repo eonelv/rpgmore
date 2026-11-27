@@ -17,3 +17,7 @@
 | 文件 | 来源 | 许可 | 日期 |
 |---|---|---|---|
 | （无文件）第一批音效 12 种：`src/data/Audio.ts` 的 `SFX_LIST` | 运行时由 `src/core/SynthSfx.ts` 按参数合成，项目自有代码，无外部素材 | 项目自有 | 2026-11-27 |
+| `gen/ui/*.png` | 任务 2.8 程序生成占位：`tools/gen/ui_placeholder.py`（Python 3.12 + Pillow 12.3），几何图形，非最终美术；正式素材见 `docs/素材需求/S2-UI与图标.md`，替换后改本行 | 项目自有 | 2026-11-27 |
+| `gen/icons/equip/*.png` | 任务 2.8 程序生成占位：同上。序号文字用系统字体 Microsoft YaHei 渲染成位图（未分发字体文件） | 项目自有 | 2026-11-27 |
+| `gen/icons/mat/*.png` | 任务 2.8 程序生成占位：同上。汉字用系统字体 Microsoft YaHei 渲染成位图（未分发字体文件） | 项目自有 | 2026-11-27 |
+| `gen/icons/icons_*.png`、`gen/icons/icons_*.json` | 任务 2.8 由 `tools/gen/ui_placeholder.py` 从上面的单图合成的图集和坐标 | 项目自有（随单图来源） | 2026-11-27 |

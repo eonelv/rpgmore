@@ -1,0 +1,190 @@
+{
+  "image": "icons_mat.png",
+  "size": {
+    "w": 530,
+    "h": 266
+  },
+  "format": "generic-grid-v1（通用格式，不是 Laya .atlas；接入时由规划者转换或改用单图）",
+  "frames": {
+    "icon_mat_oak": {
+      "x": 2,
+      "y": 2,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_plantain": {
+      "x": 68,
+      "y": 2,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_copper": {
+      "x": 134,
+      "y": 2,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_wolfHide": {
+      "x": 200,
+      "y": 2,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_crucian": {
+      "x": 266,
+      "y": 2,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_maple": {
+      "x": 332,
+      "y": 2,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_daisy": {
+      "x": 398,
+      "y": 2,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_boarBristle": {
+      "x": 464,
+      "y": 2,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_creekFish": {
+      "x": 2,
+      "y": 68,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_windbell": {
+      "x": 68,
+      "y": 68,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_mapleHeart": {
+      "x": 134,
+      "y": 68,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_willow": {
+      "x": 200,
+      "y": 68,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_reedRoot": {
+      "x": 266,
+      "y": 68,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_frogSkin": {
+      "x": 332,
+      "y": 68,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_lakeCarp": {
+      "x": 398,
+      "y": 68,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_silverfish": {
+      "x": 464,
+      "y": 68,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_ancientWood": {
+      "x": 2,
+      "y": 134,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_mistShroom": {
+      "x": 68,
+      "y": 134,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_mistWolfFur": {
+      "x": 134,
+      "y": 134,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_blindFish": {
+      "x": 200,
+      "y": 134,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_peachWood": {
+      "x": 266,
+      "y": 134,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_glowGrass": {
+      "x": 332,
+      "y": 134,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_silver": {
+      "x": 398,
+      "y": 134,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_pollen": {
+      "x": 464,
+      "y": 134,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_glowTrout": {
+      "x": 2,
+      "y": 200,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_pine": {
+      "x": 68,
+      "y": 200,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_snowLotus": {
+      "x": 134,
+      "y": 200,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_iron": {
+      "x": 200,
+      "y": 200,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_snowWolfHide": {
+      "x": 266,
+      "y": 200,
+      "w": 64,
+      "h": 64
+    },
+    "icon_mat_eagleFeather": {
+      "x": 332,
+      "y": 200,
+      "w": 64,
+      "h": 64
+    }
+  }
+}
