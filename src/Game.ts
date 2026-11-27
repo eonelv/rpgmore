@@ -20,7 +20,8 @@ import { quality } from "./core/Quality";
 import { TimeScale } from "./core/TimeScale";
 import { SFX_LIST } from "./data/Audio";
 import { INPUT_BINDINGS } from "./data/Input";
-import { LocalBackend, SaveManager } from "./core/Save";
+import { createSaveBackend } from "./core/MiniGameBackend";
+import { SaveManager } from "./core/Save";
 import { SpawnCollector } from "./editor/SpawnCollector";
 import { DeathMarkerView } from "./game/actors/DeathMarker";
 import { MonsterManager } from "./game/actors/MonsterManager";
@@ -36,7 +37,8 @@ import { Progression } from "./game/combat/Progression";
 import { XpRewards } from "./game/combat/XpRewards";
 import { Loot, LootBeams } from "./game/items/Loot";
 import { Wallet } from "./game/items/Wallet";
-import { AutoSave } from "./game/SaveManager";
+import { AutoSave } from "./game/AutoSave";
+import { SaveNotices } from "./game/SaveNotices";
 import { SfxRouter } from "./game/SfxRouter";
 import { CellEdits } from "./game/world/CellEdits";
 import { ChopController } from "./game/world/ChopController";
@@ -95,6 +97,8 @@ export class Game {
     private damageText: DamageText;
     private saves = new SaveManager(SEED);
     private autoSave: AutoSave;
+    /** 存档状态 → 玩家提示（2.4 集成说明第 3 条） */
+    private saveNotices: SaveNotices;
     private weather: Weather;
     private chunks: ChunkManager;
     private monsters: MonsterManager;
@@ -250,7 +254,9 @@ export class Game {
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
-        this.autoSave = new AutoSave(this.saves, new LocalBackend());
+        // 后端：浏览器 / IDE 用 localStorage，微信、抖音小游戏用平台存储（2.4）
+        this.autoSave = new AutoSave(this.saves, createSaveBackend());
+        this.saveNotices = new SaveNotices(this.autoSave, text => this.banner.hint(text));
         await this.autoSave.start();
         if (this.destroyed) return;
         // 读档恢复了等级，但不会发 levelUp：按读档后的等级重算战斗属性
@@ -261,7 +267,7 @@ export class Game {
     }
 
     /**
-     * 每帧调用。rawDt 是这一帧的真实间隔（秒），截断到 MAX_DT。
+     * 每帧调用。rawDt 是这一帧的真实间隔（秒），限制在 [0, MAX_DT]。
      * 顺序和拆分前的 Main.onUpdate 逐行一致：
      *  0. 时间缩放                                      TimeScale.tick（真实 dt）
      *  1. 移动（WASD / 摇杆 / 沿路径走、分段寻路续接）  PlayerMovement               gdt
@@ -283,13 +289,14 @@ export class Game {
      * 15. 横幅                                          AreaBanner
      * 16. 天气                                          Weather
      * 17. HUD、状态条、受击方向（1.8）                 Hud、PlayerBars、HitDirection   dt
-     * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）
+     * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）；存档计时 AutoSave.tick（2.4）   dt
      * 1.3 新增：帧开头 TimeScale.tick；伤害数字放在镜头之后（投影要用这一帧镜头的最终位置，含震动）。
      * dt 分工（实现计划 §3.1 第 11 条）：gdt = 玩法（只受顿帧）、edt = 敌人（顿帧 + 子弹时间）、dt = 真实时间
      */
     update(rawDt: number) {
         if (!this.ready) return;   // start 还在等 shader 加载
-        const dt = Math.min(rawDt, MAX_DT);
+        // 限制在 [0, MAX_DT]：卡顿时不一步跨太远；系统时间往回调的那一帧 rawDt 是负数（计划修订 #83）
+        const dt = Math.max(0, Math.min(rawDt, MAX_DT));
         const ts = this.timeScale;
         ts.tick(dt);
         const gdt = ts.scaled(dt), edt = ts.scaledEnemy(dt);
@@ -319,12 +326,15 @@ export class Game {
         this.hitDir.update(dt);
         this.clock.advance(dt);
         this.saves.addPlayTime(dt);
+        // 定时保存和节流补存按帧计时（必接：漏接时不会定时保存，2.4 集成说明 2a）
+        this.autoSave.tick(dt);
     }
 
     /** 依次销毁各系统（start 没完成时部分系统还没创建，所以都用 ?.） */
     destroy() {
         this.destroyed = true;
         this.ready = false;
+        this.saveNotices?.destroy();
         this.autoSave?.destroy();
         this.unregisterTime();
         this.unregisterQuality();
