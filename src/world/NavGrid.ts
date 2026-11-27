@@ -1,4 +1,11 @@
 import { CELL, CHUNK_CELLS, NAV_KEEP_RADIUS, chunkKey } from "./WorldConfig";
+
+/** 一个块的改动（exportEdits / importEdits 用）：cells 是 [块内格子索引, 新类型]，索引 = lz * CHUNK_CELLS + lx */
+export interface EditChunk {
+    cx: number;
+    cz: number;
+    cells: [number, number][];
+}
 import { ChunkData, generateChunk } from "./WorldGen";
 
 /**
@@ -48,6 +55,101 @@ export class NavGrid {
         e.set(i, kind);
         this.version++;
         this.onCellChanged(cx, cz, gx, gz);
+    }
+
+    // ───────── 改动的读写（任务 2.5 新增，只加方法，上面的逻辑不变） ─────────
+
+    /** 这个块的寻路数据现在是否在缓存里（不在缓存里的块下次 getChunk 时才生成并叠加改动） */
+    isCached(cx: number, cz: number): boolean {
+        return this.chunks.has(chunkKey(cx, cz));
+    }
+
+    /** 格子的改动类型；没有改动返回 -1 */
+    editOf(gx: number, gz: number): number {
+        const cx = Math.floor(gx / CHUNK_CELLS), cz = Math.floor(gz / CHUNK_CELLS);
+        const e = this.edits.get(chunkKey(cx, cz));
+        const k = e ? e.get((gz - cz * CHUNK_CELLS) * CHUNK_CELLS + (gx - cx * CHUNK_CELLS)) : undefined;
+        return k === undefined ? -1 : k;
+    }
+
+    /** 导出全部改动（副本，调用方可以随意修改）。块按 chunkKey 升序、格子按索引升序，结果稳定 */
+    exportEdits(): EditChunk[] {
+        const out: EditChunk[] = [];
+        const keys = Array.from(this.edits.keys()).sort((a, b) => a - b);
+        for (const key of keys) {
+            const e = this.edits.get(key);
+            if (!e || e.size === 0) continue;
+            const cells: [number, number][] = [];
+            for (const [i, kind] of e) cells.push([i, kind]);
+            cells.sort((a, b) => a[0] - b[0]);
+            out.push({ cx: Math.floor(key / 65536) - 32768, cz: (key % 65536) - 32768, cells });
+        }
+        return out;
+    }
+
+    /**
+     * 用 list 整体替换全部改动（读档用，在 warmUp 之后调用也正确）：
+     * - 缓存里的块立即更新：每个类型真的变了的格子写入新类型，并逐格调用 onCellChanged（和 setCell 走同一条通知路径，
+     *   块边上的格子会连同邻块重建画面）。原来有改动、list 里没有的格子恢复成生成时的类型（为此重新生成该块，只在中途换档时发生）。
+     * - 不在缓存里的块不用处理，以后 getChunk 时自然叠加新的改动。
+     * 坏条目（索引不是 0–1023 的整数、类型不是 0–255 的整数）跳过。返回缓存块里实际变化的格子数。
+     */
+    importEdits(list: readonly EditChunk[]): number {
+        const old = this.edits;
+        const next = new Map<number, Map<number, number>>();
+        const max = CHUNK_CELLS * CHUNK_CELLS;
+        for (const ec of list) {
+            const key = chunkKey(ec.cx, ec.cz);
+            let e = next.get(key);
+            for (const [i, kind] of ec.cells) {
+                if (!(Number.isInteger(i) && i >= 0 && i < max && Number.isInteger(kind) && kind >= 0 && kind <= 255)) continue;
+                if (!e) { e = new Map(); next.set(key, e); }
+                e.set(i, kind);
+            }
+        }
+        this.edits = next;
+        /** 缓存块里变了的格子，每 3 个数一组：cx, cz, 块内索引 */
+        const changed: number[] = [];
+        for (const [key, c] of this.chunks) {
+            const ne = next.get(key), oe = old.get(key);
+            let base: ChunkData | null = null;
+            if (oe) for (const i of oe.keys()) {
+                if (ne && ne.has(i)) continue;
+                if (!base) base = generateChunk(c.cx, c.cz);
+                if (c.kinds[i] !== base.kinds[i]) { c.kinds[i] = base.kinds[i]; changed.push(c.cx, c.cz, i); }
+            }
+            if (ne) for (const [i, kind] of ne) {
+                if (c.kinds[i] !== kind) { c.kinds[i] = kind; changed.push(c.cx, c.cz, i); }
+            }
+        }
+        if (changed.length) this.version++;
+        for (let j = 0; j < changed.length; j += 3) {
+            const cx = changed[j], cz = changed[j + 1], i = changed[j + 2];
+            this.onCellChanged(cx, cz, cx * CHUNK_CELLS + (i % CHUNK_CELLS), cz * CHUNK_CELLS + Math.floor(i / CHUNK_CELLS));
+        }
+        return changed.length / 3;
+    }
+
+    /**
+     * 去掉一个格子的改动，让它回到生成时的类型 baseKind（过期长回、改回原样时用）。
+     * baseKind 由调用方给出（生成一个块约 3 毫秒，调用方可以缓存）；只有块在缓存里时才会用到，块不在缓存里时可以传 -1。
+     * 缓存里的类型真的变了才 version++ 并调用 onCellChanged。没有改动返回 false。
+     */
+    revertCell(gx: number, gz: number, baseKind: number): boolean {
+        const cx = Math.floor(gx / CHUNK_CELLS), cz = Math.floor(gz / CHUNK_CELLS);
+        const key = chunkKey(cx, cz);
+        const e = this.edits.get(key);
+        const i = (gz - cz * CHUNK_CELLS) * CHUNK_CELLS + (gx - cx * CHUNK_CELLS);
+        if (!e || !e.has(i)) return false;
+        e.delete(i);
+        if (e.size === 0) this.edits.delete(key);
+        const c = this.chunks.get(key);
+        if (c && baseKind >= 0 && c.kinds[i] !== baseKind) {
+            c.kinds[i] = baseKind;
+            this.version++;
+            this.onCellChanged(cx, cz, gx, gz);
+        }
+        return true;
     }
 
     get editCount() {

@@ -6,7 +6,8 @@
  *
  * 为了和原来的执行顺序完全一致（重建 → 小地图 → 主角 → 怪物），这几步都在同一个监听里按顺序做，
  * 依赖用结构类型传进来，不 import ui/ 和其他系统的类。
- * 2.5 会在这里加砍树的持久化（带时间戳、按块应用）。
+ * 砍树的持久化和过期（带时间戳、按块应用）在同目录的 WorldEdits（任务 2.5），它也监听 cellChanged；
+ * 读档和树长回来时 NavGrid 照样调用 onCellChanged，所以画面重建、重新寻路都走这里，不用另外处理。
  */
 import { events } from "../../core/GameEvents";
 import { ChunkManager } from "../../world/ChunkManager";
