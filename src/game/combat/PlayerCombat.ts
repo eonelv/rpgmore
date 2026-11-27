@@ -103,6 +103,11 @@ export class PlayerCombat {
         p.releaseCharge();
     }
 
+    /** 取消蓄力和普攻，不放箭（打开面板时，2.7b） */
+    cancelCharge() {
+        this.player.cancelCharge();
+    }
+
     /** 翻滚键：有移动输入时按移动方向，否则朝面向（规则见 Player.requestDodge） */
     dodge() {
         this.player.requestDodge();

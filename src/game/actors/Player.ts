@@ -186,6 +186,18 @@ export class Player extends Mover {
     get shotCharge() { return this.shotChargeT; }
 
     /**
+     * 取消蓄力和普攻，不放箭，同时清掉拉弓中缓冲的翻滚（2.7b：打开面板时调用；取消蓄力的几行和 requestDodge 一样，
+     * 清翻滚缓冲和 die() 一样。不清的话 atkT 归零后下一帧会开始缓冲的翻滚，2.C 第二步复核）
+     */
+    cancelCharge() {
+        this.charge.stop();
+        this.atkT = -1;
+        this.fireNow = false;
+        this.shotChargeT = 0;
+        this.dodge.clearBuffer();
+    }
+
+    /**
      * 填写这一箭的射击参数（animate 返回 true 之后调用）：按蓄力时间算倍率、穿透、完美射击（设计 01 §4），
      * 并取走"下一箭必定暴击"（极限闪避，设计 01 §5）。不 new
      */

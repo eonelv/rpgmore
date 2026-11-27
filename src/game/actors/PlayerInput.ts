@@ -79,6 +79,13 @@ export class PlayerInput {
         if (!chargeHeld && this.combat.charging) this.combat.releaseCharge();
     }
 
+    /** 清掉"点了一下还没射出"、左键连射、蓄力按下这些缓冲（打开面板时，2.7b），关面板后不会补射 */
+    reset() {
+        this.shooting = false;
+        this.clickPending = false;
+        this.chargePressed = false;
+    }
+
     destroy() {
         this.input.unbindAll(this);
         this.input.onPoint = () => { };

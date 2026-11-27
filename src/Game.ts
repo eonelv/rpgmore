@@ -38,6 +38,7 @@ import { Progression } from "./game/combat/Progression";
 import { XpRewards } from "./game/combat/XpRewards";
 import { recalc } from "./game/combat/Stats";
 import { Inventory } from "./game/items/Inventory";
+import { ItemInstance, affixEffectiveValue, itemMainStat } from "./game/items/Item";
 import { Loot, LootBeams } from "./game/items/Loot";
 import { Wallet } from "./game/items/Wallet";
 import { AutoSave } from "./game/AutoSave";
@@ -59,6 +60,10 @@ import { RenderDebugPanel } from "./ui/RenderDebugPanel";
 import { TouchControls, topRightButtonsBottom } from "./ui/TouchControls";
 import { UiAssets } from "./ui/kit/Assets";
 import { Toast } from "./ui/kit/Toast";
+import { Panel } from "./ui/kit/Panel";
+import { CharacterPanel } from "./ui/panels/CharacterPanel";
+import { InventoryPanel } from "./ui/panels/InventoryPanel";
+import { ItemRules } from "./ui/panels/PanelData";
 import { CameraRig } from "./world/CameraRig";
 import { ChunkManager } from "./world/ChunkManager";
 import { NavGrid } from "./world/NavGrid";
@@ -124,6 +129,9 @@ export class Game {
     private toast: Toast;
     /** UI 图片预加载（2.7a）；没加载完或缺图时面板画纯色块 */
     private uiAssets: UiAssets;
+    /** 背包面板、角色面板（2.7b）。打开时暂停玩法、屏蔽游戏输入 */
+    private bagPanel: InventoryPanel;
+    private charPanel: CharacterPanel;
     private player: Player;
     private pathDraw: PathDebugDraw;
     private navigator: PlayerNavigator;
@@ -258,7 +266,37 @@ export class Game {
         this.deathMarkerView = new DeathMarkerView(scene);
         this.life = new PlayerLife({ player: this.player, wallet: this.wallet, spawn, view: this.deathMarkerView, stats: this.playerStatsNow });
         // 换装后重算属性（2.2）：攻击、怪物看到的防御、生命上限（按比例保留当前生命）
-        this.inventory.onEquipChanged = () => { this.rules.refresh(); this.life.refresh(); };
+        // 背包、角色面板（2.7b）：ui 只认结构接口，物品规则和属性计算从这里注入
+        const itemRules: ItemRules = {
+            mainStat: it => itemMainStat(it as ItemInstance),
+            affixValue: a => affixEffectiveValue(a),
+            stats: eq => recalc(this.progression.level, eq as ItemInstance[]),
+        };
+        this.bagPanel = new InventoryPanel({ assets: this.uiAssets, inv: this.inventory, rules: itemRules, gold: this.wallet, touch: !!this.touch });
+        this.charPanel = new CharacterPanel({
+            assets: this.uiAssets, inv: this.inventory, rules: itemRules, stats: this.playerStatsNow,
+            level: () => this.progression.level, abilities: null,
+        });
+        // 打开时：取消蓄力（不放箭）、寻路、砍树目标和点击缓冲，再暂停玩法、屏蔽游戏输入；关闭时恢复（同一时间只开一个面板）
+        const syncPanels = () => { this.input.blocked = Panel.anyOpen; if (this.touch) this.touch.suspended = Panel.anyOpen; };
+        for (const panel of [this.bagPanel.panel, this.charPanel.panel]) {
+            panel.onOpen = () => {
+                this.combat.cancelCharge();
+                this.navigator.cancel();
+                this.chop.cancel();
+                this.playerInput.reset();
+                this.timeScale.pause(panel.key);
+                syncPanels();
+            };
+            panel.onClose = () => { this.timeScale.resume(panel.key); syncPanels(); };
+        }
+        this.input.bind("bag", this, () => this.bagPanel.toggle());
+        this.input.bind("character", this, () => this.charPanel.toggle());
+        this.input.bind("menu", this, () => { Panel.closeTop(); });   // Esc：关最上层面板；没有面板时什么都不做
+        this.input.bind("map", this, () => { Panel.closeAll(); });    // M：先关面板，PlayerInput 照常开关地图
+        if (this.touch) this.touch.panelHit = (x, y) => Panel.hitBody(x, y);
+        // 换装后重算属性（2.2）并刷新面板
+        this.inventory.onEquipChanged = () => { this.rules.refresh(); this.life.refresh(); this.bagPanel.refresh(); this.charPanel.refresh(); };
         this.playerInput.potions = this.life;
         this.life.onItemGained = (id, count, source) => events.emit("itemGained", { id, count, source });
         this.life.onDeath = (x, z, goldLost) => {
@@ -363,6 +401,7 @@ export class Game {
         this.minimap.update(p.pos, p.heading, this.monsters.monsters, this.navigator.markerTarget);
         this.banner.update(dt, p.pos.x, p.pos.z);
         this.toast.update(dt);
+        this.bagPanel.update(dt);   // 长按对比计时（真实 dt，面板关着时直接返回）
         this.weather.update(dt, p.pos.x, p.pos.z);
         this.hud.update(dt);
         this.playerBars.update(dt);
@@ -409,6 +448,8 @@ export class Game {
         this.minimap?.destroy();
         this.banner?.destroy();
         this.toast?.destroy();
+        this.bagPanel?.destroy();
+        this.charPanel?.destroy();
         this.uiAssets?.destroy();
         Laya.stage.offAllCaller(this);
         this.debugPanel?.destroy();

@@ -347,3 +347,42 @@ test("倒地时按住 Shift + 方向键：不冲刺、不扣灵息、不移动�
   assert.equal(m.mv.sprinting, false);
   near(m.stamina.value, 99, 1e-9);
 });
+
+// ── 2.C 接线：打开面板时取消蓄力（Player.cancelCharge）、清点击缓冲（PlayerInput.reset） ──
+import { Player } from "../../src/game/actors/Player.ts";
+import { PlayerInput } from "../../src/game/actors/PlayerInput.ts";
+
+/** 不经过构造函数（构造要建 Laya 模型）：只放 cancelCharge 用到的字段 */
+function bareCharging(): any {
+    const p: any = Object.create(Player.prototype);
+    p.stamina = new Stamina();
+    p.dodge = new DodgeControl(p.stamina);
+    p.charge = new ChargeTimer();
+    p.atkT = 0.2; p.fireNow = true; p.shotChargeT = 0.8;
+    p.charge.start();
+    p.charge.update(0.8);
+    return p;
+}
+
+test("Player.cancelCharge：停蓄力、清普攻和待放的箭；拉弓中缓冲的翻滚也清掉（2.C 第二步复核）", () => {
+    const p = bareCharging();
+    assert.equal(p.dodge.tryStart(1, 0, true), "buffered");
+    assert.ok(p.dodge.buffered);
+    p.cancelCharge();
+    assert.equal(p.charge.active, false);
+    assert.equal(p.atkT, -1);
+    assert.equal(p.fireNow, false);
+    assert.equal(p.shotChargeT, 0);
+    assert.equal(p.dodge.buffered, false, "不清的话面板打开后的第一帧会开始翻滚");
+    p.cancelCharge();   // 没在拉弓时再调：什么都不出错
+    assert.equal(p.charge.active, false);
+});
+
+test("PlayerInput.reset：清掉左键连射、点一下待射、蓄力按下的缓冲", () => {
+    const pi: any = Object.create(PlayerInput.prototype);
+    pi.shooting = true; pi.clickPending = true; pi.chargePressed = true;
+    pi.reset();
+    assert.equal(pi.shooting, false);
+    assert.equal(pi.clickPending, false);
+    assert.equal(pi.chargePressed, false);
+});
