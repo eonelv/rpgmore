@@ -3,9 +3,9 @@
  *
  * - Persistent：每个有持久状态的系统实现它，并在 SaveManager 里注册。不注册的状态刷新页面即丢失。
  * - SaveFile：存档文件的结构。改 data 的结构必须写迁移函数并把 CURRENT_VERSION +1。
- * - SaveBackend：存储后端（本地 / 云 / 同步）。这里只实现 LocalBackend。
+ * - SaveBackend：存储后端（本地 / 云 / 同步）。这里只实现 LocalBackend；小游戏平台的存储见 core/MiniGameBackend.ts（2.4）。
  * - SaveManager：收集、校验、迁移、应用。纯逻辑（不依赖 Laya，能在 Node 里测试），
- *   不负责定时保存和保存时机（设计 17 §4，0.3 / 2.4 接入）。
+ *   不负责定时保存和保存时机（设计 17 §4，由 game/AutoSave.ts 负责）。
  *
  * 只有 LocalBackend 访问 Laya / localStorage。
  */
@@ -74,12 +74,21 @@ export interface BackupResult {
     key: string | null;
     /** 失败原因（中文） */
     error?: string;
+    /** true：同样内容的备份已经存在，没有新写，key 是已有备份的键（2.4） */
+    deduped?: boolean;
+    /** 因超过每槽上限而删掉的旧备份键（2.4） */
+    removed?: string[];
 }
 
 /** 当前存档结构版本 */
 export const CURRENT_VERSION = 1;
 /** 存档槽数量（设计 17 §5） */
 export const SLOT_COUNT = 3;
+/**
+ * 每个槽最多保留的备份份数，超过时删最旧的（计划修订 #29）。
+ * 放在 core/ 而不是 data/：只有 LocalBackend 用，core 不能 import data（同 GameClock 常量的处理，计划修订 #31）
+ */
+export const MAX_BACKUPS_PER_SLOT = 3;
 
 /** 迁移函数：把版本 v 的 data 转换成版本 v+1 的 data（可以原地修改传入的对象） */
 export type Migration = (data: SaveData) => SaveData;
@@ -111,6 +120,21 @@ export function fnv1a(s: string): string {
 /** 计算 data 的校验值 */
 export function checksumOf(data: SaveData): string {
     return fnv1a(JSON.stringify(data));
+}
+
+/** 字符串按 UTF-8 编码后的字节数（存档大小检查用，2.4）。不成对的代理项按 3 字节算（和 TextEncoder 换成 U+FFFD 一致） */
+export function utf8Bytes(s: string): number {
+    let n = 0;
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c < 0x80) n += 1;
+        else if (c < 0x800) n += 2;
+        else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+            const d = s.charCodeAt(i + 1);
+            if (d >= 0xdc00 && d <= 0xdfff) { n += 4; i++; } else n += 3;
+        } else n += 3;
+    }
+    return n;
 }
 
 // ---------------- SaveManager ----------------
@@ -329,7 +353,19 @@ function detectStore(): { store: KVStore; writable: boolean } | null {
     return null;
 }
 
-/** 本地存档后端（设计 17 §5）。超过 5 MB 改用 IndexedDB 的部分在 2.4 做 */
+/** 备份索引里的一条：备份键、内容的 FNV-1a 哈希、写入时的 stamp。数组按写入先后排列（最旧的在前） */
+interface BackupEntry {
+    key: string;
+    hash: string;
+    stamp: number;
+}
+
+/**
+ * 本地存档后端（设计 17 §5）。
+ * 设计 17 §5 的"超过 5 MB 改用 IndexedDB"不做：设计 23 §6 规定每槽 ≤ 200 KB，3 槽 × (1 + 3 份备份) 最多约 2.4 MB，
+ * 在 localStorage 和小游戏 10 MB 上限之内（2.4 决定，见进度/2.4.md）。
+ * 小游戏平台用 core/MiniGameBackend.ts 的存储构造本类。
+ */
 export class LocalBackend implements SaveBackend {
     private readonly store: KVStore;
     /** 是否降级成了内存存储（UI 可以据此提示"存档不会保留"） */
@@ -385,21 +421,94 @@ export class LocalBackend implements SaveBackend {
         }
     }
 
+    /** 备份键的前缀 "<槽的键>.bak." */
+    private backupPrefix(slot: number): string {
+        return `${this.key(slot)}.bak.`;
+    }
+
+    /** 备份索引的键。KVStore 不能枚举键，所以用索引记住有哪些备份 */
+    private indexKey(slot: number): string {
+        return this.backupPrefix(slot) + "index";
+    }
+
+    /**
+     * 读备份索引，丢掉无效的条目和已经不存在的备份。索引损坏时当作空。
+     * 只接受以 "<槽的键>.bak." 开头、且不是索引键本身的键：索引被改坏时也不会删到存档本身或别的键。
+     */
+    private readIndex(slot: number): BackupEntry[] {
+        const prefix = this.backupPrefix(slot), indexKey = this.indexKey(slot);
+        let list: unknown;
+        try {
+            const s = this.store.getItem(indexKey);
+            list = s ? JSON.parse(s) : [];
+        } catch (e) {
+            return [];
+        }
+        if (!Array.isArray(list)) return [];
+        const out: BackupEntry[] = [];
+        for (const e of list) {
+            if (!e || typeof e.key !== "string" || typeof e.hash !== "string") continue;
+            if (e.key.indexOf(prefix) !== 0 || e.key === indexKey) continue;
+            if (out.some(o => o.key === e.key)) continue;
+            if (this.store.getItem(e.key) === null) continue;
+            out.push({ key: e.key, hash: e.hash, stamp: typeof e.stamp === "number" ? e.stamp : 0 });
+        }
+        return out;
+    }
+
     /**
      * 把槽里的原始内容（不解析，损坏的也照样）原样复制到 "<槽的键>.bak.<stamp>"，写后读回比对。
-     * 存档无法加载、要退回新存档时，在第一次覆盖之前调用（0.3 复核后新增，不影响其他方法）。
+     * 存档无法加载、或加载后有系统恢复失败时，在第一次覆盖之前调用（0.3 新增；2.4 加去重和上限，计划修订 #29）。
+     *
+     * - 去重：已有备份的内容和槽里的完全相同时不再写，返回已有的键和 deduped:true。
+     * - 上限：每槽最多 MAX_BACKUPS_PER_SLOT 份，新备份写成功后删最旧的，删掉的键放在 removed 里。
+     * - 先写新备份并读回确认，再更新索引并读回确认，最后删旧备份：任何一步失败都不会少掉已有的备份。
+     *   索引写不进去（抛异常或读回不一致）时备份本身仍然有效，返回 ok，但这份备份不会被计入上限，也不删旧备份（控制台警告）。
+     * - 0.3 时写的备份不在索引里，不参与去重和上限（见进度/2.4.md 已知问题）。
      * @param stamp 备份键的后缀，默认当前毫秒时间戳
      */
     backup(slot: number, stamp: number = Date.now()): Promise<BackupResult> {
         if (!this.validSlot(slot)) return Promise.resolve({ ok: false, key: null, error: `存档槽无效：${slot}` });
-        const key = `${this.key(slot)}.bak.${stamp}`;
         try {
             const raw = this.store.getItem(this.key(slot));
             if (raw === null) return Promise.resolve({ ok: true, key: null });
+            const hash = fnv1a(raw);
+            const index = this.readIndex(slot);
+            // 哈希相同还要比对全文，哈希碰撞时不会误判成重复
+            for (const e of index)
+                if (e.hash === hash && this.store.getItem(e.key) === raw) return Promise.resolve({ ok: true, key: e.key, deduped: true });
+            // 同一个 stamp 已经被占用（同一毫秒备份两次，或 0.3 留下的同名键）时加序号，不覆盖已有备份
+            const base = this.backupPrefix(slot) + stamp;
+            let key = base;
+            for (let n = 1; this.store.getItem(key) !== null; n++) key = `${base}-${n}`;
             this.store.setItem(key, raw);
             if (this.store.getItem(key) !== raw)
                 return Promise.resolve({ ok: false, key: null, error: "写入备份失败：读回的内容不一致（存储可能已满）" });
-            return Promise.resolve({ ok: true, key });
+            index.push({ key, hash, stamp });
+            const removed: string[] = [];
+            const keep = index.slice(Math.max(0, index.length - MAX_BACKUPS_PER_SLOT));
+            const indexJson = JSON.stringify(keep);
+            let indexError: unknown = null;
+            try {
+                this.store.setItem(this.indexKey(slot), indexJson);
+                // 和备份本身一样读回比对：静默丢弃写入的存储（Laya.LocalStorage）不会抛异常
+                if (this.store.getItem(this.indexKey(slot)) !== indexJson) indexError = "读回的内容不一致（存储可能已满）";
+            } catch (e) {
+                indexError = e;
+            }
+            if (indexError !== null) {
+                console.warn(`[Save] 备份已写入 "${key}"，但备份索引写入失败，这份备份不计入上限，旧备份不删除：`, indexError);
+                return Promise.resolve({ ok: true, key, removed });
+            }
+            for (let i = 0; i < index.length - keep.length; i++) {
+                try {
+                    this.store.removeItem(index[i].key);
+                    removed.push(index[i].key);
+                } catch (e) {
+                    console.warn(`[Save] 删除旧备份 "${index[i].key}" 失败：`, e);
+                }
+            }
+            return Promise.resolve({ ok: true, key, removed });
         } catch (e) {
             return Promise.resolve({ ok: false, key: null, error: `写入备份失败：${e}` });
         }

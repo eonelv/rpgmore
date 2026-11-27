@@ -330,6 +330,13 @@ export function deathGoldLoss(gold: number): number {
 
 /**
  * 自动保存的间隔（毫秒，60 秒），设计 17 §4"自动：每 60 秒"；原 game/SaveManager.ts 的 AUTOSAVE_MS。
- * 只有这一个存档节奏常量，不单独建 data/Save.ts；存档相关数值多起来（任务 2.4）再拆。
+ * 存档相关只有下面三个常量，仍放在这里，不单独建 data/Save.ts（2.4 决定：新文件还要等 IDE 生成 .meta，三个常量不值得拆）。
  */
 export const AUTOSAVE_MS = 60 * 1000;
+/**
+ * 保存请求的节流间隔（毫秒，1 秒）：距上次保存不到 1 秒的请求合并成一次，在满 1 秒时补存（任务 2.4）。
+ * 页面隐藏（pagehide、visibilitychange）不节流，立即保存，因为页面可能马上被关掉
+ */
+export const SAVE_THROTTLE_MS = 1000;
+/** 单槽存档大小的警告线（字节，200 KB），设计 23 §6"本地存档 ≤ 200 KB / 槽"。按 JSON 序列化后的 UTF-8 字节数算 */
+export const SAVE_SIZE_WARN_BYTES = 200 * 1024;
