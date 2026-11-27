@@ -25,6 +25,7 @@ import {
 } from "../data/Feedback";
 import { HitFeedback } from "../game/combat/HitFeedback";
 import { groundY } from "../world/WorldGen";
+import { UI_Z } from "./Layers";
 
 /** 档位的高低，合并时取较高的档位 */
 const TIER_RANK: Readonly<Record<HitTier, number>> = { normal: 0, crit: 1, heavy: 2 };
@@ -62,6 +63,7 @@ export class DamageText {
     constructor(private camera: Laya.Camera, private feedback: HitFeedback) {
         this.layer.mouseEnabled = false;
         Laya.stage.addChild(this.layer);
+        this.layer.zOrder = UI_Z.damage;   // 1.8：图层顺序见 ui/Layers
         this.pool = new Pool<Entry>({
             create: () => {
                 const t = new Laya.Text();

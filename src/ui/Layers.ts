@@ -1,0 +1,63 @@
+/**
+ * 舞台图层顺序（任务 1.8，1.A 复核建议 1）。
+ *
+ * 以前各个 ui 类按创建顺序 Laya.stage.addChild，谁后建谁在上面，结果伤害数字画在小地图、大地图和 HUD 之上。
+ * 现在统一用 zOrder：舞台的子节点按 zOrder 从小到大绘制（相同 zOrder 按加入顺序），和创建顺序无关。
+ *
+ * 从下到上：
+ *   0   3D 世界、2D 场景根节点、区域横幅（AreaBanner 没有设 zOrder，保持 0）
+ *   10  damage     伤害数字（世界空间的文字，属于"世界"的一部分，被所有界面盖住）
+ *   20  hurtFlash  受伤闪红（全屏）
+ *   25  hitDir     受击方向指示（屏幕边缘的弧）
+ *   30  bars       左上的生命/灵息/经验/金币/药瓶
+ *   40  debugText  DEBUG 文字（Hud：FPS、位置、操作说明）
+ *   50  minimap    小地图 / 大地图（大地图打开时盖住条和 DEBUG 文字）
+ *   60  touch      触屏摇杆和按钮
+ *   70  debugPanel DEBUG 渲染开关面板（要能点到，放最上）
+ *
+ * 用法有两种，效果一样：
+ * - 新代码：uiLayer("bars").addChild(node)，按名字取一个固定 zOrder 的容器（懒创建，鼠标穿透）
+ * - 已有代码：Laya.stage.addChild(node) 之后写 node.zOrder = UI_Z.minimap（只改一行，不动其他逻辑）
+ *
+ * zOrder 只影响绘制和节点级的点击命中顺序；TouchControls、InputMap 监听的是舞台事件，不受影响。
+ */
+
+/** 各图层的 zOrder（数值越大越靠上；中间留空隙，以后插新图层不用改已有的数） */
+export const UI_Z = {
+    damage: 10,
+    hurtFlash: 20,
+    hitDir: 25,
+    bars: 30,
+    debugText: 40,
+    minimap: 50,
+    touch: 60,
+    debugPanel: 70,
+} as const;
+
+export type UiLayerName = keyof typeof UI_Z;
+
+const layers: { [K in UiLayerName]?: Laya.Sprite } = {};
+
+/** 按名字取图层容器（第一次调用时创建并加到舞台）。容器不接收鼠标，也不挡住下面的节点 */
+export function uiLayer(name: UiLayerName): Laya.Sprite {
+    let s = layers[name];
+    if (!s || s.destroyed) {
+        s = new Laya.Sprite();
+        s.name = "ui_" + name;
+        s.mouseEnabled = false;
+        s.mouseThrough = true;
+        Laya.stage.addChild(s);
+        s.zOrder = UI_Z[name];
+        layers[name] = s;
+    }
+    return s;
+}
+
+/** 销毁全部图层容器（Game.destroy 时调用；之后再 uiLayer 会重新创建） */
+export function destroyUiLayers() {
+    for (const k in layers) {
+        const s = layers[k as UiLayerName];
+        if (s && !s.destroyed) s.destroy(true);
+        delete layers[k as UiLayerName];
+    }
+}

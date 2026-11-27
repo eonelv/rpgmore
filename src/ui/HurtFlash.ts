@@ -3,6 +3,7 @@
  * 监听 GameEvents 的 playerHurt，不直接被战斗代码调用。
  */
 import { events } from "../core/GameEvents";
+import { UI_Z } from "./Layers";
 
 export class HurtFlash {
     private sprite = new Laya.Sprite();
@@ -11,6 +12,7 @@ export class HurtFlash {
         this.sprite.mouseEnabled = false;
         this.sprite.alpha = 0;
         Laya.stage.addChild(this.sprite);
+        this.sprite.zOrder = UI_Z.hurtFlash;   // 1.8：图层顺序见 ui/Layers
         events.on("playerHurt", this, () => this.flash());
     }
 

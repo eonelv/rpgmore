@@ -6,6 +6,7 @@ import { NavGrid } from "../world/NavGrid";
 import { CELL, CHUNK_CELLS, CHUNK_SIZE, Cell, chunkKey } from "../world/WorldConfig";
 import { areaKeyAt, isNamedArea, newPlaceInfo, placeAt } from "../world/Areas";
 import { unwarp, warped } from "../world/Biome";
+import { UI_Z } from "./Layers";
 
 /** 小地图上要画的怪物（只需要位置和种类） */
 export interface MapUnit { pos: Vec2; kind: string; state: string; }
@@ -39,6 +40,7 @@ export class Minimap {
         this.view.addChild(this.iconLayer);
         this.view.mouseEnabled = false;
         Laya.stage.addChild(this.view);
+        this.view.zOrder = UI_Z.minimap;   // 1.8：图层顺序见 ui/Layers
         this.layout();
         Laya.stage.on(Laya.Event.RESIZE, this, this.layout);
     }

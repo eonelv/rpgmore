@@ -14,6 +14,7 @@ import { InputAction, InputMap } from "../core/InputMap";
 import { ChunkManager } from "../world/ChunkManager";
 import { TerrainLayer } from "../world/ChunkRenderer";
 import { Weather } from "../world/Weather";
+import { UI_Z } from "./Layers";
 
 /** 是否显示面板、响应数字键。改成 false 去掉 */
 export const DEBUG_RENDER_KEYS = true;
@@ -64,6 +65,7 @@ export class RenderDebugPanel {
 
         this.panel.mouseEnabled = true;
         Laya.stage.addChild(this.panel);
+        this.panel.zOrder = UI_Z.debugPanel;   // 1.8：图层顺序见 ui/Layers
         Laya.stage.on(Laya.Event.RESIZE, this, this.place);
         this.refresh();
     }

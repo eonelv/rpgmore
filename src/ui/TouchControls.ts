@@ -1,4 +1,5 @@
 import { TOUCH_BUTTONS, TouchButtonId } from "../data/Input";
+import { UI_Z } from "./Layers";
 
 /** 屏幕右下角操作区的按钮（id 和文字来自 data/Input 的 TOUCH_BUTTONS，和 InputMap 读的是同一张表） */
 export type TouchButton = TouchButtonId;
@@ -79,6 +80,7 @@ export class TouchControls {
             this.buttons.push({ id, label, x: 0, y: 0, r: 0, view, text, held: null });
         }
         Laya.stage.addChild(this.root);
+        this.root.zOrder = UI_Z.touch;   // 1.8：图层顺序见 ui/Layers
         this.layout();
         Laya.stage.on(Laya.Event.RESIZE, this, this.layout);
         Laya.stage.on(Laya.Event.MOUSE_DOWN, this, this.onDown);
