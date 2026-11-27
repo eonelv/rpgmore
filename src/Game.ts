@@ -20,6 +20,7 @@ import { quality } from "./core/Quality";
 import { TimeScale } from "./core/TimeScale";
 import { SFX_LIST } from "./data/Audio";
 import { INPUT_BINDINGS } from "./data/Input";
+import { materialDef } from "./data/Materials";
 import { createSaveBackend } from "./core/MiniGameBackend";
 import { SaveManager } from "./core/Save";
 import { SpawnCollector } from "./editor/SpawnCollector";
@@ -35,6 +36,8 @@ import { HitFeedback } from "./game/combat/HitFeedback";
 import { PlayerCombat } from "./game/combat/PlayerCombat";
 import { Progression } from "./game/combat/Progression";
 import { XpRewards } from "./game/combat/XpRewards";
+import { recalc } from "./game/combat/Stats";
+import { Inventory } from "./game/items/Inventory";
 import { Loot, LootBeams } from "./game/items/Loot";
 import { Wallet } from "./game/items/Wallet";
 import { AutoSave } from "./game/AutoSave";
@@ -42,6 +45,7 @@ import { SaveNotices } from "./game/SaveNotices";
 import { SfxRouter } from "./game/SfxRouter";
 import { CellEdits } from "./game/world/CellEdits";
 import { ChopController } from "./game/world/ChopController";
+import { WorldEdits } from "./game/world/WorldEdits";
 import { DebugTravel } from "./game/world/DebugTravel";
 import { AreaBanner } from "./ui/AreaBanner";
 import { DamageText } from "./ui/DamageText";
@@ -81,7 +85,14 @@ export class Game {
     private xpRewards: XpRewards;
     /** 战斗规则接线（批次 B）：箭伤、无敌判断、即将命中、升级后的主角属性、射箭事件 */
     private rules: CombatRules;
+    /** 背包和装备栏（2.2）：装备、素材袋 */
+    private inventory = new Inventory();
+    /** 金币（素材在 inventory） */
     private wallet = new Wallet();
+    /** 主角当前属性：按等级和身上的装备现算（2.2，读档后、升级、换装时各系统 refresh 都调它） */
+    private playerStatsNow = () => recalc(this.progression.level, this.inventory.equippedItems());
+    /** 砍树等世界改动的存档和过期（2.5） */
+    private worldEdits: WorldEdits;
     /** 生存循环（1.7）：生命上限随等级、脱战回血、药瓶、死亡和复活、遗落标记 */
     private life: PlayerLife;
     private deathMarkerView: DeathMarkerView;
@@ -215,16 +226,24 @@ export class Game {
         // 主角倒地时追击的怪全部放弃（1.10a）
         this.monsters.playerState = this.player;
         // 战斗规则（批次 B）：箭伤 resolver、扑咬和石头的无敌判断、怪物前摇提醒主角、升级后更新怪物看到的主角属性
-        this.rules = new CombatRules(this.player, this.monsters, this.combat, this.progression);
+        this.rules = new CombatRules(this.player, this.monsters, this.combat, this.playerStatsNow);
         this.arrows.resolver = this.rules.resolveArrow;
         this.monsters.onWindup = t => this.rules.warnIncoming(t);
         // 掉落物（1.6）
         this.lootView = new LootBeams(scene);
-        this.loot = new Loot({ player: this.player, wallet: this.wallet, view: this.lootView });
+        // 掉落（2.3）：金币进钱包，素材和装备进背包；背包满时装备留在地上并提示（Loot 已节流）
+        this.loot = new Loot({
+            player: this.player, gold: this.wallet, mats: this.inventory, items: this.inventory,
+            allocUid: () => this.inventory.allocUid(), playerLevel: () => this.progression.level, view: this.lootView,
+        });
         this.loot.onPickup = (id, count, source) => events.emit("itemGained", { id, count, source });
+        this.loot.onInventoryFull = () => this.banner.hint("背包已满，装备留在地上");
+        this.loot.onMaterialFull = id => this.banner.hint(`${materialDef(id)?.name ?? id}已满（上限 999），多出的已丢弃`);
         // 生存循环（1.7）：死亡时取消寻路和砍树目标；复活在出生点，先同步建好周围的块（复活点可能离死亡地点很远）
         this.deathMarkerView = new DeathMarkerView(scene);
-        this.life = new PlayerLife({ player: this.player, wallet: this.wallet, spawn, view: this.deathMarkerView });
+        this.life = new PlayerLife({ player: this.player, wallet: this.wallet, spawn, view: this.deathMarkerView, stats: this.playerStatsNow });
+        // 换装后重算属性（2.2）：攻击、怪物看到的防御、生命上限（按比例保留当前生命）
+        this.inventory.onEquipChanged = () => { this.rules.refresh(); this.life.refresh(); };
         this.playerInput.potions = this.life;
         this.life.onItemGained = (id, count, source) => events.emit("itemGained", { id, count, source });
         this.life.onDeath = (x, z, goldLost) => {
@@ -245,12 +264,18 @@ export class Game {
         this.hitDir = new HitDirection(this.player, this.cameraRig);
         // 格子改动：NavGrid.onCellChanged → cellChanged 事件 → 重建画面、小地图、重新寻路
         this.cellEdits = new CellEdits(this.nav, this.chunks, this.minimap, this.navigator, this.monsters);
+        // 世界改动存档和过期长回（2.5）：要在 CellEdits 之后创建（CellEdits 先把 nav.onCellChanged 转成事件）
+        this.worldEdits = new WorldEdits(this.nav, this.clock, { player: this.player, monsters: this.monsters.monsters });
 
         // 时间和存档
         this.saves.register(this.clock);
         this.saves.register(this.progression);
+        this.saves.register(this.inventory);
         this.saves.register(this.wallet);
         this.saves.register(this.life);
+        this.saves.register(this.loot);
+        this.saves.register(this.worldEdits);
+        this.saves.register(this.monsters.timers);
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
@@ -259,9 +284,11 @@ export class Game {
         this.saveNotices = new SaveNotices(this.autoSave, text => this.banner.hint(text));
         await this.autoSave.start();
         if (this.destroyed) return;
-        // 读档恢复了等级，但不会发 levelUp：按读档后的等级重算战斗属性
+        // 读档恢复了等级和装备，但不会发 levelUp：按读档后的状态重算属性（§3.1 第 12 条）
         this.rules.refresh();
-        this.life.refresh(this.progression.level);
+        this.life.refresh();
+        // 读档前块预热刷出的、存档里还在复活计时的怪，立即收回（2.6）
+        this.monsters.purgeAfterLoad();
 
         this.ready = true;
     }
@@ -325,9 +352,14 @@ export class Game {
         this.playerBars.update(dt);
         this.hitDir.update(dt);
         this.clock.advance(dt);
+        this.worldEdits.update(dt);
+        // 这一帧的阻挡通知（砍树后格子不会变成阻挡，长回树会）合并成一次（#88 ①）
+        this.cellEdits.flush();
         this.saves.addPlayTime(dt);
         // 定时保存和节流补存按帧计时（必接：漏接时不会定时保存，2.4 集成说明 2a）
         this.autoSave.tick(dt);
+        // 刷怪点复活计时（2.6），真实 dt
+        this.monsters.timers.tick(dt);
     }
 
     /** 依次销毁各系统（start 没完成时部分系统还没创建，所以都用 ?.） */
@@ -350,6 +382,7 @@ export class Game {
         this.monsters?.destroy();
         this.damageText?.destroy();
         this.hitFeedback?.destroy();
+        this.worldEdits?.destroy();
         this.cellEdits?.destroy();
         this.playerInput?.destroy();
         this.input?.destroy();

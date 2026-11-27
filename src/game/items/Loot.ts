@@ -21,7 +21,8 @@
  * - 同屏上限按画质档位取（data/Quality 的 lootBeams：高 30 / 中 20 / 低 12）：超出时最老的掉落物直接入账（#55）。
  *   装备入账时背包满：这件跳过（留在地上），改为让下一件最老的入账；剩下的全是入不了背包的装备时，最老的紫装以下装备
  *   提前消失（它们本来 60 秒后也会消失），紫装及以上保留。场上数量 ≤ 同屏上限 + 紫装及以上的件数（2.3 复核后规划者定）。
- * - 依赖只认结构接口（计划修订 #28、#84）：GoldSink、MaterialSink、ItemSink，主角 { pos }；不 import Wallet、Inventory。
+ * - 依赖只认结构接口（计划修订 #28、#84）：GoldSink、MaterialSink、ItemSink，主角 { pos }；不 import Wallet、Inventory 的类
+ *   （MaterialSink、ItemSink 两个接口只从 Inventory.ts import type）。
  *   显示部分（LootBeams）依赖 Laya，逻辑部分通过 LootView 接口调用它，所以 Loot 能在 Node 里用假的 view 测试。
  */
 import { registerReadout } from "../../core/Debug";
@@ -38,6 +39,7 @@ import {
 } from "../../data/Drops";
 import { QUALITIES, QUALITY_ORDER, Quality } from "../../data/Items";
 import { capsFor } from "../../data/Quality";
+import type { ItemSink, MaterialSink } from "./Inventory";
 import { STAGE1_MONSTER_LEVEL } from "../../data/Units";
 import { groundY } from "../../world/WorldGen";
 import { SEED } from "../../world/WorldConfig";
@@ -77,15 +79,8 @@ export interface GoldSink {
     addGold(n: number): number;
 }
 
-/** 接收素材（2.2 的 Inventory 满足）。返回值：Inventory 是丢弃的数量，Loot 不用 */
-export interface MaterialSink {
-    addMaterial(id: string, n: number): number;
-}
-
-/** 接收装备（2.2 的 Inventory 满足）。返回 false = 背包满，装备留在地上（计划修订 #84） */
-export interface ItemSink {
-    addItem(item: ItemInstance): boolean;
-}
+// 接收素材、装备的接口定义在 Inventory.ts（同目录，只 import 类型；批次 B 接线时去掉了这里的重复定义）
+export type { ItemSink, MaterialSink };
 
 /** 掉落物的种类 */
 export type LootKind = "gold" | "mat" | "item";
@@ -160,16 +155,11 @@ interface LootEntity {
 export interface LootOptions {
     player: LootPlayer;
     /** 金币（Wallet） */
-    gold?: GoldSink;
+    gold: GoldSink;
     /** 素材（Inventory） */
-    mats?: MaterialSink;
+    mats: MaterialSink;
     /** 装备（Inventory）。null 时不掉装备（rollDrop 照常算，装备部分丢弃，防脸黑计数不变） */
     items: ItemSink | null;
-    /**
-     * @deprecated 1.6 的接法（金币和素材都给 Wallet）。只为 tools/test/quality.test.ts 的旧用例保留，gold、mats 优先。
-     * 规划者把 Game.ts 改成 gold + mats 后可以删掉
-     */
-    wallet?: GoldSink & MaterialSink;
     /** 分配装备 uid（接 Inventory.allocUid）；不给时用占位 uid，由背包重新分配 */
     allocUid?: () => number;
     /** 玩家等级（等级差规则），每次掉落时现读；不给时没有等级差 */
@@ -191,6 +181,11 @@ export class Loot implements Persistent<LootSave> {
     onPickup: PickupHandler | null = null;
     /** 背包满、装备拾不起来时的回调（提示接线用） */
     onInventoryFull: InventoryFullHandler | null = null;
+    /**
+     * 素材袋满了（设计 10 §5：超过上限的部分丢弃并提示）：id 是素材，dropped 是丢弃的数量。
+     * 节流间隔和背包满相同，各自计时。全部被丢弃时不再调用 onPickup（拾取提示按实际入账的数量，批次 B 接线复核）
+     */
+    onMaterialFull: ((id: string, dropped: number) => void) | null = null;
 
     private player: LootPlayer;
     private goldSink: GoldSink;
@@ -213,6 +208,8 @@ export class Loot implements Persistent<LootSave> {
     private _pity = 0;
     /** 距上次背包满提示的玩法秒数（帧 dt 累计） */
     private sinceFullHint = FULL_HINT_INTERVAL;
+    /** 素材满提示的节流（和背包满分开计时，免得一种提示吞掉另一种，2.B 第 2 次复核建议 1） */
+    private sinceMatHint = FULL_HINT_INTERVAL;
     /** 是否已经提示过"monsterKilled 没有 id" */
     private warnedNoId = false;
     /** 累计拾取次数（DEBUG） */
@@ -221,9 +218,9 @@ export class Loot implements Persistent<LootSave> {
 
     constructor(opts: LootOptions) {
         this.player = opts.player;
-        const goldSink = opts.gold || opts.wallet;
-        const matSink = opts.mats || opts.wallet;
-        if (!goldSink || !matSink) throw new Error("Loot：需要 gold 和 mats（或旧的 wallet）");
+        const goldSink = opts.gold;
+        const matSink = opts.mats;
+        if (!goldSink || !matSink) throw new Error("Loot：需要 gold 和 mats");
         this.goldSink = goldSink;
         this.matSink = matSink;
         this.itemSink = opts.items || null;
@@ -297,6 +294,7 @@ export class Loot implements Persistent<LootSave> {
     update(dt: number) {
         const p = this.player.pos;
         this.sinceFullHint += dt;
+        this.sinceMatHint += dt;
         for (let i = this.live.length - 1; i >= 0; i--) {
             const e = this.live[i];
             e.age += dt;
@@ -429,7 +427,19 @@ export class Loot implements Persistent<LootSave> {
         if (e.kind === "item") {
             if (!e.item || !this.itemSink || !this.itemSink.addItem(e.item)) return false;
         } else if (e.kind === "gold") this.goldSink.addGold(e.count);
-        else this.matSink.addMaterial(e.id, e.count);
+        else {
+            // Inventory.addMaterial 返回丢弃的数量（素材袋每种上限 999）：提示按实际入账的数量
+            const dropped = Math.max(0, Math.min(e.count, this.matSink.addMaterial(e.id, e.count) || 0));
+            this.pickups++;
+            // 节流间隔和背包满相同（FULL_HINT_INTERVAL），各自计时；素材满时一直捡不会刷屏
+            if (dropped > 0 && this.onMaterialFull && this.sinceMatHint >= FULL_HINT_INTERVAL) {
+                this.sinceMatHint = 0;
+                this.onMaterialFull(e.id, dropped);
+            }
+            const got = e.count - dropped;
+            if (got > 0 && this.onPickup) this.onPickup(e.id, got, LOOT_SOURCE);
+            return true;
+        }
         this.pickups++;
         if (this.onPickup) {
             if (e.item) this.onPickup(e.id, e.count, LOOT_SOURCE, e.item);

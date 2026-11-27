@@ -405,3 +405,47 @@ test("DEBUG 读数", () => withRigs(make => {
     const r = readouts().find(x => x.name === "世界改动");
     assert.equal(r.read(), "1 格 · 已长回 0");
 }));
+
+// ── 批次 B 接线：CellEdits 把同一帧的阻挡通知合并成一次（计划修订 #88 ①） ──
+import { CellEdits } from "../../src/game/world/CellEdits.ts";
+
+test("CellEdits：同一帧多个格子变成阻挡，flush 时只通知一次", () => {
+    const nav = new NavGrid();
+    const rebuilt: string[] = [];
+    let blocked = 0, cancelled = 0;
+    const chunks = { rebuild: (cx: number, cz: number) => { rebuilt.push(`${cx},${cz}`); } };
+    const map = { invalidate() { } };
+    const player = { onCellBlocked: () => { blocked++; } };
+    const units = { monsters: [{ cancelPath: () => { cancelled++; } }, { cancelPath: () => { cancelled++; } }] };
+    const ce = new CellEdits(nav, chunks as any, map, player, units);
+    try {
+        // 找 3 个可走的格子，改成树（阻挡）
+        const cells: [number, number][] = [];
+        for (let gx = 0; cells.length < 3 && gx < 2000; gx++) if (nav.walkable(gx, 5)) cells.push([gx, 5]);
+        const TREE = findBlocking(nav);
+        for (const [gx, gz] of cells) nav.setCell(gx, gz, TREE);
+        assert.equal(blocked, 0, "setCell 时不立即通知");
+        assert.ok(rebuilt.length >= 3, "画面照常立即重建");
+        ce.flush();
+        assert.equal(blocked, 1);
+        assert.equal(cancelled, 2);
+        ce.flush();
+        assert.equal(blocked, 1, "没有新的阻挡，flush 不再通知");
+        // 改回可走（例如砍掉）：只是多了一条路，不通知
+        for (const [gx, gz] of cells) nav.setCell(gx, gz, walkableKind(nav));
+        ce.flush();
+        assert.equal(blocked, 1, "格子变成可走时不通知");
+    } finally { ce.destroy(); }
+});
+
+/** 找一个不可走的格子类型（树或岩石），用来把格子改成阻挡 */
+function findBlocking(nav: NavGrid): number {
+    for (let gx = 0; gx < 4000; gx++) if (!nav.walkable(gx, 7)) return nav.kind(gx, 7);
+    throw new Error("找不到阻挡格子");
+}
+
+/** 找一个可走的格子类型 */
+function walkableKind(nav: NavGrid): number {
+    for (let gx = 0; gx < 4000; gx++) if (nav.walkable(gx, 9)) return nav.kind(gx, 9);
+    throw new Error("找不到可走格子");
+}

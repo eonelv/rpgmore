@@ -1,5 +1,5 @@
 /**
- * 任务 2.2 的单元测试：game/items/Inventory.ts（背包、装备栏、素材袋、uid、存档）、game/items/Wallet.ts 的过渡转发、
+ * 任务 2.2 的单元测试：game/items/Inventory.ts（背包、装备栏、素材袋、uid、存档）、
  * core/Save.ts 的 v1 → v2 迁移、game/combat/Stats.ts 的 recalc，以及 #74 ② 的验收数值（几箭打死 1 级狼和小恶魔）。
  *
  * 设计数值（60 格、999、弓 7.7、衣服 64、蓝 1.3、强化 4%/级、狼 102 血等）用字面量断言（计划修订 #51），
@@ -358,29 +358,6 @@ test("读档会清掉旧状态（同一个实例读两次）", () => {
     assert.equal(inv.nextUid, 1);
 });
 
-// ───────────────────────── Wallet 过渡转发 ─────────────────────────
-
-test("Wallet：注入 Inventory 后素材转发给它，存档只有金币；不注入时保持 1.6 的行为", () => {
-    const { inv } = fresh();
-    const w = new Wallet(inv);
-    assert.equal(w.addMaterial("oak", 3), 3);
-    assert.equal(w.addMaterial("oak", 2000), 999, "返回加后的数量（旧语义），丢弃由背包处理");
-    assert.equal(inv.materialCount("oak"), 999);
-    assert.equal(w.materialCount("oak"), 999);
-    assert.equal(w.materialKinds, 1);
-    assert.equal(w.addMaterial("", 1), 0);
-    w.addGold(12);
-    assert.deepEqual(w.serialize(), { gold: 12 });
-    // 读档：忽略 mats，不改背包
-    w.deserialize({ gold: 7, mats: { oak: 1 } });
-    assert.equal(w.gold, 7);
-    assert.equal(inv.materialCount("oak"), 999);
-    // 不注入
-    const old = new Wallet();
-    old.addMaterial("oak", 4);
-    assert.deepEqual(old.serialize(), { gold: 0, mats: { oak: 4 } });
-});
-
 // ───────────────────────── 迁移 v1 → v2 ─────────────────────────
 
 test("迁移 v1 → v2：CURRENT_VERSION 2，migrations 只有 [1]", () => {
@@ -391,7 +368,7 @@ test("迁移 v1 → v2：CURRENT_VERSION 2，migrations 只有 [1]", () => {
 test("迁移 v1 → v2：素材搬进背包、金币留在钱包；读档后送开局白装", () => {
     const m = new SaveManager(SEED);
     const inv = new Inventory();
-    const w = new Wallet(inv);
+    const w = new Wallet();
     m.register(inv);
     m.register(w);
     const data = { wallet: { gold: 40, mats: { oak: 3, wolfHide: 2 } }, progression: { level: 3, xp: 10, realm: 0 } };

@@ -163,58 +163,25 @@ test("Wallet：按比例扣金币（死亡 10%，设计 02 §8）", () => {
     assert.equal(w.gold, 9);
 });
 
-test("Wallet：素材计数", () => {
-    const w = new Wallet();
-    assert.equal(w.materialCount("wolfHide"), 0);
-    assert.equal(w.addMaterial("wolfHide", 2), 2);
-    assert.equal(w.addMaterial("wolfHide", 1), 3);
-    assert.equal(w.addMaterial("wolfHide", -1), 3);
-    assert.equal(w.addMaterial("", 1), 0);
-    assert.equal(w.materialCount("toString"), 0);
-    assert.equal(w.materialKinds, 1);
-});
-
-test("Wallet：存档往返（经过 JSON）", () => {
+test("Wallet：存档往返（经过 JSON），只存金币；旧存档多出的 mats 忽略", () => {
     const w = new Wallet();
     w.addGold(555);
-    w.addMaterial("oak", 4);
-    w.addMaterial("copper", 1);
     const w2 = new Wallet();
     w2.deserialize(JSON.parse(JSON.stringify(w.serialize())));
     assert.equal(w2.gold, 555);
-    assert.equal(w2.materialCount("oak"), 4);
-    assert.equal(w2.materialCount("copper"), 1);
-    // serialize 返回副本，改它不影响钱包
-    const s = w2.serialize();
-    s.mats.oak = 999;
-    assert.equal(w2.materialCount("oak"), 4);
+    assert.deepEqual(w2.serialize(), { gold: 555 });
+    w2.deserialize({ gold: 7, mats: { oak: 3 } } as any);
+    assert.deepEqual(w2.serialize(), { gold: 7 });
 });
 
-test("Wallet：坏存档退回合法值", () => {
+test("Wallet：坏存档退回 0", () => {
     const w = new Wallet();
     w.addGold(10);
     w.deserialize(undefined);
     assert.equal(w.gold, 0);
-    const bad: unknown[] = [
-        null, 5, "x", [], {},
-        { gold: -5, mats: { oak: 3 } },
-        { gold: NaN },
-        { gold: "100", mats: "oak" },
-        { gold: 7.8, mats: { oak: -1, copper: NaN, plantain: "2", wolfHide: 2.5 } },
-        { mats: [1, 2] },
-    ];
-    const expect = [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 3], [0, 0], [0, 0], [7, 0], [0, 0]];
-    bad.forEach((d, i) => {
-        w.deserialize(d as any);
-        assert.equal(w.gold, expect[i][0], `第 ${i} 个：gold`);
-        assert.equal(w.materialCount("oak"), expect[i][1], `第 ${i} 个：oak`);
-    });
-    // 最后一个合法项：wolfHide 2.5 → 2，其余异常项丢弃
-    w.deserialize({ gold: 7.8, mats: { oak: -1, copper: NaN, plantain: "2", wolfHide: 2.5 } } as any);
-    assert.equal(w.materialCount("wolfHide"), 2);
-    assert.equal(w.materialCount("copper"), 0);
-    assert.equal(w.materialCount("plantain"), 0);
-    assert.equal(w.materialKinds, 1);
+    const bad: unknown[] = [null, 5, "x", [], {}, { gold: -5 }, { gold: NaN }, { gold: "100" }, { gold: 7.8 }, { gold: Infinity }];
+    const expect = [0, 0, 0, 0, 0, 0, 0, 0, 7, 0];
+    bad.forEach((d, i) => { w.deserialize(d as any); assert.equal(w.gold, expect[i], `第 ${i} 个`); });
 });
 
 // ── 2.3：装备掉落的纯函数 ──
@@ -780,16 +747,11 @@ test("Loot 存档：saveKey loot，存计数器和击杀序号；往返、坏数
     assert.equal(l2.pity, 0);
 });
 
-test("Loot：没有装备接收方时不掉装备、计数器不变；旧的 wallet 参数仍可用", () => {
+test("Loot：没有装备接收方时不掉装备、计数器不变；缺 gold 或 mats 时报错", () => {
     const { loot, f } = mkLoot(1000, 0, { noItems: true });
     loot.drop("wolf", 10, true, 0, 0, eliteKey("green"));
     assert.equal(f.v.kinds.filter(k => k.startsWith("item")).length, 0);
     assert.equal(loot.pity, 0);
-    const w = new Wallet();
-    const l = new Loot({ player: { pos: { x: 0, z: 0 } }, wallet: w, items: null, view: fakeView().view, ground: () => 0, noEvents: true });
-    l.drop("wolf", 1, false, 0, 0, 1);
-    l.collectAll();
-    assert.ok(w.gold > 0);
     assert.throws(() => new Loot({ player: { pos: { x: 0, z: 0 } }, items: null, view: fakeView().view, noEvents: true } as any));
 });
 
@@ -881,4 +843,18 @@ test("防脸黑：出橙装也清零计数器（注入带橙装权重的精英�
         t.quality = saved;
     }
     assert.equal(SOURCE_TABLES.elite.quality.purple, 7);
+});
+
+test("素材袋满（批次 B 接线复核）：拾取提示按实际入账的数量；有丢弃时提示素材已满，并节流", () => {
+    let left = 2;   // 素材袋这一种还能放 2 个
+    const mats = { addMaterial(_id: string, n: number) { const take = Math.min(left, n); left -= take; return n - take; } };
+    const loot = new Loot({ player: { pos: { x: 0, z: 0 } }, gold: { addGold: () => 0 }, mats, items: null, view: fakeView().view, ground: () => 0, noEvents: true });
+    const picked: [string, number][] = [], full: [string, number][] = [];
+    loot.onPickup = (id, n) => picked.push([id, n]);
+    loot.onMaterialFull = (id, d) => full.push([id, d]);
+    // 直接放三份素材：3 个（入账 2、丢 1）、1 个（全丢）、1 个（全丢，节流中不提示）
+    for (const n of [3, 1, 1]) { (loot as any).spawn("mat", "wolfHide", n, null, 0, 0); loot.update(0.1); loot.collectAll(); }
+    assert.deepStrictEqual(picked, [["wolfHide", 2]]);
+    assert.deepStrictEqual(full, [["wolfHide", 1]]);
+    loot.destroy();
 });

@@ -105,7 +105,7 @@ export class MonsterManager implements TargetSource {
     private purged = 0;
 
     /**
-     * 主角的属性（怪物打主角时的防御方）。默认 1 级标准装；主角升级时由组装根更新（集成说明）。
+     * 主角的属性（怪物打主角时的防御方）。默认 1 级裸装，只是占位：CombatRules 构造和 refresh 时按等级和装备更新（2.2）。
      * 只在命中时读，不每帧算
      */
     defender: Readonly<Stats> = playerStats(1);
@@ -278,9 +278,10 @@ export class MonsterManager implements TargetSource {
 
     /**
      * 读档之后（timers.loads 变了）：收回读档前已经刷出来、但存档里还在复活计时的怪（2.6）。
-     * 组装根的块预热在读档之前，那时还不知道哪些刷怪点在计时。收回不发事件、不算击杀
+     * 组装根的块预热在读档之前，那时还不知道哪些刷怪点在计时。收回不发事件、不算击杀。
+     * 组装根在读档后立即调用一次（不等下一帧，免得计时中的怪显示几帧，2.6 复核建议 3）；update 开头也会检查，重复调用无害
      */
-    private purgeAfterLoad() {
+    purgeAfterLoad() {
         if (this.timers.loads === this.seenLoads) return;
         this.seenLoads = this.timers.loads;
         for (let i = this.monsters.length - 1; i >= 0; i--) {

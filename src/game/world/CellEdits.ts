@@ -10,8 +10,8 @@
  * 读档和树长回来时 NavGrid 照样调用 onCellChanged，所以画面重建、重新寻路都走这里，不用另外处理。
  */
 import { events } from "../../core/GameEvents";
-import { ChunkManager } from "../../world/ChunkManager";
-import { NavGrid } from "../../world/NavGrid";
+import type { ChunkManager } from "../../world/ChunkManager";
+import type { NavGrid } from "../../world/NavGrid";
 import { CHUNK_CELLS } from "../../world/WorldConfig";
 
 /** 按块缓存了地图画面的界面（ui/Minimap） */
@@ -30,6 +30,8 @@ export interface PathUnits {
 }
 
 export class CellEdits {
+    /** 这一帧有格子变成了阻挡，等 flush 时通知 */
+    private blockedPending = false;
     constructor(private nav: NavGrid, private chunks: ChunkManager, private map: ChunkCacheView,
         private player: BlockedListener, private units: PathUnits) {
         nav.onCellChanged = (cx, cz, gx, gz) => events.emit("cellChanged", { cx, cz, gx, gz });
@@ -52,6 +54,17 @@ export class CellEdits {
         if (lz === CHUNK_CELLS - 1) this.chunks.rebuild(cx, cz + 1);
         this.map.invalidate(cx, cz);
         if (this.nav.walkable(gx, gz)) return;   // 只是多了一条路，旧路径仍然有效
+        // 同一帧里有多个格子变成阻挡时（例如一批树长回来，2.5），只在 flush 时通知一次（计划修订 #88 ①）
+        this.blockedPending = true;
+    }
+
+    /**
+     * 每帧调用一次（组装根，在世界改动之后）：这一帧有格子变成阻挡时，让主角重新寻路、怪物放弃当前路径。
+     * 合并之前每格都调一次，一批 128 格长回会发 128 个寻路请求
+     */
+    flush() {
+        if (!this.blockedPending) return;
+        this.blockedPending = false;
         this.player.onCellBlocked();
         for (const m of this.units.monsters) m.cancelPath();   // 怪物下次思考时会自己重新寻路
     }

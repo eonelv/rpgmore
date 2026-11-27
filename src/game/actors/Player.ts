@@ -30,7 +30,7 @@ const FALL_TIME = 0.3;
 
 /** 主角：卡通弓手 */
 export class Player extends Mover {
-    /** 生命上限（点）：1 级标准装 300（设计 02 §3，任务 1.4）。1.7 起由 PlayerLife.refresh 按等级设置（playerStats(level).maxHp） */
+    /** 生命上限（点）。初始值是 1 级裸装 200，只是占位：读档后 PlayerLife.refresh 按等级和装备（Stats.recalc）设置（2.2） */
     maxHp = playerStats(1).maxHp;
     /** 当前生命（点，0 ~ maxHp）。回血、喝药由 PlayerLife 写 */
     hp = this.maxHp;

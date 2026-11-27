@@ -93,7 +93,7 @@ test("掉落物同屏上限默认按当前档位：低档 12、中档 20；超�
         try {
             const wallet = new Wallet();
             const f = fakeView();
-            const loot = new Loot({ player: { pos: { x: 1000, z: 0 } }, wallet, view: f.view, ground: () => 0, noEvents: true });
+            const loot = new Loot({ player: { pos: { x: 1000, z: 0 } }, gold: wallet, mats: { addMaterial: () => 0 }, items: null, view: f.view, ground: () => 0, noEvents: true });
             let drops = 0;
             for (let i = 0; i < 40; i++) drops += loot.drop("ghost", 1, false, 0, 0, 100 + i);
             assert.ok(drops > cap);
@@ -109,7 +109,7 @@ test("掉落物：档位中途调低，下一次掉落时把多出来的都收�
     quality.set("high");
     try {
         const wallet = new Wallet();
-        const loot = new Loot({ player: { pos: { x: 1000, z: 0 } }, wallet, view: fakeView().view, ground: () => 0, noEvents: true });
+        const loot = new Loot({ player: { pos: { x: 1000, z: 0 } }, gold: wallet, mats: { addMaterial: () => 0 }, items: null, view: fakeView().view, ground: () => 0, noEvents: true });
         for (let i = 0; i < 40; i++) loot.drop("ghost", 1, false, 0, 0, 100 + i);
         assert.equal(loot.count, 30);
         quality.set("low");
@@ -120,7 +120,7 @@ test("掉落物：档位中途调低，下一次掉落时把多出来的都收�
 });
 
 test("Loot 的 cap 选项可以注入（不依赖全局档位）", () => {
-    const loot = new Loot({ player: { pos: { x: 1000, z: 0 } }, wallet: new Wallet(), view: fakeView().view, ground: () => 0, noEvents: true, cap: () => 3 });
+    const loot = new Loot({ player: { pos: { x: 1000, z: 0 } }, gold: new Wallet(), mats: { addMaterial: () => 0 }, items: null, view: fakeView().view, ground: () => 0, noEvents: true, cap: () => 3 });
     for (let i = 0; i < 10; i++) loot.drop("ghost", 1, false, 0, 0, 100 + i);
     assert.equal(loot.count, 3);
     loot.destroy();
