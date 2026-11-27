@@ -208,7 +208,7 @@ function fakeLaya(down: Set<number>) {
     const keyCodes: Record<string, number> = {};
     let n = 1;
     for (const k of ["J", "K", "SPACE", "SHIFT", "E", "F", "M", "G", "H", "I", "C", "W", "S", "A", "D", "UP", "DOWN", "LEFT", "RIGHT",
-        "NUMBER_0", "NUMBER_1", "NUMBER_2", "NUMBER_3", "NUMBER_4", "NUMBER_5", "NUMBER_6"]) keyCodes[k] = n++;
+        "NUMBER_0", "NUMBER_1", "NUMBER_2", "NUMBER_3", "NUMBER_4", "NUMBER_5", "NUMBER_6", "ESCAPE"]) keyCodes[k] = n++;
     return {
         keyCodes,
         handlers,
@@ -216,6 +216,7 @@ function fakeLaya(down: Set<number>) {
             Keyboard: keyCodes,
             InputManager: { hasKeyDown: (c: number) => down.has(c) },
             Event: { KEY_DOWN: "keydown", MOUSE_WHEEL: "wheel", MOUSE_DOWN: "down", MOUSE_UP: "up", MOUSE_MOVE: "move", RIGHT_MOUSE_DOWN: "rdown", BLUR: "blur" },
+            Browser: { mainCanvas: null },
             stage: {
                 width: 1334, height: 750, mouseX: 0, mouseY: 0,
                 on(type: string, _c: unknown, fn: (e: any) => void) { (handlers.get(type) || handlers.set(type, []).get(type)).push(fn); },
@@ -288,4 +289,83 @@ test("InputMap.blocked：按住的动作、移动、轻点、转镜头都不穿�
 
 test("PANEL_ACTIONS 只有开关面板和地图的动作", () => {
     assert.deepEqual([...PANEL_ACTIONS].sort(), ["bag", "character", "map", "menu"]);
+});
+
+// ───────── 2.7b：InputMap 补测（计划修订 #92 ② ④ ⑦） ─────────
+
+/** 电脑分支（没有触屏控件）：能发鼠标左键、右键、滚轮 */
+function withPcInput(fn: (ctx: { input: InputMap; emit: (type: string, e?: any) => void; stage: any; key: (k: string, repeat?: boolean) => void }) => void) {
+    const g = globalThis as any, old = g.Laya;
+    const f = fakeLaya(new Set<number>());
+    g.Laya = f.Laya;
+    try {
+        const input = new InputMap(INPUT_BINDINGS, null);
+        const emit = (type: string, e: any = {}) => { for (const h of f.handlers.get(type) || []) h(e); };
+        const key = (k: string, repeat = false) => emit("keydown", { keyCode: f.keyCodes[k], nativeEvent: { repeat } });
+        fn({ input, emit, stage: f.Laya.stage, key });
+        input.destroy();
+    } finally { if (old === undefined) delete g.Laya; else g.Laya = old; }
+}
+
+test("InputMap.blocked（电脑）：挡住左键按住状态、滚轮、左键按下、右键寻路；解除后照常", () => {
+    withPcInput(({ input, emit, stage }) => {
+        let prim = 0, point = 0, wheel = 0;
+        input.onPrimaryDown = () => prim++;
+        input.onPoint = () => point++;
+        input.onWheel = () => wheel++;
+        stage.mouseX = 100; stage.mouseY = 100;
+        // 没挡住
+        emit("down", { nativeEvent: { type: "mousedown" } });
+        assert.equal(prim, 1);
+        assert.equal(input.primaryHeld, true);
+        // 按着左键时挡住：立即不算按着
+        input.blocked = true;
+        assert.equal(input.primaryHeld, false);
+        emit("down", { nativeEvent: { type: "mousedown" } });
+        emit("rdown", { button: 2 });
+        emit("wheel", { delta: 3 });
+        assert.deepEqual([prim, point, wheel], [1, 0, 0], "挡住时都不转发");
+        assert.equal(input.primaryHeld, false, "挡住时按下也不记成按着");
+        // 解除：之前的按住状态不恢复，新的输入照常
+        input.blocked = false;
+        assert.equal(input.primaryHeld, false);
+        emit("rdown", { button: 2 });
+        emit("wheel", { delta: 3 });
+        emit("down", { nativeEvent: { type: "mousedown" } });
+        assert.deepEqual([prim, point, wheel], [2, 1, 1]);
+        assert.equal(input.primaryHeld, true);
+    });
+});
+
+test("InputMap：按键只认按下的那一下，按住不放的自动重复不触发（I 不会反复开关）", () => {
+    withPcInput(({ input, key }) => {
+        let bag = 0, potion = 0;
+        input.bind("bag", null, () => bag++);
+        input.bind("potion", null, () => potion++);
+        key("I"); key("I", true); key("I", true); key("I", true);
+        key("F"); key("F", true);
+        assert.deepEqual([bag, potion], [1, 1]);
+        key("I");
+        assert.equal(bag, 2, "松开再按照常触发");
+    });
+});
+
+test("isRepeat：只看原生事件的 repeat", async () => {
+    const { isRepeat } = await import("../../src/core/InputMap.ts");
+    assert.equal(isRepeat({ nativeEvent: { repeat: true } }), true);
+    assert.equal(isRepeat({ nativeEvent: { repeat: false } }), false);
+    assert.equal(isRepeat({ nativeEvent: null }), false);
+    assert.equal(isRepeat({}), false);
+});
+
+test("键位：Esc = 菜单；面板开着时 Esc 仍然触发（关最上层面板）", () => {
+    const keyOf = (a: string) => INPUT_BINDINGS.keys.find(k => k.action === a)?.keys;
+    assert.deepEqual(keyOf("menu"), ["ESCAPE"]);
+    withPcInput(({ input, key }) => {
+        let menu = 0;
+        input.bind("menu", null, () => menu++);
+        input.blocked = true;
+        key("ESCAPE");
+        assert.equal(menu, 1);
+    });
 });

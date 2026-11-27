@@ -74,6 +74,7 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "map", keys: ["M"] },
         { action: "bag", keys: ["I"] },               // 背包面板（2.7a，设计 19 §2.1）
         { action: "character", keys: ["C"] },         // 角色面板（2.7a）
+        { action: "menu", keys: ["ESCAPE"] },         // 菜单（设计 19 §2.1）。阶段 2 没有菜单：先关最上层的面板（2.7b，计划修订 #92 ②）
         { action: "debugFar", keys: ["G"] },
         { action: "debugPeak", keys: ["H"] },
         { action: "debugLayer1", keys: ["NUMBER_1"] },

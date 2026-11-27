@@ -2,7 +2,7 @@
  * 输入映射（实现计划 §2.3、设计 19 §2）：游戏逻辑只认"动作"，不认按键。
  * 这里把键盘、鼠标、触屏按钮翻译成动作：
  * - held(action)：这个动作现在是否按住（每帧轮询，例如按住连射）
- * - bind(action, owner, fn)：动作被按下的一瞬间（键盘 KEY_DOWN、触屏按钮按下）
+ * - bind(action, owner, fn)：动作被按下的一瞬间（键盘 KEY_DOWN、触屏按钮按下）。按住不放时的键盘自动重复不算（2.7b）
  * - readMove(out)：移动方向（WASD / 方向键 / 摇杆）
  * - onPoint：手机轻点 / 鼠标右键按下（寻路、点树砍树）
  * - onPrimaryDown + primaryHeld：鼠标左键按下 / 是否按着（射击，按住连射；只有电脑上有）
@@ -117,6 +117,12 @@ function kindOf(e: Laya.Event): PointerKind {
     return classifyPointer(e.nativeEvent as unknown as NativePointerLike);
 }
 
+/** 键盘事件是不是按住不放时的自动重复（原生 KeyboardEvent.repeat）。拿不到原生事件时当作不是 */
+export function isRepeat(e: { nativeEvent?: unknown }): boolean {
+    const ne = e ? e.nativeEvent as { repeat?: unknown } : null;
+    return !!ne && ne.repeat === true;
+}
+
 export class InputMap {
     /** 手机轻点 / 鼠标右键按下：舞台坐标 */
     onPoint: (x: number, y: number) => void = () => { };
@@ -197,7 +203,9 @@ export class InputMap {
             });
         }
         Laya.stage.on(Laya.Event.MOUSE_WHEEL, this, (e: Laya.Event) => { if (!this._blocked) this.onWheel(e.delta); });
-        Laya.stage.on(Laya.Event.KEY_DOWN, this, (e: Laya.Event) => this.pressKey(e.keyCode));
+        // 只认按下的那一下：引擎对每个原生 keydown 都派发 KEY_DOWN，按住不放时浏览器的自动重复（repeat = true）也会来，
+        // 不过滤的话按住 I 面板会反复开关、按住 F 会连喝（2.7b，计划修订 #92 ④）。按住类的动作用 held() 轮询，不受影响
+        Laya.stage.on(Laya.Event.KEY_DOWN, this, (e: Laya.Event) => { if (!isRepeat(e)) this.pressKey(e.keyCode); });
         if (!touch) this.listenMouse();
     }
 

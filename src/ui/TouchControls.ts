@@ -1,5 +1,6 @@
 import { TOP_RIGHT_ANCHOR, TOP_RIGHT_BUTTONS, TOUCH_BUTTONS, TouchButtonDef, TouchButtonId } from "../data/Input";
 import { UI_Z } from "./Layers";
+import { PANEL_ACTIONS } from "../core/InputMap";
 
 /** 触屏按钮（id 和文字来自 data/Input 的 TOUCH_BUTTONS、TOP_RIGHT_BUTTONS，和 InputMap 读的是同一张表） */
 export type TouchButton = TouchButtonId;
@@ -48,7 +49,11 @@ export function topRightButtonsBottom(W: number, H: number): number {
 /** 两组按钮的定义，按创建顺序：右下组在前（和 0.6 之前一致），右上组在后 */
 const ALL_BUTTONS: readonly TouchButtonDef[] = [...TOUCH_BUTTONS, ...TOP_RIGHT_BUTTONS];
 
-interface Btn { id: TouchButton; label: string; x: number; y: number; r: number; view: Laya.Sprite; text: Laya.Text; held: number | null }
+interface Btn {
+    id: TouchButton; label: string; x: number; y: number; r: number; view: Laya.Sprite; text: Laya.Text; held: number | null;
+    /** 开关面板的按钮（动作在 PANEL_ACTIONS 里）：suspended 时也响应，用来关面板（2.7b） */
+    panelKey: boolean;
+}
 
 /** 一根手指当前在干什么 */
 interface Finger {
@@ -77,7 +82,8 @@ const DEADZONE = 0.15;
  * - 轻点（没拖动）还是原来的点击：点地面寻路、点树走过去砍、点小地图寻路。
  * 只读输入，不直接操作角色和相机，Main 每帧读取 moveX / moveZ / held() 和回调
  *
- * suspended（2.7a）：面板打开时由组装根设为 true。之后新的手指按下一律不处理（面板自己的点击走 Laya 节点事件，不受影响），
+ * suspended（2.7a）：面板打开时由组装根设为 true。之后新的手指按下不处理（面板自己的点击走 Laya 节点事件，不受影响；
+ * 例外是开关面板的按钮，见 panelHit，2.7b），
  * 已经按着的摇杆和按钮立即松开（摇杆回原位、moveX/moveZ 清零），免得打开面板时手指还按着攻击键或摇杆，关面板后继续生效。
  */
 export class TouchControls {
@@ -92,6 +98,11 @@ export class TouchControls {
     onPinch: (ratio: number) => void = () => { };
     /** 按钮按下的一瞬间 */
     onPress: (id: TouchButton) => void = () => { };
+    /**
+     * 舞台坐标落在开着的面板本体上（组装根设成 Panel.hitBody）。suspended 时，面板外侧按到开关面板的按钮（背包、角色）
+     * 照常调 onPress，再点一次背包按钮就能关背包；按在面板本体上的不算（竖屏时面板盖住了按钮，点的是面板里的东西）
+     */
+    panelHit: (x: number, y: number) => boolean = () => false;
 
     private root = new Laya.Sprite();
     private stickBase = new Laya.Sprite();
@@ -116,7 +127,7 @@ export class TouchControls {
         this.root.mouseEnabled = false;
         this.root.addChild(this.stickBase);
         this.root.addChild(this.stickKnob);
-        for (const { id, label } of ALL_BUTTONS) {
+        for (const { id, label, action } of ALL_BUTTONS) {
             const view = new Laya.Sprite();
             const text = new Laya.Text();
             text.text = label;
@@ -126,7 +137,7 @@ export class TouchControls {
             text.align = "center"; text.valign = "middle";
             view.addChild(text);
             this.root.addChild(view);
-            this.buttons.push({ id, label, x: 0, y: 0, r: 0, view, text, held: null });
+            this.buttons.push({ id, label, x: 0, y: 0, r: 0, view, text, held: null, panelKey: PANEL_ACTIONS.indexOf(action) >= 0 });
         }
         Laya.stage.addChild(this.root);
         this.root.zOrder = UI_Z.touch;   // 1.8：图层顺序见 ui/Layers
@@ -209,7 +220,13 @@ export class TouchControls {
 
     private onDown(e: Laya.Event) {
         const x = e.touchPos.x, y = e.touchPos.y, id = e.touchId;
-        if (this._suspended || this.fingers.has(id) || this.blocked(x, y)) return;
+        if (this._suspended) {
+            // 面板开着：只认开关面板的按钮（不记成按住，按下的这一下就切换面板；suspended 会在回调里变化）
+            const pb = this.panelHit(x, y) || this.blocked(x, y) ? null : this.buttonAt(x, y);
+            if (pb && pb.panelKey) this.onPress(pb.id);
+            return;
+        }
+        if (this.fingers.has(id) || this.blocked(x, y)) return;
         const f: Finger = { role: "cam", x, y, downX: x, downY: y, downTime: performance.now(), moved: false, pinched: false };
         const b = this.buttonAt(x, y);
         if (b) {
@@ -217,6 +234,8 @@ export class TouchControls {
             b.held = id;
             this.drawButton(b);
             this.onPress(b.id);
+            // 按钮打开了面板（背包、角色）：回调里已经 suspended 并松开了全部手指，这根手指也不再记（2.7b）
+            if (this._suspended) { b.held = null; this.drawButton(b); return; }
         } else if (x < Laya.stage.width * 0.45 && this.stickId === null) {
             f.role = "stick";
             this.stickId = id;

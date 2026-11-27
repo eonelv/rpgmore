@@ -8,6 +8,7 @@
  * - 暂停和挡输入不在这里做（由组装根在 onOpen / onClose 里处理）：timeScale.pause(panel.key) / resume(panel.key)，
  *   input.blocked = touch.suspended = Panel.anyOpen。见 docs/进度/2.7a.md"接口说明"。
  * - 多个面板可以同时打开（按打开先后叠放，后开的在上）；Panel.anyOpen 表示还有没有开着的面板。
+ *   Panel.top 是最上层（最后打开）的面板，Panel.closeTop() / closeAll() 给菜单键和地图键用（2.7b 加）。
  *
  * 图层：面板根节点直接加到舞台，zOrder = UI_Z.panel（HUD、触屏按钮之上，DEBUG 面板之下）。
  * 不用 uiLayer("panel")：uiLayer 的容器 mouseEnabled = false，Laya 的命中检测不会进入它的子节点，面板就点不到了。
@@ -86,6 +87,39 @@ const openSet = new Set<Panel>();
 export class Panel {
     /** 还有没有开着的面板（组装根据此设 InputMap.blocked、TouchControls.suspended） */
     static get anyOpen(): boolean { return openSet.size > 0; }
+
+    /** 最上层（最后打开）的面板；没有开着的返回 null（2.7b：Esc 先关最上层） */
+    static get top(): Panel | null {
+        let last: Panel | null = null;
+        openSet.forEach(p => { last = p; });   // Set 按加入顺序遍历，open 时才加入，所以最后一个就是最后打开的
+        return last;
+    }
+
+    /** 关掉最上层的面板（2.7b，菜单键）。没有开着的面板时什么都不做，返回 false */
+    static closeTop(): boolean {
+        const t = Panel.top;
+        if (!t) return false;
+        t.close();
+        return true;
+    }
+
+    /** 舞台坐标 (x, y) 落在某个开着的面板本体上（不算遮罩）。2.7b：手机上点面板外侧的右上按钮才算切换 */
+    static hitBody(x: number, y: number): boolean {
+        let hit = false;
+        openSet.forEach(p => {
+            const r = p.rect;
+            if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) hit = true;
+        });
+        return hit;
+    }
+
+    /** 关掉全部面板（2.7b，面板开着时按 M 先关面板再开地图）。返回关掉的个数 */
+    static closeAll(): number {
+        const list: Panel[] = [];
+        openSet.forEach(p => list.push(p));
+        for (let i = list.length - 1; i >= 0; i--) list[i].close();
+        return list.length;
+    }
 
     /** 打开时调用（组装根：暂停、挡输入） */
     onOpen: () => void = () => { };
@@ -172,6 +206,10 @@ export class Panel {
     /** 内容区的宽高（像素） */
     get contentWidth(): number { return contentRect(this.rect.w, this.rect.h, this.tabs.length > 0).w; }
     get contentHeight(): number { return contentRect(this.rect.w, this.rect.h, this.tabs.length > 0).h; }
+
+    /** 内容区左上角的舞台坐标（像素；2.7b 的 tooltip 按它把舞台范围换算到内容区坐标） */
+    get contentX(): number { return this.rect.x + contentRect(this.rect.w, this.rect.h, this.tabs.length > 0).x; }
+    get contentY(): number { return this.rect.y + contentRect(this.rect.w, this.rect.h, this.tabs.length > 0).y; }
 
     set title(v: string) { this.titleText.text = v; }
 

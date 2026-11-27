@@ -1,0 +1,343 @@
+/**
+ * 面板里用的小部件（任务 2.7b）：固定行数的文字列表、按钮、tooltip，以及长按计时和 tooltip 位置的纯逻辑。
+ *
+ * 节点都在构造时建好，刷新时只改文字、颜色、可见性（实现计划 §3.1 第 8 条：不在刷新里 new 节点）。
+ * 按钮皮肤用 paintSkin 画（项目只加载 laya.ui2，没有旧版 Laya.Image / Laya.Button，见 2.7a 日志设计决定 1）。
+ * LongPress、tooltipPos 是纯逻辑，tools/test/panels.test.ts 直接测。
+ */
+import type { TextLine } from "./PanelData";
+import { UiAssets, paintSkin } from "../kit/Assets";
+import { FALLBACK, TEXT_COLOR } from "../kit/Skins";
+
+// ───────────────────────── 常量 ─────────────────────────
+
+/** 手机长按多久弹出对比 tooltip（秒，真实时间） */
+export const LONG_PRESS_TIME = 0.45;
+/** tooltip 离格子的距离、离舞台边缘至少留的距离（像素） */
+export const TOOLTIP_GAP = 8;
+/** tooltip 宽度（像素）、内边距、字号、行高 */
+export const TOOLTIP_W = 240;
+const TOOLTIP_PAD = 10;
+const TOOLTIP_FONT = 15;
+const TOOLTIP_LINE_H = 20;
+/** tooltip 最多显示的行数：名字 1 + 两段（饰品两个槽都满时）×（对比对象 1 + 10 项属性） */
+export const TOOLTIP_MAX_LINES = 23;
+/** tooltip 背景透明度 */
+const TOOLTIP_ALPHA = 0.94;
+/** 按钮文字字号 */
+const BUTTON_FONT = 16;
+
+// ───────────────────────── 纯逻辑 ─────────────────────────
+
+/**
+ * 长按计时（手机上长按格子弹出对比）。down(i) 开始计时，update(dt) 到时间的那一帧返回 i（只返回一次），
+ * up() / cancel() 结束。pressed 表示长按已经触发、手指还没松开（这期间显示 tooltip）
+ */
+export class LongPress {
+    private t = -1;
+    private idx = -1;
+    private fired = false;
+
+    constructor(private readonly hold = LONG_PRESS_TIME) { }
+
+    /** 正在计时或已触发的格子；没有为 -1 */
+    get index(): number { return this.idx; }
+    /** 已经触发、还没松开 */
+    get pressed(): boolean { return this.fired; }
+
+    down(i: number) {
+        this.idx = i;
+        this.t = 0;
+        this.fired = false;
+    }
+
+    /** 推进 dt 秒（真实时间）。触发的那一帧返回格子下标，否则 -1 */
+    update(dt: number): number {
+        if (this.t < 0 || this.fired) return -1;
+        this.t += dt > 0 && isFinite(dt) ? dt : 0;
+        if (this.t < this.hold) return -1;
+        this.fired = true;
+        return this.idx;
+    }
+
+    /** 松开或移出：结束。返回松开前是否已经触发 */
+    up(): boolean {
+        const f = this.fired;
+        this.t = -1;
+        this.idx = -1;
+        this.fired = false;
+        return f;
+    }
+}
+
+/**
+ * tooltip 的位置（舞台坐标）：优先放在格子右边，放不下放左边；竖直方向和格子顶边对齐，超出舞台时往上挪。
+ * 都放不下（窄屏）时放在格子上方或下方并水平居中。结果一定在舞台内（舞台比 tooltip 小时贴左上）
+ * @param ax ay aw ah 格子的舞台矩形 @param w h tooltip 宽高 @param W H 舞台宽高
+ */
+export function tooltipPos(ax: number, ay: number, aw: number, ah: number, w: number, h: number, W: number, H: number): { x: number; y: number } {
+    const g = TOOLTIP_GAP;
+    const clampX = (x: number) => Math.max(g, Math.min(x, W - w - g));
+    const clampY = (y: number) => Math.max(g, Math.min(y, H - h - g));
+    let x: number, y: number;
+    if (ax + aw + g + w + g <= W) { x = ax + aw + g; y = clampY(ay); }
+    else if (ax - g - w >= g) { x = ax - g - w; y = clampY(ay); }
+    else {
+        x = clampX(ax + aw / 2 - w / 2);
+        y = ay - g - h >= g ? ay - g - h : clampY(ay + ah + g);
+    }
+    return { x: Math.max(0, x), y: Math.max(0, y) };
+}
+
+/** 面板文字的统一样式（描边、不接收鼠标） */
+export function styleText(t: Laya.Text, size: number, color: string) {
+    t.fontSize = size;
+    t.color = color;
+    t.stroke = 2;
+    t.strokeColor = TEXT_COLOR.stroke;
+    t.mouseEnabled = false;
+}
+
+// ───────────────────────── 文字列表 ─────────────────────────
+
+/** 固定行数的文字列表：构造时建好 maxLines 个 Text，set 只改文字和颜色，多出的行隐藏 */
+export class TextList {
+    readonly view = new Laya.Sprite();
+    private readonly rows: Laya.Text[] = [];
+    private _count = 0;
+
+    constructor(maxLines: number, private readonly fontSize = 15, private readonly lineH = 20) {
+        this.view.mouseEnabled = false;
+        for (let i = 0; i < maxLines; i++) {
+            const t = new Laya.Text();
+            t.fontSize = fontSize;
+            t.color = TEXT_COLOR.body;
+            t.stroke = 2;
+            t.strokeColor = TEXT_COLOR.stroke;
+            t.mouseEnabled = false;
+            t.visible = false;
+            t.pos(0, i * lineH);
+            this.view.addChild(t);
+            this.rows.push(t);
+        }
+    }
+
+    /** 显示的行数 */
+    get count(): number { return this._count; }
+    /** 显示部分的高度（像素） */
+    get height(): number { return this._count * this.lineH; }
+    /** 第 i 行现在的文字（测试用） */
+    textAt(i: number): string { return i < this._count ? this.rows[i].text : ""; }
+
+    set(lines: readonly TextLine[]) {
+        const n = Math.min(lines.length, this.rows.length);
+        this._count = n;
+        for (let i = 0; i < this.rows.length; i++) {
+            const r = this.rows[i];
+            if (i >= n) { r.visible = false; continue; }
+            const l = lines[i];
+            if (r.text !== l.text) r.text = l.text;
+            r.color = l.color;
+            r.visible = true;
+        }
+    }
+}
+
+// ───────────────────────── 按钮 ─────────────────────────
+
+/** 按钮：btn_normal / btn_disabled 皮肤（缺图时纯色块）+ 居中文字。点击（CLICK）且可用时调 onClick */
+export class Button {
+    readonly view = new Laya.Sprite();
+    onClick: () => void = () => { };
+    private readonly text = new Laya.Text();
+    private _enabled = true;
+    private w = 0;
+    private h = 0;
+
+    constructor(private readonly assets: UiAssets, label: string, w: number, h: number) {
+        this.view.mouseEnabled = true;
+        const t = this.text;
+        t.fontSize = BUTTON_FONT;
+        t.color = TEXT_COLOR.body;
+        t.stroke = 2;
+        t.strokeColor = TEXT_COLOR.stroke;
+        t.align = "center";
+        t.valign = "middle";
+        t.mouseEnabled = false;
+        t.text = label;
+        this.view.addChild(t);
+        this.view.on(Laya.Event.CLICK, this, () => { if (this._enabled && this.view.visible) this.onClick(); });
+        this.resize(w, h);
+    }
+
+    get label(): string { return this.text.text; }
+    set label(v: string) { if (this.text.text !== v) this.text.text = v; }
+    get enabled(): boolean { return this._enabled; }
+    set enabled(v: boolean) {
+        if (v === this._enabled) return;
+        this._enabled = v;
+        this.paint();
+    }
+
+    resize(w: number, h: number) {
+        this.w = w; this.h = h;
+        this.view.size(w, h);
+        this.text.size(w, h);
+        this.paint();
+    }
+
+    /** 图片加载完后重画 */
+    paint() {
+        const g = this.view.graphics;
+        g.clear();
+        paintSkin(g, this.assets, this._enabled ? "btn_normal" : "btn_disabled", 0, 0, this.w, this.h,
+            this._enabled ? FALLBACK.button : FALLBACK.tab, FALLBACK.panelLine);
+        this.text.color = this._enabled ? TEXT_COLOR.body : TEXT_COLOR.dim;
+    }
+}
+
+// ───────────────────────── 详情框 ─────────────────────────
+
+/** 详情框最多显示的行数（名字、品质行、主属性 2、数值词条 2、玩法词条 1，留余量） */
+const DETAIL_MAX_LINES = 9;
+/** 详情框的字号、行高、按钮高度、按钮间隔（像素） */
+const DETAIL_FONT = 15;
+const DETAIL_LINE_H = 19;
+export const DETAIL_BUTTON_H = 32;
+const DETAIL_BUTTON_GAP = 8;
+/** 详情框最多几个按钮（饰品：装到饰品 1 / 饰品 2） */
+const DETAIL_MAX_BUTTONS = 2;
+/** 详情框需要的最小高度：全部行 + 状态行 + 按钮 */
+export const DETAIL_MIN_H = DETAIL_MAX_LINES * DETAIL_LINE_H + DETAIL_LINE_H + DETAIL_BUTTON_H;
+
+/**
+ * 装备详情：文字（itemLines）+ 一行状态（操作失败的原因）+ 底部按钮（装备 / 卸下）。
+ * 按钮在构造时建好 2 个，set 按需要显示；点了调 onAction(下标)
+ */
+export class DetailView {
+    readonly view = new Laya.Sprite();
+    onAction: (index: number) => void = () => { };
+    readonly buttons: Button[] = [];
+    private readonly bg = new Laya.Sprite();
+    private readonly list = new TextList(DETAIL_MAX_LINES, DETAIL_FONT, DETAIL_LINE_H);
+    private readonly status = new Laya.Text();
+    private w = 0;
+    private h = 0;
+    private shown = 0;
+
+    constructor(private readonly assets: UiAssets) {
+        this.view.mouseEnabled = true;
+        this.bg.mouseEnabled = false;
+        this.view.addChild(this.bg);
+        this.list.view.pos(DETAIL_BUTTON_GAP, DETAIL_BUTTON_GAP);
+        this.view.addChild(this.list.view);
+        const s = this.status;
+        s.fontSize = DETAIL_FONT - 1;
+        s.color = "#ffb347";
+        s.stroke = 2;
+        s.strokeColor = TEXT_COLOR.stroke;
+        s.mouseEnabled = false;
+        this.view.addChild(s);
+        for (let i = 0; i < DETAIL_MAX_BUTTONS; i++) {
+            const b = new Button(assets, "", 0, DETAIL_BUTTON_H);
+            b.onClick = () => this.onAction(i);
+            b.view.visible = false;
+            this.view.addChild(b.view);
+            this.buttons.push(b);
+        }
+    }
+
+    /** 当前文字（测试用） */
+    get lines(): string[] {
+        const out: string[] = [];
+        for (let i = 0; i < this.list.count; i++) out.push(this.list.textAt(i));
+        return out;
+    }
+    get statusText(): string { return this.status.text; }
+    /** 显示中的按钮文字（测试用） */
+    get buttonLabels(): string[] { return this.buttons.slice(0, this.shown).map(b => b.label); }
+
+    resize(w: number, h: number) {
+        this.w = w; this.h = h;
+        this.view.size(w, h);
+        const g = this.bg.graphics;
+        g.clear();
+        paintSkin(g, this.assets, "panel_small", 0, 0, w, h, FALLBACK.slot, FALLBACK.slotLine);
+        this.placeButtons();
+        for (const b of this.buttons) b.paint();
+    }
+
+    /** 文字、按钮文字（空数组 = 不显示按钮）、状态行 */
+    set(lines: readonly TextLine[], buttons: readonly string[], status = "") {
+        this.list.set(lines);
+        this.shown = Math.min(buttons.length, this.buttons.length);
+        for (let i = 0; i < this.buttons.length; i++) {
+            const b = this.buttons[i];
+            b.view.visible = i < this.shown;
+            if (i < this.shown) b.label = buttons[i];
+        }
+        if (this.status.text !== status) this.status.text = status;
+        this.placeButtons();
+    }
+
+    private placeButtons() {
+        const n = this.shown, p = DETAIL_BUTTON_GAP;
+        const y = this.h - p - DETAIL_BUTTON_H;
+        this.status.pos(p, y - DETAIL_LINE_H);
+        if (n <= 0) return;
+        const bw = Math.max(0, Math.floor((this.w - p * 2 - DETAIL_BUTTON_GAP * (n - 1)) / n));
+        for (let i = 0; i < n; i++) {
+            const b = this.buttons[i];
+            b.resize(bw, DETAIL_BUTTON_H);
+            b.view.pos(p + i * (bw + DETAIL_BUTTON_GAP), y);
+        }
+    }
+}
+
+// ───────────────────────── tooltip ─────────────────────────
+
+/**
+ * 对比 tooltip：tooltip_bg 9 宫格背景 + 文字列表，不接收鼠标（不挡住下面的格子，悬停不会闪）。
+ * 加在面板的内容区里（面板关闭时一起隐藏）；位置用舞台坐标换算：show 的 ox、oy 是内容区左上角的舞台坐标
+ */
+export class Tooltip {
+    readonly view = new Laya.Sprite();
+    private readonly bg = new Laya.Sprite();
+    private readonly list = new TextList(TOOLTIP_MAX_LINES, TOOLTIP_FONT, TOOLTIP_LINE_H);
+
+    constructor(private readonly assets: UiAssets) {
+        this.view.mouseEnabled = false;
+        this.bg.mouseEnabled = false;
+        this.view.addChild(this.bg);
+        this.list.view.pos(TOOLTIP_PAD, TOOLTIP_PAD);
+        this.view.addChild(this.list.view);
+        this.view.visible = false;
+    }
+
+    get visible(): boolean { return this.view.visible; }
+    /** 当前文字（测试用） */
+    get lines(): string[] {
+        const out: string[] = [];
+        for (let i = 0; i < this.list.count; i++) out.push(this.list.textAt(i));
+        return out;
+    }
+
+    /**
+     * 显示在格子旁边。ax ay aw ah 是格子的舞台矩形，ox oy 是 tooltip 父节点（内容区）左上角的舞台坐标
+     */
+    show(lines: readonly TextLine[], ax: number, ay: number, aw: number, ah: number, ox: number, oy: number) {
+        this.list.set(lines);
+        const w = TOOLTIP_W, h = this.list.height + TOOLTIP_PAD * 2;
+        const g = this.bg.graphics;
+        g.clear();
+        paintSkin(g, this.assets, "tooltip_bg", 0, 0, w, h, FALLBACK.tooltip, FALLBACK.panelLine);
+        this.bg.alpha = TOOLTIP_ALPHA;
+        const p = tooltipPos(ax, ay, aw, ah, w, h, Laya.stage.width, Laya.stage.height);
+        this.view.pos(p.x - ox, p.y - oy);
+        this.view.visible = true;
+    }
+
+    hide() {
+        this.view.visible = false;
+    }
+}
