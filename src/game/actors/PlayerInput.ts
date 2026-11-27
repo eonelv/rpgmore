@@ -6,6 +6,7 @@
  *   鼠标左键每次按下至少射一箭（计划修订 #42：按下和松开在同一帧也射；正在射箭、翻滚时先记住，能射时马上射）。
  *   sprint（Shift）由 PlayerMovement 轮询
  * - 手机轻点 / 鼠标右键的优先级：DEBUG 面板 > 小地图/大地图 > 树 > 地面（和原来的左键一样）
+ * - 触屏笔记本（1.11）：手指轻点由 InputMap 转成 onPoint，和手机轻点走同一条路（onClick），不会进 onPrimaryDown
  * - 鼠标左键的优先级：DEBUG 面板（不处理） > 小地图/大地图（寻路） > 3D 世界（射箭，按住连射）
  * - 滚轮、拖动、双指缩放 → 镜头
  * 小地图属于 ui/，这里只认 MapControl 结构，不 import ui/。
@@ -100,7 +101,7 @@ export class PlayerInput {
         this.clickPending = true;
     }
 
-    /** 手机轻点 / 鼠标右键：(x, y) 是舞台坐标 */
+    /** 手机轻点 / 触屏笔记本的手指轻点 / 鼠标右键：(x, y) 是舞台坐标 */
     private onClick(x: number, y: number) {
         // 点在排查帧率的按钮上：不寻路
         if (this.blocked(x, y)) return;

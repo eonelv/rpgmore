@@ -6,6 +6,8 @@
  * - readMove(out)：移动方向（WASD / 方向键 / 摇杆）
  * - onPoint：手机轻点 / 鼠标右键按下（寻路、点树砍树）
  * - onPrimaryDown + primaryHeld：鼠标左键按下 / 是否按着（射击，按住连射；只有电脑上有）
+ * - 触屏笔记本（1.11，设计 19 §2.3 规则 A）：电脑分支里手指的按下不算左键，只有轻点才调 onPoint；
+ *   第一次见到手指调 onFirstTouch（整个会话一次）。分流和轻点判定在 core/PointerKind（纯逻辑）
  * - onWheel / onRotate / onPinch：滚轮、拖动转镜头、双指缩放（原样转发坐标和数值）
  *
  * 键位表（键名 → 动作、触屏按钮 → 动作）在 data/Input.ts（计划修订 #37）。core/ 不能 import data/，
@@ -13,6 +15,8 @@
  * core/ 不能 import ui/，所以触屏控件（ui/TouchControls）由组装根创建后传进来，这里只认 TouchInput 接口。
  * Laya 只在构造时才读取，模块本身可以在 Node 里加载。
  */
+
+import { DEFAULT_TAP_RULE, NativePointerLike, PointerKind, PointerRouter, TapRule, TouchSession, classifyPointer } from "./PointerKind";
 
 /** 游戏动作（§2.3 定稿后只能加不能改）。sprint（冲刺，设计 19 §2.1 Shift）由 1.2 加入 */
 export type Action = "move" | "attack" | "charge" | "dodge" | "skill1" | "skill2" | "skill3"
@@ -90,6 +94,14 @@ interface Binding { owner: unknown; fn: () => void; }
 /** Laya.Event.button 的取值：2 = 鼠标右键（0 左键、1 中键） */
 const RIGHT_BUTTON = 2;
 
+/** "见过手指触摸"是整个页面会话的状态：InputMap 重建（重开一局）也不再提示 */
+const touchSession: TouchSession = { touchSeen: false };
+
+/** Laya 事件 → 指针类型（看原生事件：TouchEvent = 手指 / 笔，MouseEvent = 鼠标，见 core/PointerKind） */
+function kindOf(e: Laya.Event): PointerKind {
+    return classifyPointer(e.nativeEvent as unknown as NativePointerLike);
+}
+
 export class InputMap {
     /** 手机轻点 / 鼠标右键按下：舞台坐标 */
     onPoint: (x: number, y: number) => void = () => { };
@@ -101,6 +113,8 @@ export class InputMap {
     onRotate: (dx: number, dy: number) => void = () => { };
     /** 触屏双指缩放：两指距离的比值（> 1 = 张开） */
     onPinch: (ratio: number) => void = () => { };
+    /** 电脑分支第一次检测到手指触摸（触屏笔记本），整个会话只调一次。组装根接屏幕提示 */
+    onFirstTouch: () => void = () => { };
 
     private keys: [InputAction, number[]][];
     private moveKeys: { up: number[]; down: number[]; left: number[]; right: number[] };
@@ -112,13 +126,16 @@ export class InputMap {
     private canvas: HTMLCanvasElement | null = null;
     private readonly onContextMenu = (e: Event) => e.preventDefault();
     private readonly onCanvasLeave = () => { this.primaryDown = false; };
+    /** 电脑分支的指针分流（手机上为 null） */
+    private router: PointerRouter | null = null;
 
     /**
      * @param bindings 键位表和触屏按钮表（data/Input.ts 的 INPUT_BINDINGS）
      * @param touch 触屏控件；电脑上传 null，改为监听舞台的鼠标左右键。
      * 监听注册顺序和拆分前一致：触屏控件（已在外面创建）或鼠标左键按下 → 滚轮 → 键盘；0.6 新增的鼠标监听排在最后
+     * @param tapRule 电脑分支里手指轻点的阈值（默认和 ui/TouchControls 一样：15 像素、350 毫秒）
      */
-    constructor(bindings: InputBindings, private touch: TouchInput | null) {
+    constructor(bindings: InputBindings, private touch: TouchInput | null, tapRule: TapRule = DEFAULT_TAP_RULE) {
         this.keys = bindings.keys.map(b => [b.action, resolveKeys(b.keys, b.action)] as [InputAction, number[]]);
         const m = bindings.move;
         this.moveKeys = {
@@ -132,10 +149,23 @@ export class InputMap {
             touch.onPinch = ratio => this.onPinch(ratio);
             touch.onPress = id => this.pressButton(id);
         } else {
-            // Laya 只在左键时派发 MOUSE_DOWN / MOUSE_UP，右键派发的是 RIGHT_MOUSE_DOWN / RIGHT_MOUSE_UP
-            Laya.stage.on(Laya.Event.MOUSE_DOWN, this, () => {
+            // Laya 只在左键时派发 MOUSE_DOWN / MOUSE_UP，右键派发的是 RIGHT_MOUSE_DOWN / RIGHT_MOUSE_UP。
+            // 手指的触摸也派发 MOUSE_DOWN（nativeEvent 是 TouchEvent），由 router 分流：鼠标、触控笔照旧射击，手指等抬起判轻点
+            const r = this.router = new PointerRouter(tapRule, touchSession);
+            r.onPrimary = (x, y) => {
                 this.primaryDown = true;
-                this.onPrimaryDown(Laya.stage.mouseX, Laya.stage.mouseY);
+                this.onPrimaryDown(x, y);
+            };
+            r.onTap = (x, y) => this.onPoint(x, y);
+            r.onFirstTouch = () => {
+                console.log("[InputMap] 检测到触屏：轻点地面寻路、点树砍树");
+                this.onFirstTouch();
+            };
+            Laya.stage.on(Laya.Event.MOUSE_DOWN, this, (e: Laya.Event) => {
+                const kind = kindOf(e);
+                // 鼠标仍用 stage.mouseX/Y（和改动前一样）；手指用这根手指自己的位置（多指时 mouseX 是最后动的那根）
+                if (kind === "touch") r.down(kind, e.touchId, e.touchPos.x, e.touchPos.y, performance.now());
+                else r.down(kind, 0, Laya.stage.mouseX, Laya.stage.mouseY, performance.now());
             });
         }
         Laya.stage.on(Laya.Event.MOUSE_WHEEL, this, (e: Laya.Event) => this.onWheel(e.delta));
@@ -208,13 +238,15 @@ export class InputMap {
             this.canvas = null;
         }
         this.primaryDown = false;
+        if (this.router) { this.router.clear(); this.router = null; }
+        this.onFirstTouch = () => { };
         this.binds.clear();
     }
 
     /**
      * 电脑上的右键、左键松开、失焦、右键菜单（0.6 新增）。
      * - 右键按下 → onPoint（原来左键的寻路 / 点树砍树）
-     * - 左键松开、窗口失焦（舞台 BLUR）、鼠标移出画布 → 停止连射。
+     * - 左键松开、窗口失焦（舞台 BLUR）、鼠标移出画布 → 停止连射。手指的 MOUSE_UP / MOUSE_MOVE 转给 router 判轻点（1.11）
      *   移出画布听原生 mouseleave：Laya 的 MOUSE_OUT 是节点级的翻出事件，不保证派发到舞台
      * - 画布上屏蔽浏览器右键菜单。引擎 3.4.2 初始化时也设了 canvas.oncontextmenu，这里再挂一个自己的，destroy 时移除
      */
@@ -223,8 +255,19 @@ export class InputMap {
         Laya.stage.on(Laya.Event.RIGHT_MOUSE_DOWN, this, (e: Laya.Event) => {
             if (e.button === RIGHT_BUTTON) this.onPoint(Laya.stage.mouseX, Laya.stage.mouseY);
         });
-        Laya.stage.on(Laya.Event.MOUSE_UP, this, () => { this.primaryDown = false; });
-        Laya.stage.on(Laya.Event.BLUR, this, () => { this.primaryDown = false; });
+        const r = this.router;
+        Laya.stage.on(Laya.Event.MOUSE_UP, this, (e: Laya.Event) => {
+            const kind = kindOf(e);
+            // 手指抬起不影响鼠标左键的按住状态（手指本来就不会把它置为 true）
+            if (kind !== "touch") { this.primaryDown = false; return; }
+            const ne = e.nativeEvent as unknown as NativePointerLike;
+            r.up(kind, e.touchId, e.touchPos.x, e.touchPos.y, performance.now(), !!ne && ne.type === "touchcancel");
+        });
+        Laya.stage.on(Laya.Event.MOUSE_MOVE, this, (e: Laya.Event) => {
+            const kind = kindOf(e);
+            if (kind === "touch") r.move(kind, e.touchId, e.touchPos.x, e.touchPos.y);
+        });
+        Laya.stage.on(Laya.Event.BLUR, this, () => { this.primaryDown = false; r.clear(); });
         const canvas = Laya.Browser.mainCanvas ? Laya.Browser.mainCanvas.source : null;
         if (!canvas) return;
         canvas.addEventListener("contextmenu", this.onContextMenu);
