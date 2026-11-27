@@ -11,6 +11,7 @@
  * 只依赖 core/（实现计划 §2.1），不依赖 Laya。
  */
 import { hash, int } from "../core/Rng";
+import { QUALITY_CAPS } from "./Quality";
 
 // ───────────────────────── 表结构 ─────────────────────────
 
@@ -97,11 +98,13 @@ export const POP_TIME = 0.45;
 export const POP_HEIGHT = 1.4;
 /** 弹出的水平散开距离范围（米）：同一次掉多个物品时不叠在一起（1.6 定） */
 export const POP_SPREAD: readonly [number, number] = [0.6, 1.5];
+// 同屏掉落物上限按画质档位取（data/Quality 的 lootBeams：高 30 / 中 20 / 低 12，设计 23 §3；1.10a）。
+// 超出时最老的掉落物直接记入（等于自动拾取），不会丢东西
 /**
- * 同屏掉落物上限。设计 23 §3：高 30 / 中 20 / 低 12。画质档位（core/Quality）在 1.8 之后才有，
- * 阶段 1 先固定用高档 30（1.6 定）；超出时最老的掉落物直接记入（等于自动拾取），不会丢东西。
+ * 高档的同屏掉落物上限（个）。
+ * @deprecated 只为 tools/test/loot.test.ts 的旧断言保留；逻辑代码读 `capsFor(quality.tier).lootBeams`
  */
-export const MAX_LOOT = 30;
+export const MAX_LOOT = QUALITY_CAPS.high.lootBeams;
 
 // ───────────────────────── 掉落计算（纯函数） ─────────────────────────
 

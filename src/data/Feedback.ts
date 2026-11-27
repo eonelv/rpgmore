@@ -84,8 +84,8 @@ export const DAMAGE_TEXT_STYLE: Readonly<Record<HitTier, Readonly<DamageTextStyl
 export const DAMAGE_MERGE_WINDOW = 0.2;
 /** 合并时，目标位置和已有数字的距离小于它才算"同一目标"（米）。事件里没有怪物 id，只能按种类 + 位置判断，1.3 定 */
 export const DAMAGE_MERGE_DIST = 1.5;
-/** 伤害数字对象池上限（个，设计 01 §12"数字 40"、设计 23 §3 高档 40）；超出时替换最老的 */
-export const DAMAGE_TEXT_MAX = 40;
+// 伤害数字的同屏上限按画质档位取（data/Quality 的 damageText：高 40 / 中 30 / 低 20，设计 01 §12、设计 23 §3；1.10a）。
+// 超出时替换最老的
 /** 伤害数字的寿命（真实秒），1.3 定 */
 export const DAMAGE_TEXT_LIFE = 0.8;
 /** 最后这段时间里淡出（秒），1.3 定 */

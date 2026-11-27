@@ -6,13 +6,26 @@
  * - 生命按 monsterStats(def, STAGE1_MONSTER_LEVEL) 计算；每只怪有自增编号 id
  * - 怪物打主角的伤害走 Damage.calc（monsterHitsPlayer），扑咬由 hurtPlayer 回调扣血，投石把伤害交给石头
  * - 打死后先播 0.6 秒死亡动画（dying 列表），再回收；死亡中的怪不在 targets 里
- * - 同时追击主角最多 MAX_CHASERS 只（ChaseSlots），其余在出生点附近闲逛排队
+ * - 同时追击主角有上限（ChaseSlots，按画质档位：高 8 / 中 8 / 低 6），其余在出生点附近闲逛排队
  * - reactorFor(e)：给 1.3 的 HitFeedback.findReactor 用
+ *
+ * 任务 1.10a：
+ * - 放弃追击按离出生点的距离、够不着主角徘徊 5 秒、主角倒地（读 playerState.dead，结构接口），规则在 MonsterBrain
+ * - 怪物模型走对象池（每种怪物一个 core/Pool）：块卸载、死亡动画播完时回收，块加载时复用；刷怪位置和数量不变
+ * - 同时追击上限、活跃怪物上限按画质档位现读（data/Quality）。活跃怪物超出上限时远处的块先不刷怪（ChunkSpawnGate），
+ *   有空位后从离主角最近的推迟块开始补刷（每帧最多一块）
+ * - 投石的"即将命中"时间加上石头飞行时间（world/Projectiles 的 rockFlightTime，计划修订 #62）
+ * - destroy() 回收全部怪物、销毁模型池、预警圈池和材质（1.4 复核建议 3）
+ * 1.10a 第 1 次复核后：每只怪每帧的名额申请和释放、主角倒地、即将命中时间交给 MonsterControl 的 ChaseDirector（纯逻辑，有测试）；
+ * playerState、onWindup 仍然是这里的属性（转给 ChaseDirector），组装根的接线不变。
  * 用敌人 dt（实现计划 §3.1 第 11 条），由 Game.ts 传入。
  */
 import { registerReadout } from "../../core/Debug";
 import { events } from "../../core/GameEvents";
-import { MAX_CHASERS, ROCK_AIM_HEIGHT } from "../../data/Monsters";
+import { Pool } from "../../core/Pool";
+import { quality } from "../../core/Quality";
+import { MONSTER_POOL_FREE_MAX, ROCK_AIM_HEIGHT } from "../../data/Monsters";
+import { capsFor } from "../../data/Quality";
 import { RANDOM_KIND, STAGE1_MONSTER_LEVEL, unitDef } from "../../data/Units";
 import { hash2 } from "../../world/Noise";
 import { NavGrid } from "../../world/NavGrid";
@@ -20,13 +33,16 @@ import { PathService, Vec2 } from "../../world/PathFinder";
 import { SpawnRegistry, spawnPosition } from "../../world/Spawns";
 import { HitInfo, TargetSource } from "../../world/Targets";
 import { Telegraph, TelegraphPool } from "../../world/Telegraph";
-import { CELL, CHUNK_CELLS, SEED, chunkKey } from "../../world/WorldConfig";
+import { CELL, CHUNK_CELLS, CHUNK_SIZE, SEED, chunkKey } from "../../world/WorldConfig";
 import { groundY } from "../../world/WorldGen";
 import { calc } from "../combat/Damage";
 import type { HitReactor } from "../combat/HitFeedback";
 import { Stats, monsterStats, playerStats } from "../combat/Stats";
-import { Monster, makeMat } from "./Monster";
-import { ChaseSlots } from "./MonsterBrain";
+import { Monster, MonsterModel, createMonsterModel, makeMat } from "./Monster";
+import { ChunkSpawnGate } from "./MonsterBrain";
+import { ChaseDirector, MonsterPlayerState } from "./MonsterControl";
+
+export type { MonsterPlayerState };
 
 /**
  * 扔石头的接收方（world/Projectiles 的 RockManager 结构上满足）。
@@ -38,6 +54,14 @@ export interface RockThrower {
 
 /** 怪物阶段 1 都不是精英（精英在任务 3.x） */
 const STAGE1_ELITE = false;
+
+/** 块加载时算出的一只怪（先算出整块的，再决定刷不刷） */
+interface PlannedSpawn {
+    kind: string;
+    pos: Vec2;
+    home: Vec2;
+    wander: number;
+}
 
 /**
  * 怪物随块生成/回收：
@@ -51,22 +75,35 @@ export class MonsterManager implements TargetSource {
     private dying: Monster[] = [];
     private mats = new Map<string, { idle: Laya.Material; chase: Laya.Material }>();
     private nextId = 1;
-    private slots = new ChaseSlots(MAX_CHASERS);
+    /** 每帧的追击名额、主角倒地、即将命中时间（名额上限按画质档位现读） */
+    private director: ChaseDirector;
+    /** 活跃怪物上限（远处的块先不刷），上限按画质档位现读 */
+    private gate = new ChunkSpawnGate(() => capsFor(quality.tier).activeMonsters);
+    /** 每种怪物一个模型池 */
+    private models = new Map<string, Pool<MonsterModel>>();
     private telegraphs: TelegraphPool;
     private unregister: () => void;
+    /** 预分配：块加载时算出的待刷怪物列表（只在块加载时用） */
+    private planned: PlannedSpawn[] = [];
+    /** 推迟后补刷的块数（DEBUG） */
+    private refilled = 0;
 
     /**
      * 主角的属性（怪物打主角时的防御方）。默认 1 级标准装；主角升级时由组装根更新（集成说明）。
      * 只在命中时读，不每帧算
      */
     defender: Readonly<Stats> = playerStats(1);
+    /** 主角的状态（组装根设为 Player，1.10a 集成说明）。没设置时按主角一直活着处理 */
+    get playerState(): MonsterPlayerState | null { return this.director.playerState; }
+    set playerState(p: MonsterPlayerState | null) { this.director.playerState = p; }
     /** 扑咬咬中主角时调用，dmg 是 Damage.calc 算好的伤害（组装根接到 Player.hurt）。from 是怪物位置的活引用，接收方要保存时先复制 */
     hurtPlayer: ((dmg: number, from: Vec2) => void) | null = null;
     /**
-     * 怪物开始攻击前摇时调用，timeToHit 是距离命中的秒数：扑咬和投石现在都只算前摇时长，投石的飞行时间还没加（计划修订 #62，任务 1.10）。
+     * 怪物开始攻击前摇时调用，timeToHit 是距离命中的秒数：扑咬 = 前摇；投石 = 前摇 + 按当前距离估算的石头飞行时间（计划修订 #62，1.10a）。
      * 组装根接到主角的 incomingHit（极限闪避，设计 01 §5；批次 B 接线）
      */
-    onWindup: ((timeToHit: number) => void) | null = null;
+    get onWindup(): ((timeToHit: number) => void) | null { return this.director.onWindup; }
+    set onWindup(f: ((timeToHit: number) => void) | null) { this.director.onWindup = f; }
     /**
      * 扔石头的接收方（组装根设为 RockManager）。设置后由这里直接扔：带上伤害和落点预警圈。
      * 没设置时退回旧的 onThrow 回调（石头伤害为 1，预警圈出手时收起），保证接线前也能运行
@@ -86,10 +123,12 @@ export class MonsterManager implements TargetSource {
 
     constructor(private scene: Laya.Scene3D, private nav: NavGrid, private paths: PathService,
         private spawns: SpawnRegistry) {
+        this.director = new ChaseDirector((x, z) => nav.walkableWorld(x, z));
         this.telegraphs = new TelegraphPool(scene);
         this.unregister = registerReadout("怪物战斗", () =>
-            `追击 ${this.slots.count}/${MAX_CHASERS} 排队 ${this.slots.waiting} 死亡中 ${this.dying.length} ` +
-            `扑咬命中 ${this.bites} 预警圈 ${this.telegraphs.describe()}`);
+            `活跃 ${this.monsters.length}/${this.gate.max} 推迟块 ${this.gate.count} 补刷 ${this.refilled} ` +
+            `追击 ${this.director.slots.count}/${this.director.slots.max} 排队 ${this.director.slots.waiting} 死亡中 ${this.dying.length} ` +
+            `扑咬命中 ${this.bites} 模型池 ${this.describeModels()} 预警圈 ${this.telegraphs.describe()}`);
     }
 
     private matsFor(kind: string) {
@@ -102,24 +141,50 @@ export class MonsterManager implements TargetSource {
         return m;
     }
 
+    private modelPool(kind: string): Pool<MonsterModel> {
+        let pool = this.models.get(kind);
+        if (!pool) {
+            const size = unitDef(kind).size;
+            pool = new Pool<MonsterModel>({
+                create: () => createMonsterModel(this.scene, kind, size),
+                reset: m => { m.root.active = false; },
+                dispose: m => m.root.destroy(true),
+                max: MONSTER_POOL_FREE_MAX,
+            });
+            this.models.set(kind, pool);
+        }
+        return pool;
+    }
+
     private spawn(kind: string, pos: Vec2, home: Vec2, wanderRadius: number, originKey: number) {
         const m = this.matsFor(kind);
         const def = unitDef(kind);
         const stats = monsterStats(def, STAGE1_MONSTER_LEVEL);
-        this.monsters.push(new Monster(this.scene, pos, this.nav, kind, def, m.idle, m.chase, home, wanderRadius, originKey,
+        const model = this.modelPool(kind).get();
+        this.monsters.push(new Monster(model, pos, this.nav, kind, def, m.idle, m.chase, home, wanderRadius, originKey,
             this.nextId++, stats, this.telegraphs));
     }
 
-    spawnForChunk(cx: number, cz: number) {
-        const key = chunkKey(cx, cz);
+    /** 回收一只怪：停下、隐藏，模型还回它那种怪物的池 */
+    private recycle(m: Monster) {
+        m.recycle();
+        this.modelPool(m.kind).release(m.model);
+    }
+
+    /**
+     * 算出这个块要刷的怪（写进 this.planned，返回数量）。完全由种子和导航网格决定（和 1.4 之前相同的公式）
+     */
+    private plan(cx: number, cz: number): number {
+        const out = this.planned;
+        out.length = 0;
         const points = this.spawns.inChunk(cx, cz);
         for (const s of points) {
             for (let i = 0; i < s.count; i++) {
                 const pos = spawnPosition(s, i, this.nav);
-                if (pos) this.spawn(s.kind, pos, { x: s.x, z: s.z }, Math.max(2, s.radius), key);
+                if (pos) out.push({ kind: s.kind, pos, home: { x: s.x, z: s.z }, wander: Math.max(2, s.radius) });
             }
         }
-        if (points.some(s => s.clearRandom)) return;
+        if (points.some(s => s.clearRandom)) return out.length;
 
         const count = Math.floor(hash2(cx, cz, SEED + 777) * 3);
         for (let i = 0; i < count; i++) {
@@ -128,47 +193,70 @@ export class MonsterManager implements TargetSource {
             const p = this.nav.nearestWalkable(gx, gz, 6);
             if (!p) continue;
             const pos = { x: (p.gx + 0.5) * CELL, z: (p.gz + 0.5) * CELL };
-            this.spawn(RANDOM_KIND, pos, pos, 14, key);
+            out.push({ kind: RANDOM_KIND, pos, home: pos, wander: 14 });
         }
+        return out.length;
     }
 
-    /** 回收这个块生成的怪物（按出生块，追击跑远的怪物、死亡动画中的怪物也一起回收） */
+    /**
+     * 块加载时刷怪。活跃怪物已经接近上限、放不下整块时先不刷，记为推迟（设计 23 §3"远处的块先不生成"；
+     * 块按近的先加载，所以推迟的是远处的块），之后有空位时在 update 里补刷
+     */
+    spawnForChunk(cx: number, cz: number) {
+        const key = chunkKey(cx, cz);
+        const n = this.plan(cx, cz);
+        if (n === 0) return;
+        if (!this.gate.admit(this.monsters.length, n)) {
+            this.gate.defer(cx, cz, key, n);
+            return;
+        }
+        for (const s of this.planned) this.spawn(s.kind, s.pos, s.home, s.wander, key);
+    }
+
+    /** 回收这个块生成的怪物（按出生块，追击跑远的怪物、死亡动画中的怪物也一起回收）；推迟中的块直接取消 */
     despawnForChunk(cx: number, cz: number) {
         const key = chunkKey(cx, cz);
+        this.gate.drop(key);
         for (let i = this.monsters.length - 1; i >= 0; i--) {
             const m = this.monsters[i];
             if (m.originKey === key) {
-                this.slots.release(m.id);
-                m.destroy();
+                this.director.remove(m.id);
+                this.recycle(m);
                 this.monsters.splice(i, 1);
             }
         }
         for (let i = this.dying.length - 1; i >= 0; i--) {
             const m = this.dying[i];
             if (m.originKey === key) {
-                m.destroy();
+                this.recycle(m);
                 this.dying.splice(i, 1);
             }
         }
     }
 
-    /** 每帧更新（敌人 dt）：分配追击名额、推进怪物、处理攻击、播死亡动画 */
+    /** 有空位时补刷一个推迟的块（离主角最近、放得下的） */
+    private refill(player: Vec2) {
+        if (this.gate.count === 0) return;
+        const d = this.gate.nearest(this.monsters.length, player.x / CHUNK_SIZE, player.z / CHUNK_SIZE);
+        if (!d) return;
+        this.gate.drop(d.key);
+        this.plan(d.cx, d.cz);
+        for (const s of this.planned) this.spawn(s.kind, s.pos, s.home, s.wander, d.key);
+        this.refilled++;
+    }
+
+    /** 每帧更新（敌人 dt）：分配追击名额、推进怪物（ChaseDirector）、处理攻击、播死亡动画 */
     update(dt: number, player: Vec2) {
+        this.refill(player);
         for (const m of this.monsters) {
-            const dx = player.x - m.pos.x, dz = player.z - m.pos.z;
-            const dist = Math.sqrt(dx * dx + dz * dz);
-            let granted = false;
-            if (m.brain.wantsChase(dist)) granted = this.slots.want(m.id);
-            else this.slots.release(m.id);
-            const act = m.update(dt, player, dist, this.paths, granted);
-            if (m.windupStarted && this.onWindup) this.onWindup(m.brain.windupTime);
+            const act = this.director.step(m, dt, player, this.paths);
             if (act === "biteHit") this.bite(m);
             else if (act === "throw") this.throwRock(m, player);
         }
         for (let i = this.dying.length - 1; i >= 0; i--) {
             const m = this.dying[i];
             if (m.updateDeath(dt)) {
-                m.destroy();
+                this.recycle(m);
                 this.dying.splice(i, 1);
             }
         }
@@ -211,7 +299,7 @@ export class MonsterManager implements TargetSource {
         }
         const i = this.monsters.indexOf(m);
         if (i >= 0) this.monsters.splice(i, 1);
-        this.slots.release(m.id);
+        this.director.remove(m.id);
         m.die(dir);
         this.dying.push(m);
         this.kills++;
@@ -240,7 +328,7 @@ export class MonsterManager implements TargetSource {
     }
 
     /** 正在追击主角的怪物数（拿到追击名额的） */
-    get chasingCount() { return this.slots.count; }
+    get chasingCount() { return this.director.slots.count; }
 
     /** 地面预警圈的数量（DEBUG） */
     get telegraphCount() { return this.telegraphs.count; }
@@ -248,8 +336,39 @@ export class MonsterManager implements TargetSource {
     /** TargetSource：箭的命中判定遍历的目标，就是当前活着的怪物（同一个数组，顺序不变） */
     get targets(): readonly Monster[] { return this.monsters; }
 
-    /** 注销 DEBUG 读数（组装根销毁时调用） */
+    /** 推迟刷怪的块数（DEBUG） */
+    get deferredChunks() { return this.gate.count; }
+
+    private describeModels(): string {
+        let active = 0, free = 0;
+        this.models.forEach(p => { active += p.active; free += p.freeCount; });
+        return `${active}/${active + free}`;
+    }
+
+    /**
+     * 组装根销毁时调用：注销 DEBUG 读数；回收全部怪物（活的和死亡动画中的），销毁模型池里的全部节点、
+     * 预警圈池、每种怪物的材质（1.4 复核建议 3）。所有怪物共用的网格和闪白材质（Monster.ts 的模块级 shared）不销毁，
+     * 重建 MonsterManager 时继续用
+     */
     destroy() {
         this.unregister();
+        for (const m of this.monsters) this.recycle(m);
+        for (const m of this.dying) this.recycle(m);
+        this.monsters.length = 0;
+        this.dying.length = 0;
+        this.director.clear();
+        this.gate.clear();
+        this.models.forEach(pool => {
+            const free: MonsterModel[] = [];
+            while (pool.freeCount > 0) free.push(pool.get());
+            for (const m of free) m.root.destroy(true);
+        });
+        this.models.clear();
+        this.telegraphs.destroy();
+        this.mats.forEach(m => {
+            m.idle.lock = false; m.idle.destroy();
+            m.chase.lock = false; m.chase.destroy();
+        });
+        this.mats.clear();
     }
 }

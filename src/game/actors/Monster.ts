@@ -6,22 +6,40 @@
  * 决策（追不追、什么时候起手、僵直、冷却）在 MonsterBrain（纯逻辑）里；这里负责寻路、移动、模型和预警圈。
  * 追击名额由 MonsterManager 分配（每帧传入 granted）。伤害由 MonsterManager 用 Damage.calc 算，这里只报告"咬中了 / 扔出了"。
  * dt 全部是敌人 dt（实现计划 §3.1 第 11 条），由 MonsterManager.update 传入。
+ *
+ * 1.10a：
+ * - 模型（节点）走对象池：MonsterManager 按种类用 core/Pool 借出 MonsterModel，传进构造函数；回收时先 recycle()，再归还模型。
+ *   Monster 对象本身每次生成都新建（只在块加载时，不在帧循环里）：箭、PlayerCombat、命中反馈都按对象引用持有怪物、
+ *   靠 dead 判断失效，复用对象会让旧引用指到新刷出的怪上
+ * - 放弃追击后回出生点（state = "return"）：途中回血，到家回满（设计 01 §7）
+ * - 够不着主角：主角所在格子不可走，或最近一次追击寻路没有到达（MonsterBrain.reachable，徘徊计时在 MonsterBrain）
+ * - 寻路不再每次 new：目标点对象复用、寻路回调预先绑定、清空路径用 length = 0（1.4 复核建议 6）
+ * - updateScale、throwY 的字面量移到 data/Monsters.ts（1.4 复核建议 2）
+ *
+ * 1.10a 第 1 次复核后：
+ * - 寻路结果、"有没有走到最近处"、回家路径走完，由 MonsterControl 的 ReachTracker 记录和判断（第一次走到最近处后才开始计徘徊）
+ * - 回家的回血和到家判定改为调用 MonsterControl 的 returnStep；回家路径走完就算到家（出生点不可走时停在最近处），不再每 0.4 秒重试
+ * - 名额、即将命中时间由 MonsterControl 的 ChaseDirector 驱动（MonsterManager 调用它）
  */
 import {
     BITE_LUNGE, BITE_LUNGE_TIME, CHASE_MOVED2, CHASE_REPATH, CHASE_STOP, DEATH_END_SCALE, DEATH_SINK, DEATH_TILT_DEG, DEATH_TILT_PART, DEATH_TIME,
-    HIT_RADIUS_PAD, HIT_RADIUS_PER_SIZE, HIT_STUN, KNOCKBACK_TIME, SLIDE_PROBE_RADIUS, SPAWN_THINK_RAND, THROW_TELEGRAPH_RADIUS,
-    WANDER_THINK_MIN, WANDER_THINK_RAND,
+    HIT_RADIUS_PAD, HIT_RADIUS_PER_SIZE, HIT_SQUASH, HIT_STUN, KNOCKBACK_TIME, SLIDE_PROBE_RADIUS, SPAWN_THINK_RAND,
+    THROW_HEIGHT_PAD, THROW_HEIGHT_PER_SIZE, THROW_TELEGRAPH_RADIUS, WANDER_THINK_MIN, WANDER_THINK_RAND, WINDUP_SQUASH,
+    WINDUP_SQUASH_PART, WINDUP_STRETCH, WINDUP_WIDTH_K,
 } from "../../data/Monsters";
 import { HIT_SHAKE, UnitDef } from "../../data/Units";
 import { Mover } from "../../world/Mover";
 import { NavGrid } from "../../world/NavGrid";
-import { PathService, Vec2 } from "../../world/PathFinder";
+import { PathResult, PathService, Vec2 } from "../../world/PathFinder";
 import { ArrowTarget } from "../../world/Targets";
 import { Telegraph, TelegraphPool } from "../../world/Telegraph";
 import { groundY } from "../../world/WorldGen";
 import type { HitReactor } from "../combat/HitFeedback";
 import type { Stats } from "../combat/Stats";
 import { BITE_RADIUS, MonsterBrain, biteCenter, biteHits } from "./MonsterBrain";
+import { MonsterAction, PathPurpose, ReachTracker, returnStep } from "./MonsterControl";
+
+export type { MonsterAction };
 
 /** 纯色材质。怪物身体和眼睛用，MonsterManager 给每种怪物建闲逛/追击两种颜色时也用，所以导出 */
 export function makeMat(r: number, g: number, b: number): Laya.BlinnPhongMaterial {
@@ -31,15 +49,8 @@ export function makeMat(r: number, g: number, b: number): Laya.BlinnPhongMateria
     return m;
 }
 
-type MonsterState = "idle" | "wander" | "chase";
-
-/**
- * Monster.update 的结果，由 MonsterManager 处理（算伤害、扔石头）：
- * - none：没事
- * - biteHit：扑咬前摇结束，咬中了主角
- * - throw：投石前摇结束，该扔石头了（落点预警圈用 takeTelegraph() 取走）
- */
-export type MonsterAction = "none" | "biteHit" | "throw";
+/** idle / wander：在出生点附近；chase：拿到追击名额；return：放弃追击、正在回出生点（1.10a） */
+type MonsterState = "idle" | "wander" | "chase" | "return";
 
 /** 所有怪物共用的网格和材质，避免每只怪物各建一份 */
 let shared: { body: Laya.Mesh; eye: Laya.Mesh; eyeMat: Laya.Material; flashMat: Laya.Material } | null = null;
@@ -61,6 +72,42 @@ function monsterAssets() {
     return shared;
 }
 
+/** 一只怪物的模型（节点）。由 MonsterManager 按种类放进对象池，块卸载时回收、块加载时复用 */
+export interface MonsterModel {
+    readonly root: Laya.Sprite3D;
+    readonly body: Laya.MeshSprite3D;
+}
+
+/** 新建一个模型（对象池的 create）：身体 + 眼睛，按体型 size 缩放，挂在场景下，先隐藏 */
+export function createMonsterModel(scene: Laya.Scene3D, kind: string, size: number): MonsterModel {
+    const a = monsterAssets();
+    const s = size;
+    const root = new Laya.Sprite3D("Monster_" + kind);
+    const body = new Laya.MeshSprite3D(a.body);
+    body.transform.localPosition = new Laya.Vector3(0, 0.5 * s, 0);
+    body.transform.localScale = new Laya.Vector3(s, s, s);
+    root.addChild(body);
+    const eye = new Laya.MeshSprite3D(a.eye);
+    eye.meshRenderer.sharedMaterial = a.eyeMat;
+    eye.transform.localPosition = new Laya.Vector3(0, 0.75 * s, 0.52 * s);
+    eye.transform.localScale = new Laya.Vector3(s, s, s);
+    root.addChild(eye);
+    root.active = false;
+    scene.addChild(root);
+    return { root, body };
+}
+
+/** 模型借出后恢复原样（死亡动画改过旋转和缩放）。共用一组向量，不 new（Laya 的 transform 赋值会复制数值） */
+let unit: { one: Laya.Vector3; zero: Laya.Vector3 } | null = null;
+function prepareModel(m: MonsterModel, mat: Laya.Material) {
+    // 第一次用时才建（模块加载时不碰 Laya，Node 里 import 这个文件的类型不会出错）
+    if (!unit) unit = { one: new Laya.Vector3(1, 1, 1), zero: new Laya.Vector3(0, 0, 0) };
+    m.root.transform.localScale = unit.one;
+    m.root.transform.localRotationEuler = unit.zero;
+    m.body.meshRenderer.sharedMaterial = mat;
+    m.root.active = true;
+}
+
 export class Monster extends Mover implements ArrowTarget, HitReactor {
     state: MonsterState = "idle";
     /** 当前生命（点） */
@@ -74,7 +121,19 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     windupStarted = false;
 
     private thinkTimer = 0;
-    private lastChaseTarget: Vec2 = { x: 0, z: 0 };
+    /** 上一次追击寻路时主角的位置（复用，不 new） */
+    private readonly lastChaseTarget: Vec2 = { x: 0, z: 0 };
+    /** 闲逛的目标点（复用；PathRequest 构造时读完坐标，不保留引用） */
+    private readonly wanderTarget: Vec2 = { x: 0, z: 0 };
+    /** 寻路结果和"走到了最近处"（徘徊计时、出生点到不了，见 MonsterControl） */
+    private readonly reach = new ReachTracker();
+    /** 预先绑定的寻路回调（1.4 复核建议 6：goTo 不再每次 new 闭包） */
+    private readonly onPath = (r: PathResult) => {
+        this.pending = null;
+        if (r.ok) this.path = r.points;
+        else this.path.length = 0;
+        this.reach.resolved(r.ok, r.reached, r.partial);
+    };
     private body: Laya.MeshSprite3D;
     private flashMat: Laya.Material;
     /** 受击闪白剩余（秒） */
@@ -96,9 +155,13 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     private deathPos = new Laya.Vector3();
     private deathRot = new Laya.Vector3();
 
-    constructor(scene: Laya.Scene3D, pos: Vec2, nav: NavGrid, readonly kind: string, readonly def: UnitDef,
+    /**
+     * @param model 从对象池借出的模型（MonsterManager 按种类管理）；回收时先 recycle()，再把 model 还回池
+     */
+    constructor(readonly model: MonsterModel, pos: Vec2, nav: NavGrid, readonly kind: string, readonly def: UnitDef,
         private matIdle: Laya.Material, private matChase: Laya.Material,
-        private home: Vec2, private wanderRadius: number,
+        /** 出生点：闲逛的中心，放弃追击时回到这里，离它超过 leash 放弃追击（设计 01 §7） */
+        readonly home: Readonly<Vec2>, private wanderRadius: number,
         /** 生成这只怪物的块。回收以它为准，块重新加载时不会重复生成 */
         readonly originKey: number,
         /** 唯一编号（MonsterManager 自增分配）：伤害数字合并、命中反馈找目标、追击名额用 */
@@ -106,31 +169,24 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         /** 战斗属性（game/combat/Stats 的 monsterStats） */
         readonly stats: Readonly<Stats>,
         private telegraphs: TelegraphPool) {
-        const a = monsterAssets();
-        const s = def.size;
-        const root = new Laya.Sprite3D("Monster_" + kind);
-        const body = new Laya.MeshSprite3D(a.body);
-        body.meshRenderer.sharedMaterial = matIdle;
-        body.transform.localPosition = new Laya.Vector3(0, 0.5 * s, 0);
-        body.transform.localScale = new Laya.Vector3(s, s, s);
-        root.addChild(body);
-        const eye = new Laya.MeshSprite3D(a.eye);
-        eye.meshRenderer.sharedMaterial = a.eyeMat;
-        eye.transform.localPosition = new Laya.Vector3(0, 0.75 * s, 0.52 * s);
-        eye.transform.localScale = new Laya.Vector3(s, s, s);
-        root.addChild(eye);
-        scene.addChild(root);
-        super(root, pos, def.speed, nav);
-        this.body = body;
-        this.flashMat = a.flashMat;
+        prepareModel(model, matIdle);
+        super(model.root, pos, def.speed, nav);
+        this.body = model.body;
+        this.flashMat = monsterAssets().flashMat;
         this.hp = stats.maxHp;
-        this.hitRadius = s * HIT_RADIUS_PER_SIZE + HIT_RADIUS_PAD;
+        this.hitRadius = def.size * HIT_RADIUS_PER_SIZE + HIT_RADIUS_PAD;
         this.brain = new MonsterBrain(def);
         this.thinkTimer = Math.random() * SPAWN_THINK_RAND;
     }
 
     /** 扔出石头的位置（头顶上方） */
-    get throwY() { return groundY(this.pos.x, this.pos.z) + 1.15 * this.def.size + 0.2; }
+    get throwY() { return groundY(this.pos.x, this.pos.z) + THROW_HEIGHT_PER_SIZE * this.def.size + THROW_HEIGHT_PAD; }
+
+    /** 离出生点的水平距离（米） */
+    get homeDist(): number {
+        const dx = this.pos.x - this.home.x, dz = this.pos.z - this.home.z;
+        return Math.sqrt(dx * dx + dz * dz);
+    }
 
     /** 身体中心的高度（箭瞄准和命中判定用） */
     get centerY() { return groundY(this.pos.x, this.pos.z) + 0.5 * this.def.size; }
@@ -157,24 +213,33 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         if (this.dead || !(dist > 0)) return;
         this.startSlide(dx, dz, dist, KNOCKBACK_TIME);
         this.brain.stagger(HIT_STUN);
-        // 被推开后原来的路径可能穿墙，丢掉，下次思考时重新寻路
-        this.cancelPath();
+        // 被推开后原来的路径可能穿墙，丢掉，下次思考时重新寻路（路上被推不算到达最近处；已经在岸边徘徊的照常计时）
+        this.dropPath();
     }
 
     // ---------------- 每帧 ----------------
 
     /**
-     * 每帧更新（敌人 dt）。player 是主角位置，dist 是到主角的距离（MonsterManager 已经算过），
-     * granted = 这一帧有没有追击名额。返回这一帧要 MonsterManager 处理的动作。
+     * 每帧更新（敌人 dt）。player 是主角位置，dist 是到主角的距离，granted = 这一帧有没有追击名额，
+     * playerOnWalkable = 主角站的格子可走（这三项由 MonsterControl 的 ChaseDirector 算好传入）。
+     * 返回这一帧要 MonsterManager 处理的动作。
      */
-    update(dt: number, player: Vec2, dist: number, paths: PathService, granted: boolean): MonsterAction {
+    update(dt: number, player: Vec2, dist: number, paths: PathService, granted: boolean, playerOnWalkable: boolean): MonsterAction {
         if (this.dead) return "none";
         const b = this.brain;
-        const ev = b.tick(dt, dist, granted);
-
-        // 追击名额变化 → 换颜色；失去名额时停下（之后回到出生点附近闲逛）
-        if (granted && this.state !== "chase") this.setState("chase");
-        else if (!granted && this.state === "chase") { this.setState("idle"); this.cancelPath(); }
+        // 追击名额变化 → 换颜色；失去名额时停下（之后回到出生点附近闲逛）。
+        // 放在 tick 之前：拿到名额的第一帧还没寻过路，不能算"走到了最近处"
+        if (granted && this.state !== "chase") { this.setState("chase"); this.reach.startChase(); }
+        else if (!granted && this.state === "chase") { this.setState("idle"); this.dropPath(); }
+        // 够不着主角：主角站在怪物走不到的格子上（水里、山上），或最近一次追击寻路没有到达（徘徊计时在 brain.tick 里）
+        b.reachable = this.reach.reachable(playerOnWalkable);
+        const ev = b.tick(dt, dist, granted, this.reach.loitering(b.reachable, this.path.length === 0, this.pending !== null));
+        // 放弃追击（ChaseDirector 调 wantsChase 时决定）：回出生点
+        if (b.returning && this.state !== "return") {
+            this.setState("return");
+            this.dropPath();
+            this.thinkTimer = 0;
+        }
 
         let action: MonsterAction = "none";
         this.windupStarted = ev === "biteStart" || ev === "throwStart";
@@ -183,7 +248,7 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
                 this.face(player);
                 biteCenter(this.pos.x, this.pos.z, this.heading, this.biteAt);
                 this.showTelegraph(this.biteAt.x, this.biteAt.z, BITE_RADIUS);
-                this.path = [];
+                this.path.length = 0;
                 break;
             case "throwStart":
                 this.face(player);
@@ -216,12 +281,13 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         this.updateFlash(dt);
         this.updateScale(dt);
         const slid = this.updateSlide(dt);
+        if (this.state === "return") this.updateReturn(dt);
 
         if (!b.canMove || slid) {
             this.syncNode();
             return action;
         }
-        this.think(dt, player, dist, paths);
+        this.think(dt, player, dist, paths, playerOnWalkable);
         if (this.advance(dt) && this.state === "wander") this.state = "idle";
         return action;
     }
@@ -233,25 +299,49 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         return t;
     }
 
-    /** 寻路：追击时追主角，否则在出生点附近闲逛（原代码的逻辑） */
-    private think(dt: number, player: Vec2, dist: number, paths: PathService) {
+    /**
+     * 回家途中（每帧，含僵直和滑动中）：回血；离出生点 RETURN_ARRIVE 米以内、回家超时、或回家路径已经走完（出生点不可走时的最近处），
+     * 算到家：回满血，恢复闲逛（规则在 MonsterControl 的 returnStep）
+     */
+    private updateReturn(dt: number) {
+        const done = this.reach.homePathDone(this.path.length === 0, this.pending !== null);
+        this.hp = returnStep(this.brain, this.hp, this.stats.maxHp, dt, this.homeDist, done);
+        if (!this.brain.returning) {
+            this.dropPath();
+            this.setState("idle");
+        }
+    }
+
+    /** 寻路：追击时追主角，回家时回出生点，否则在出生点附近闲逛（原代码的逻辑） */
+    private think(dt: number, player: Vec2, dist: number, paths: PathService, playerOnWalkable: boolean) {
         this.thinkTimer -= dt;
         if (this.state === "chase") {
-            // 玩家移动超过 2 米，或者路径走完，就重新寻路（限制频率）
+            // 玩家移动超过 2 米，或者路径走完，就重新寻路（限制频率）；已经停在最近处、主角还在水里不动时不再重找
             const mdx = player.x - this.lastChaseTarget.x, mdz = player.z - this.lastChaseTarget.z;
             if (dist > CHASE_STOP && !this.pending && this.thinkTimer <= 0 &&
-                (this.path.length === 0 || mdx * mdx + mdz * mdz > CHASE_MOVED2)) {
+                this.reach.needsChaseRepath(this.path.length === 0, mdx * mdx + mdz * mdz > CHASE_MOVED2, playerOnWalkable)) {
                 this.thinkTimer = CHASE_REPATH;
-                this.lastChaseTarget = { x: player.x, z: player.z };
-                this.goTo(player, paths);
+                this.lastChaseTarget.x = player.x;
+                this.lastChaseTarget.z = player.z;
+                this.goTo(player, paths, "chase");
             }
-            if (dist <= CHASE_STOP) this.path = [];
+            if (dist <= CHASE_STOP) this.path.length = 0;
+        } else if (this.state === "return") {
+            // 回出生点：还没寻过路、或路径被丢掉（击退）时隔一会儿找一次；
+            // 路径走完时 updateReturn 已经算到家（homePathDone），不会走到这里反复重试
+            if (this.path.length === 0 && !this.pending && this.thinkTimer <= 0) {
+                this.thinkTimer = CHASE_REPATH;
+                this.goTo(this.home, paths, "home");
+            }
         } else if (this.path.length === 0 && !this.pending && this.thinkTimer <= 0) {
             // 在出生点附近闲逛（排队等追击名额的怪也在这里闲逛）
             this.thinkTimer = WANDER_THINK_MIN + Math.random() * WANDER_THINK_RAND;
             const a = Math.random() * Math.PI * 2, r = Math.random() * this.wanderRadius;
             this.state = "wander";
-            this.goTo({ x: this.home.x + Math.cos(a) * r, z: this.home.z + Math.sin(a) * r }, paths);
+            const t = this.wanderTarget;
+            t.x = this.home.x + Math.cos(a) * r;
+            t.z = this.home.z + Math.sin(a) * r;
+            this.goTo(t, paths, "wander");
         }
     }
 
@@ -322,27 +412,37 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         let sx = 1, sy = 1;
         if (this.hitTimer > 0) {
             this.hitTimer = Math.max(0, this.hitTimer - dt);
-            const k = 0.35 * this.hitTimer / HIT_SHAKE;
+            const k = HIT_SQUASH * this.hitTimer / HIT_SHAKE;
             sx += k; sy -= k;
         }
         if (b.attack !== null) {
             const t = b.progress;
-            // 前 75% 慢慢压扁，最后 25% 猛地拉长
-            const k = t < 0.75 ? -0.25 * (t / 0.75) : -0.25 + 0.5 * ((t - 0.75) / 0.25);
-            sx -= k * 0.6; sy += k;
+            // 前 WINDUP_SQUASH_PART（75%）慢慢压扁，最后一段猛地拉长
+            const P = WINDUP_SQUASH_PART;
+            const k = t < P ? -WINDUP_SQUASH * (t / P) : -WINDUP_SQUASH + (WINDUP_SQUASH + WINDUP_STRETCH) * ((t - P) / (1 - P));
+            sx -= k * WINDUP_WIDTH_K; sy += k;
         }
         this.hitScale.setValue(sx, sy, sx);
         this.node.transform.localScale = this.hitScale;
     }
 
-    private goTo(target: Vec2, paths: PathService) {
+    /** 寻路到 target（只在构造请求时读坐标）；purpose 决定结果怎么记（追击：够不够得着；回家：出生点到不到得了） */
+    private goTo(target: Readonly<Vec2>, paths: PathService, purpose: PathPurpose) {
         if (this.pending) this.pending.cancelled = true;
-        this.pending = paths.request(this.pos, target, r => {
-            this.pending = null;
-            this.path = r.ok ? r.points : [];
-        });
+        this.pending = null;
+        this.reach.requested(purpose);
+        // 结果可能在 request 里同步返回（起点附近没有可走格子），这时回调已经执行过，不能再把请求记成等待中
+        const req = paths.request(this.pos, target, this.onPath);
+        if (!req.done) this.pending = req;
     }
 
+    /** 丢掉当前路径和等待中的寻路（之后要重新寻路） */
+    private dropPath() {
+        this.cancelPath();
+        this.reach.lost();
+    }
+
+    /** 追击用追击色，其他（含回家）用平时的颜色 */
     private stateMat(): Laya.Material {
         return this.state === "chase" ? this.matChase : this.matIdle;
     }
@@ -363,7 +463,7 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         this.dead = true;
         this.brain.kill();
         this.releaseTelegraph();
-        this.cancelPath();
+        this.dropPath();
         this.slideLeft = 0;
         this.flashLeft = 0;
         this.body.meshRenderer.sharedMaterial = this.stateMat();
@@ -388,12 +488,18 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         return this.deathT >= DEATH_TIME;
     }
 
-    /** 回收：销毁节点（死亡动画播完，或所在块被卸载） */
-    destroy() {
+    /**
+     * 回收（死亡动画播完，或所在块被卸载）：停止一切、收起预警圈、隐藏模型。之后由 MonsterManager 把 model 还回对象池；
+     * 这个 Monster 对象不再使用（dead = true，还持有它的箭和瞄准会放手）
+     */
+    recycle() {
         this.dead = true;
         this.brain.kill();
         this.releaseTelegraph();
-        this.cancelPath();
-        this.node.destroy(true);
+        this.dropPath();
+        this.slideLeft = 0;
+        this.flashLeft = 0;
+        this.hitTimer = 0;
+        this.node.active = false;
     }
 }

@@ -11,7 +11,8 @@
  *   keyB = 本次运行的击杀序号（每次击杀 +1）。弹出方向、落点散开只是表现，用 Math.random。
  * - 时间：弹出、吸附、存在时长都是玩法逻辑，update 传玩法 dt（gdt = timeScale.scaled(dt)，实现计划 §3.1 第 11 条）。
  * - 对象池（§3.1 第 8 条）：实体和显示节点来自 core/Pool，帧循环里不 new；rollDrop 的结果对象预分配复用。
- * - 同屏上限 MAX_LOOT（设计 23 §3）：超出时最老的掉落物直接记入钱包（等于自动拾取），不丢东西。
+ * - 同屏上限按画质档位取（data/Quality 的 lootBeams：高 30 / 中 20 / 低 12，设计 23 §3；1.10a）：
+ *   超出时最老的掉落物直接记入钱包（等于自动拾取），不丢东西。测试用 opts.cap 注入。
  * - itemGained 事件还没有加进 core/GameEvents（规划者接线时加），这里用回调字段 onPickup 通知。
  * - 分层：只 import core、data、world；主角只认结构接口 { pos: Vec2 }，不 import game/actors。
  *   显示部分（LootBeams）依赖 Laya，逻辑部分通过 LootView 接口调用它，所以 Loot 能在 Node 里用假的 view 测试。
@@ -19,12 +20,14 @@
 import { registerReadout } from "../../core/Debug";
 import { events } from "../../core/GameEvents";
 import { Pool } from "../../core/Pool";
+import { quality } from "../../core/Quality";
 import { hash as rngHash } from "../../core/Rng";
 import { RGB, Vec2 } from "../../core/Types";
 import {
-    DropResult, GOLD_ID, LOOT_BLINK_TIME, LOOT_LIFETIME, LOOT_SALT, MAGNET_ACCEL, MAGNET_SPEED0, MAX_LOOT,
+    DropResult, GOLD_ID, LOOT_BLINK_TIME, LOOT_LIFETIME, LOOT_SALT, MAGNET_ACCEL, MAGNET_SPEED0,
     PICKUP_DONE_RADIUS, PICKUP_RADIUS, POP_HEIGHT, POP_SPREAD, POP_TIME, newDropResult, rollDrop,
 } from "../../data/Drops";
+import { capsFor } from "../../data/Quality";
 import { STAGE1_MONSTER_LEVEL } from "../../data/Units";
 import { groundY } from "../../world/WorldGen";
 import { SEED } from "../../world/WorldConfig";
@@ -107,6 +110,8 @@ export interface LootOptions {
     ground?: (x: number, z: number) => number;
     /** 不监听 monsterKilled（测试时直接调用 drop） */
     noEvents?: boolean;
+    /** 同屏上限（个），每次生成时现读；默认按画质档位（data/Quality 的 lootBeams），测试可以注入 */
+    cap?: () => number;
 }
 
 // ───────────────────────── 逻辑 ─────────────────────────
@@ -118,6 +123,7 @@ export class Loot {
     private player: LootPlayer;
     private wallet: Wallet;
     private ground: (x: number, z: number) => number;
+    private cap: () => number;
     private pool: Pool<LootEntity>;
     /** 场上的掉落物，按生成顺序（最老的在前） */
     private live: LootEntity[] = [];
@@ -135,6 +141,7 @@ export class Loot {
         this.player = opts.player;
         this.wallet = opts.wallet;
         this.ground = opts.ground || groundY;
+        this.cap = opts.cap || (() => capsFor(quality.tier).lootBeams);
         const view = opts.view;
         this.pool = new Pool<LootEntity>({
             create: () => ({
@@ -158,7 +165,7 @@ export class Loot {
                     e.pos.x, e.pos.z, keyA);
             });
             this.unregister = registerReadout("掉落物", () =>
-                `${this.live.length}/${MAX_LOOT} 池 ${this.pool.stats()} 拾取 ${this.pickups} 金币 ${this.wallet.gold}`);
+                `${this.live.length}/${this.cap()} 池 ${this.pool.stats()} 拾取 ${this.pickups} 金币 ${this.wallet.gold}`);
         }
     }
 
@@ -247,7 +254,7 @@ export class Loot {
     /** 在 (x, z) 生成一个掉落物，弹向附近随机一点 */
     private spawn(id: string, count: number, x: number, z: number) {
         // 同屏上限：最老的直接记入钱包（等于自动拾取），不丢东西
-        if (this.live.length >= MAX_LOOT) {
+        while (this.live.length >= this.cap() && this.live.length > 0) {
             this.collect(this.live[0]);
             this.remove(0);
         }
@@ -281,7 +288,7 @@ export class Loot {
         if (this.onPickup) this.onPickup(e.id, e.count, LOOT_SOURCE);
     }
 
-    /** 从场上移除第 i 个（保持先后顺序；最多 MAX_LOOT 个，splice 的开销可以忽略且不分配） */
+    /** 从场上移除第 i 个（保持先后顺序；最多同屏上限个，splice 的开销可以忽略且不分配） */
     private remove(i: number) {
         const e = this.live[i];
         this.live.splice(i, 1);

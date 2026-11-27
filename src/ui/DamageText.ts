@@ -15,14 +15,17 @@
  * 数据来源：订阅 game/combat/HitFeedback 的 onDamage 回调（档位和合并依据在 HitFeedback 里算好），
  * 自己不监听 GameEvents。ui/ 可以 import game/（实现计划 §2.1）。
  *
- * 同屏上限 DAMAGE_TEXT_MAX（40）：满了以后新数字替换最老的那个（设计 23 §3"伤害数字 → 合并"，合并之外再兜底）。
+ * 同屏上限按画质档位取（data/Quality 的 damageText：高 40 / 中 30 / 低 20，1.10a）：满了以后新数字替换最老的那个
+ * （设计 23 §3"伤害数字 → 合并"，合并之外再兜底）。
  */
 import { registerReadout } from "../core/Debug";
 import { Pool } from "../core/Pool";
+import { quality } from "../core/Quality";
 import {
     DAMAGE_MERGE_DIST, DAMAGE_MERGE_WINDOW, DAMAGE_TEXT_FADE, DAMAGE_TEXT_HEIGHT, DAMAGE_TEXT_JITTER,
-    DAMAGE_TEXT_LIFE, DAMAGE_TEXT_MAX, DAMAGE_TEXT_POP_TIME, DAMAGE_TEXT_RISE, DAMAGE_TEXT_STYLE, HitTier,
+    DAMAGE_TEXT_LIFE, DAMAGE_TEXT_POP_TIME, DAMAGE_TEXT_RISE, DAMAGE_TEXT_STYLE, HitTier,
 } from "../data/Feedback";
+import { capsFor } from "../data/Quality";
 import { HitFeedback } from "../game/combat/HitFeedback";
 import { groundY } from "../world/WorldGen";
 import { UI_Z } from "./Layers";
@@ -76,7 +79,7 @@ export class DamageText {
             },
             reset: e => { e.text.visible = false; },
             dispose: e => e.text.destroy(),
-            max: DAMAGE_TEXT_MAX,
+            max: capsFor("high").damageText,   // 空闲保留上限取最高档，切档时不用重建
         });
         feedback.onDamage = (x, z, dmg, tier, kind, key) => this.add(x, z, dmg, tier, kind, key);
         this.unregister = registerReadout("伤害数字", () => this.pool.stats());
@@ -124,7 +127,7 @@ export class DamageText {
             return;
         }
         let e: Entry;
-        if (this.live.length >= DAMAGE_TEXT_MAX) {
+        if (this.live.length >= capsFor(quality.tier).damageText) {
             e = this.live.shift();   // 替换最老的（不还池，直接复用）
         } else {
             e = this.pool.get();

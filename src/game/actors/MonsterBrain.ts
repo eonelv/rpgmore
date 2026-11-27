@@ -1,6 +1,17 @@
 /**
  * 怪物的战斗决策（任务 1.4）：仇恨（要不要追）、攻击（扑咬 / 投石的前摇和冷却）、受击僵直、死亡。
- * 另有同时追击名额 ChaseSlots（设计 01 §7"同时追击玩家的怪物上限 8 只，其余排队"）和扑咬的判定函数。
+ * 另有同时追击名额 ChaseSlots（设计 01 §7"同时追击玩家的怪物上限 8 只，其余排队"）、扑咬的判定函数、
+ * 活跃怪物上限 ChunkSpawnGate（设计 23 §3）。
+ *
+ * 1.10a（设计 01 §7）：
+ * - 放弃追击按怪物离自己出生点的距离判断（超过 leash 放弃），不再按离主角的距离
+ * - 够不着主角（主角站在怪物走不到的格子上，或寻路到不了）：走到最近处后在附近徘徊，满 LOITER_GIVE_UP（5）秒放弃
+ * - 主角倒地：正在追或被打过的怪全部放弃
+ * - 放弃后回出生点（returning）：途中不想追、挨打也不还手，按 RETURN_REGEN_RATE 回血，到家回满（Monster 负责移动和回血）
+ * - 投石的"即将命中"时间 = 前摇 + 石头飞行时间（hitDelay，计划修订 #62）
+ * - 第 1 次复核后：徘徊从第一次走到最近处开始计（tick 的 loitering，由 MonsterControl 的 ReachTracker 算）；
+ *   因够不着放弃后进入"冷静期"（calm），期间不因仇恨距离重新追，见 wantsChase、provoke
+ * - ChaseSlots、ChunkSpawnGate 的上限可以是函数，每次现读（按画质档位，data/Quality）
  *
  * 纯逻辑，不依赖 Laya（实现计划 §3.4），tools/test/monster.test.ts 直接测试。
  * 寻路、移动、模型、预警圈由 game/actors/Monster.ts 按这里的结果去做。
@@ -8,7 +19,8 @@
  * 随机数（攻击冷却的抖动，实现计划 §3.1 第 1 条允许 Math.random）由构造参数传入，测试可以固定。
  */
 import {
-    ATTACK_CD_JITTER, BITE_CD, BITE_HIT_PAD, BITE_REACH, BITE_START_RANGE, BITE_WINDUP, INITIAL_CD_MIN,
+    ATTACK_CD_JITTER, BITE_CD, BITE_HIT_PAD, BITE_REACH, BITE_START_RANGE, BITE_WINDUP, INITIAL_CD_MIN, LOITER_GIVE_UP,
+    RETURN_REGEN_RATE, RETURN_TIMEOUT, UNREACHABLE_REAGGRO_CD, UNREACHABLE_REPROVOKE_MAX,
 } from "../../data/Monsters";
 import { AttackKind, THROW_WINDUP, UnitDef } from "../../data/Units";
 
@@ -27,8 +39,31 @@ export type BrainEvent = "none" | "biteStart" | "biteEnd" | "throwStart" | "thro
 export class MonsterBrain {
     /** 这一帧有追击名额、正在追击 */
     chasing = false;
-    /** 被打过：离主角不超过放弃距离时一直想追（即使主角在仇恨距离外） */
+    /** 被打过：离出生点不超过放弃距离时一直想追（即使主角在仇恨距离外） */
     provoked = false;
+    /** 放弃了追击、正在回出生点（1.10a）：不想追，挨打不还手。到家时由 Monster 调用 endReturn */
+    returning = false;
+    /**
+     * 能不能走到主角身边（Monster 每帧按"主角所在格子可走 且 最近一次追击寻路到达了目标"设置）。
+     * false = 主角在水里、山上等怪物走不到的地方，怪物走到最近处后开始计徘徊时间
+     */
+    reachable = true;
+    /**
+     * 已经徘徊了多久（秒）：追击中、够不着主角、并且 tick 的 loitering 为 true（已经走到过最近处）时累加，否则不变。
+     * 主角回到能走到的地方（reachable）或失去名额时清零
+     */
+    loiter = 0;
+    /**
+     * 冷静期：因够不着主角放弃后，不因仇恨距离重新追（被打仍可能追，见 provoke）。
+     * calmUntilLand = 放弃时主角在不可走的格子上（水里、山上），一直持续到主角站回可走的格子；
+     * calmLeft = 放弃时主角在可走的格子上（岛上、寻路范围外），按 UNREACHABLE_REAGGRO_CD 倒计时（秒，敌人 dt）
+     */
+    calmUntilLand = false;
+    calmLeft = 0;
+    /** 这次冷静期里被打后重新追了几次（上限 UNREACHABLE_REPROVOKE_MAX，冷静期结束时清零） */
+    calmProvokes = 0;
+    /** 这次回家已经走了多久（秒） */
+    returnTime = 0;
     /** 正在前摇的攻击；null = 没在攻击 */
     attack: AttackKind | null = null;
     /** 当前前摇已经进行了多久（秒） */
@@ -57,6 +92,16 @@ export class MonsterBrain {
         return 0;
     }
 
+    /**
+     * 当前攻击离命中还有多久（秒），在前摇开始的那一帧给主角的极限闪避用（计划修订 #62）：
+     * 扑咬 = 前摇；投石 = 前摇 + 石头飞 dist 米的时间（rockFlight 由调用方传入 world/Projectiles 的 rockFlightTime）。
+     * 没在攻击时为 0
+     */
+    hitDelay(dist: number, rockFlight: (dist: number) => number): number {
+        if (this.attack === "throw") return THROW_WINDUP + rockFlight(dist);
+        return this.windupTime;
+    }
+
     /** 前摇进度（0~1）；没在攻击时为 0 */
     get progress(): number {
         const t = this.windupTime;
@@ -68,14 +113,57 @@ export class MonsterBrain {
         return !this.dead && this.stun <= 0 && this.attack === null;
     }
 
-    /** 被打了：开始想追主角 */
+    /** 在冷静期里（因够不着放弃之后） */
+    get calm(): boolean {
+        return this.calmUntilLand || this.calmLeft > 0;
+    }
+
+    /**
+     * 被打了：开始想追主角。回家途中不理会；冷静期里最多理会 UNREACHABLE_REPROVOKE_MAX（1）次，
+     * 之后挨打也不追，直到冷静期结束（主角在水里一直射也不会无限来回）
+     */
     provoke() {
-        if (!this.dead) this.provoked = true;
+        if (this.dead || this.returning || this.provoked) return;
+        if (this.calm) {
+            if (this.calmProvokes >= UNREACHABLE_REPROVOKE_MAX) return;
+            this.calmProvokes++;
+        }
+        this.provoked = true;
     }
 
     /** 受击僵直 sec 秒（和剩余的取较长者，不累加） */
     stagger(sec: number) {
         if (!this.dead) this.stun = Math.max(this.stun, sec);
+    }
+
+    /**
+     * 放弃追击、开始回家：清掉仇恨和徘徊计时。正在前摇的攻击在下一次 tick 因为没有名额而取消。
+     * 追击名额由 ChaseDirector 在 wantsChase 返回 false 的同一帧释放。
+     * unreachable = 因够不着主角放弃：开始冷静期，playerOnWalkable 决定持续到主角上岸还是按时间倒数
+     */
+    giveUp(unreachable = false, playerOnWalkable = true) {
+        if (this.dead) return;
+        if (unreachable) {
+            if (playerOnWalkable) this.calmLeft = Math.max(this.calmLeft, UNREACHABLE_REAGGRO_CD);
+            else this.calmUntilLand = true;
+        }
+        this.returning = true;
+        this.returnTime = 0;
+        this.chasing = false;
+        this.provoked = false;
+        this.loiter = 0;
+        this.reachable = true;
+    }
+
+    /** 回家超过 RETURN_TIMEOUT 秒（路被堵住等）：Monster 据此直接算到家 */
+    get returnTimedOut(): boolean {
+        return this.returning && this.returnTime >= RETURN_TIMEOUT;
+    }
+
+    /** 到家了：之后重新按仇恨距离判断 */
+    endReturn() {
+        this.returning = false;
+        this.returnTime = 0;
     }
 
     /** 死亡：清掉追击和攻击。返回死时是否正在前摇（调用方要收起预警圈） */
@@ -84,6 +172,9 @@ export class MonsterBrain {
         this.dead = true;
         this.chasing = false;
         this.provoked = false;
+        this.returning = false;
+        this.loiter = 0;
+        this.clearCalm();
         this.attack = null;
         this.windup = 0;
         this.stun = 0;
@@ -91,28 +182,52 @@ export class MonsterBrain {
     }
 
     /**
-     * 想不想追主角（dist 是到主角的水平距离，米）：超过放弃距离一律不想（同时忘掉被打过）；
-     * 否则正在追、被打过、或进入仇恨距离就想追。想追不等于能追，名额由 ChaseSlots 分配。
+     * 想不想追主角（设计 01 §7）。dist 是到主角的水平距离，homeDist 是离自己出生点的水平距离（米），
+     * playerDead = 主角倒地，playerOnWalkable = 主角站在可走的格子上（结束"等主角上岸"的冷静期）。
+     * 下面几种情况放弃追击（giveUp，开始回家）并返回 false：
+     * - 离出生点超过放弃距离 leash
+     * - 够不着主角，已经徘徊满 LOITER_GIVE_UP 秒
+     * - 主角倒地
+     * 这三条都只对正在追或被打过的怪生效（没在追的照常闲逛）。回家途中、主角倒地时一律不想追。否则正在追、被打过、或主角进入仇恨距离就想追。
+     * 想追不等于能追，名额由 ChaseSlots 分配。
+     * 冷静期里（因够不着放弃之后）不因仇恨距离开始追，只有被打（provoke）才追。
      */
-    wantsChase(dist: number): boolean {
-        if (this.dead) return false;
-        if (dist > this.cfg.leash) {
-            this.provoked = false;
-            return false;
+    wantsChase(dist: number, homeDist: number, playerDead = false, playerOnWalkable = true): boolean {
+        if (this.calmUntilLand && playerOnWalkable) this.clearCalm();
+        if (this.dead || this.returning) return false;
+        const engaged = this.chasing || this.provoked;
+        // 只有正在追或被打过的才会"放弃"；没在追的怪闲逛到放弃距离外（刷怪点半径比 leash 大时）不算
+        if (engaged) {
+            const unreachable = this.loiter >= LOITER_GIVE_UP;
+            if (homeDist > this.cfg.leash || unreachable || playerDead) {
+                this.giveUp(unreachable && !playerDead, playerOnWalkable);
+                return false;
+            }
         }
-        return this.chasing || this.provoked || dist < this.cfg.aggro;
+        // 已经在放弃距离外的怪不开始追（否则下一帧就会放弃，来回切换）
+        if (playerDead || homeDist > this.cfg.leash) return false;
+        return engaged || (dist < this.cfg.aggro && !this.calm);
     }
 
     /**
-     * 推进 dt 秒（敌人 dt）。dist 是到主角的距离（米），granted = 这一帧有没有追击名额。
+     * 推进 dt 秒（敌人 dt）。dist 是到主角的距离（米），granted = 这一帧有没有追击名额，
+     * loitering = 这次追击已经走到过够得着的最近处（由 MonsterControl 的 ReachTracker.loitering 算）：
+     * 够不着主角时只有这样的帧才累加徘徊时间，还在路上时不计。
      * 前摇一旦开始，僵直不会打断它（否则主角每一箭的小击退都能打断扑咬）；只有失去名额或死亡才打断。
      */
-    tick(dt: number, dist: number, granted: boolean): BrainEvent {
+    tick(dt: number, dist: number, granted: boolean, loitering = true): BrainEvent {
         if (this.dead) return "none";
         if (this.stun > 0) this.stun = Math.max(0, this.stun - dt);
         this.biteCd -= dt;
         this.throwCd -= dt;
         this.chasing = granted;
+        if (this.returning) this.returnTime += dt;
+        if (this.calmLeft > 0) {
+            this.calmLeft = Math.max(0, this.calmLeft - dt);
+            if (!this.calm) this.calmProvokes = 0;
+        }
+        if (!granted || this.reachable) this.loiter = 0;
+        else if (loitering) this.loiter += dt;
 
         if (this.attack !== null) {
             if (!granted) {
@@ -149,10 +264,24 @@ export class MonsterBrain {
         return "none";
     }
 
+    private clearCalm() {
+        this.calmUntilLand = false;
+        this.calmLeft = 0;
+        this.calmProvokes = 0;
+    }
+
     /** 冷却 × (1 − 浮动 ~ 1 + 浮动) */
     private jitter(cd: number): number {
         return cd * (1 - ATTACK_CD_JITTER + this.rand() * 2 * ATTACK_CD_JITTER);
     }
+}
+
+/**
+ * 回家途中的回血（1.10a）：每秒回 maxHp × RETURN_REGEN_RATE，不超过 maxHp。返回新的生命值。
+ * 到家时 Monster 直接回满
+ */
+export function returnRegen(hp: number, maxHp: number, dt: number): number {
+    return Math.min(maxHp, hp + maxHp * RETURN_REGEN_RATE * dt);
 }
 
 // ---------------- 扑咬判定 ----------------
@@ -179,22 +308,29 @@ export function biteHits(cx: number, cz: number, px: number, pz: number): boolea
 // ---------------- 同时追击名额 ----------------
 
 /**
- * 同时追击主角的名额（设计 01 §7、设计 23 §3）。按编号记录：
+ * 同时追击主角的名额（设计 01 §7、设计 23 §3）。上限可以是固定数，也可以是函数（每次 want 时现读，按画质档位）。
+ * 上限变小时已经拿到名额的不收回，只是新的拿不到，直到人数降到上限以下。按编号记录：
  * - want(id)：想追。已经有名额 → true；有空名额且排队为空或自己排在最前 → 拿到名额；否则排到队尾（已在队里不重复排）
- * - release(id)：不想追了（离开仇恨、死亡、回收）：交还名额或离开队伍
+ * - release(id)：不想追了（放弃追击、死亡、回收）：交还名额或离开队伍
  * 先到先得：空出名额时只给排在最前的那只，后来的不能插队。
  * 不在帧循环里分配：两个数组只在名额变化时增删元素。
  */
 export class ChaseSlots {
     private holders: number[] = [];
     private queue: number[] = [];
+    private readonly cap: () => number;
 
-    constructor(readonly max: number) { }
+    constructor(max: number | (() => number)) {
+        this.cap = typeof max === "number" ? () => max : max;
+    }
+
+    /** 当前上限（只） */
+    get max(): number { return this.cap(); }
 
     want(id: number): boolean {
         if (this.holders.indexOf(id) >= 0) return true;
         const qi = this.queue.indexOf(id);
-        if (this.holders.length < this.max && (this.queue.length === 0 || qi === 0)) {
+        if (this.holders.length < this.cap() && (this.queue.length === 0 || qi === 0)) {
             if (qi === 0) this.queue.shift();
             this.holders.push(id);
             return true;
@@ -216,4 +352,79 @@ export class ChaseSlots {
     get waiting(): number { return this.queue.length; }
 
     has(id: number): boolean { return this.holders.indexOf(id) >= 0; }
+
+    /** 全部清空（MonsterManager.destroy） */
+    clear() {
+        this.holders.length = 0;
+        this.queue.length = 0;
+    }
+}
+
+// ---------------- 活跃怪物上限（设计 23 §3"怪物 → 远处的块先不生成"） ----------------
+
+/** 一个推迟刷怪的块 */
+export interface DeferredChunk {
+    readonly cx: number;
+    readonly cz: number;
+    readonly key: number;
+    /** 推迟时算出的刷怪数（只） */
+    readonly planned: number;
+}
+
+/**
+ * 按活跃怪物上限决定块加载时刷不刷怪（1.10a）。块按"近的先加载"的顺序到来（world/ChunkManager 的加载队列按距离排序），
+ * 所以超出上限时被推迟的是远处的块。推迟的块记下来，有空位时（怪被打死、别的块卸载）从离主角最近、放得下的开始补刷。
+ * 一个块要么整块刷、要么整块推迟，不刷一半；刷怪位置仍完全由种子决定，补刷和直接刷的结果一样。
+ * 上限是函数（画质档位），每次现读。纯逻辑，不依赖 Laya。
+ */
+export class ChunkSpawnGate {
+    private deferred: DeferredChunk[] = [];
+
+    constructor(private readonly cap: () => number) { }
+
+    /** 当前上限（只） */
+    get max(): number { return this.cap(); }
+
+    /**
+     * 现在能不能刷 planned 只（active 是当前活着的怪物数）。场上一只都没有时总是允许，
+     * 否则刷怪数超过上限的块永远刷不出来
+     */
+    admit(active: number, planned: number): boolean {
+        return active === 0 || active + planned <= this.cap();
+    }
+
+    /** 推迟这个块（已在列表里则只更新刷怪数） */
+    defer(cx: number, cz: number, key: number, planned: number) {
+        for (let i = 0; i < this.deferred.length; i++) {
+            if (this.deferred[i].key === key) { this.deferred[i] = { cx, cz, key, planned }; return; }
+        }
+        this.deferred.push({ cx, cz, key, planned });
+    }
+
+    /** 块卸载或已经补刷：从推迟列表里去掉。返回它原来在不在列表里 */
+    drop(key: number): boolean {
+        for (let i = 0; i < this.deferred.length; i++) {
+            if (this.deferred[i].key === key) { this.deferred.splice(i, 1); return true; }
+        }
+        return false;
+    }
+
+    /**
+     * 现在放得下的推迟块里离 (pcx, pcz)（主角所在的块坐标，可以带小数）最近的一个；没有返回 null。
+     * 不从列表里删（补刷成功后调用方 drop）
+     */
+    nearest(active: number, pcx: number, pcz: number): DeferredChunk | null {
+        let best: DeferredChunk | null = null, bestD = Infinity;
+        for (const d of this.deferred) {
+            if (!this.admit(active, d.planned)) continue;
+            const dx = d.cx + 0.5 - pcx, dz = d.cz + 0.5 - pcz, dd = dx * dx + dz * dz;
+            if (dd < bestD) { bestD = dd; best = d; }
+        }
+        return best;
+    }
+
+    /** 推迟中的块数 */
+    get count(): number { return this.deferred.length; }
+
+    clear() { this.deferred.length = 0; }
 }

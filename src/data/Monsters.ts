@@ -6,6 +6,9 @@
  *
  * 各种类的配置（用哪种攻击、投石距离和冷却）在 data/Units.ts 的 UNIT_DEFS 里。
  * 不依赖 Laya（实现计划 §2.1）。
+ *
+ * 1.10a：加放弃追击（离出生点、徘徊 5 秒、回家回血、够不着放弃后的冷静期）、怪物对象池、受击/前摇的缩放和投石高度、预警圈贴图参数；
+ * 同时追击上限和预警圈上限移到 data/Quality.ts（按画质档位取值，设计 23 §3）。
  */
 
 // ---- 命中半径（world/Targets.ts 的 ArrowTarget.hitRadius，计划修订 #18） ----
@@ -69,10 +72,48 @@ export const DEATH_SINK = 0.9;
 /** 溶解：结束时缩小到原大小的多少（比例）。1.4 定 */
 export const DEATH_END_SCALE = 0.3;
 
-// ---- 仇恨 ----
+// ---- 仇恨与放弃追击（设计 01 §7） ----
+// 同时追击主角的怪物上限按画质档位取（data/Quality.ts 的 chasers：高 8 / 中 8 / 低 6）
 
-/** 同时追击主角的怪物上限（只），设计 01 §7、设计 23 §3 高档和中档（低档 6 只，画质分档未实现） */
-export const MAX_CHASERS = 8;
+/** 够不着主角（主角下水、上山，或寻路到不了）时，走到最近处后徘徊这么久放弃追击（秒）。设计 01 §7"徘徊 5 秒后放弃" */
+export const LOITER_GIVE_UP = 5;
+/** 放弃追击回出生点的途中，每秒回最大生命的这个比例（0~1）。到家时直接回满。1.10a 定：5 秒回满 */
+export const RETURN_REGEN_RATE = 0.2;
+/** 回家时离出生点这么近（米）就算到家：回满血、恢复按仇恨距离判断。1.10a 定（和闲逛的随机落点相比足够小） */
+export const RETURN_ARRIVE = 2;
+/** 回家最多走这么久（秒），超过就算到家（回家的路被砍树、建造堵住时不会一直回不去）。1.10a 定 */
+export const RETURN_TIMEOUT = 20;
+/**
+ * 因够不着主角而放弃后（1.10a 复核修改 2）：放弃时主角站在可走的格子上（岛上、寻路范围外）就在这么多秒内
+ * 不因仇恨距离重新追（秒）；主角在水里、山上时则一直等到主角回到可走的格子。1.10a 定：约为一次"追过去 + 徘徊 + 回家"的 2 倍
+ */
+export const UNREACHABLE_REAGGRO_CD = 30;
+/**
+ * 冷静期里被主角打中，最多重新追这么多次（次）；用完后挨打也不追，直到冷静期结束（主角上岸或倒计时到）。
+ * 1.10a 定：被打至少回头一次（不会显得"打不还手"），又不会在主角站在水里连射时无限来回
+ */
+export const UNREACHABLE_REPROVOKE_MAX = 1;
+
+// ---- 怪物模型对象池（实现计划 §3.1 第 8 条） ----
+
+/** 每种怪物最多保留多少个空闲模型（个），多出来的销毁。1.10a 定：高档活跃上限 60 的一半 */
+export const MONSTER_POOL_FREE_MAX = 30;
+
+// ---- 模型的表现（原 game/actors/Monster.ts 里的字面量，1.10a 移到这里，数值不变） ----
+
+/** 挨打抖动的最大形变（比例）：刚挨打时横向放大、纵向压扁这么多，HIT_SHAKE 秒内回到 1 */
+export const HIT_SQUASH = 0.35;
+/** 攻击前摇：前这段比例的进度慢慢压扁，之后猛地拉长（0~1） */
+export const WINDUP_SQUASH_PART = 0.75;
+/** 攻击前摇：压扁到最扁时纵向缩短的比例 */
+export const WINDUP_SQUASH = 0.25;
+/** 攻击前摇：出手前纵向拉长的比例 */
+export const WINDUP_STRETCH = 0.25;
+/** 攻击前摇：横向形变 = 纵向形变 × 这个系数（反方向） */
+export const WINDUP_WIDTH_K = 0.6;
+/** 扔石头的出手高度 = 地面 + 体型 × THROW_HEIGHT_PER_SIZE + THROW_HEIGHT_PAD（米，头顶上方） */
+export const THROW_HEIGHT_PER_SIZE = 1.15;
+export const THROW_HEIGHT_PAD = 0.2;
 
 // ---- 追击和闲逛的寻路节奏（原 game/actors/Monster.ts 里的字面量，1.4 移到这里，数值不变） ----
 
@@ -91,11 +132,8 @@ export const SPAWN_THINK_RAND = 2;
 
 // ---- 地面预警圈（world/Telegraph.ts） ----
 
-/**
- * 同屏预警圈上限（个）。设计 23 §3 没有单列预警圈；只有追击中的怪会攻击（上限 8 只），
- * 投石的预警会持续到落地、可能和下一次前摇重叠，所以按每只 2 个算 16。超出时新的预警不画（计数在 DEBUG 读数里）
- */
-export const TELEGRAPH_MAX = 16;
+// 同屏预警圈上限按画质档位取（data/Quality.ts 的 telegraphs：高 16 / 中 12 / 低 8，计划修订 #57）。
+// 只有追击中的怪会攻击，投石的预警会持续到落地、可能和下一次前摇重叠，所以按每只 2 个算。超出时新的预警不画
 /** 预警圈颜色（0~1 RGB），红色 */
 export const TELEGRAPH_COLOR: readonly [number, number, number] = [1, 0.12, 0.08];
 /** 外圈（边框）的不透明度：亮档 / 暗档（闪烁时交替） */
@@ -109,3 +147,13 @@ export const TELEGRAPH_BLINK_PART = 0.3;
 export const TELEGRAPH_BLINK_FREQ = 12;
 /** 贴花离地面的高度（米），避免和地面 z-fighting；坡上会有一部分埋进地里 */
 export const TELEGRAPH_LIFT = 0.12;
+/** 预警圈贴图的边长（像素，运行时生成） */
+export const TELEGRAPH_TEX_SIZE = 64;
+/** 外圈贴图里环的宽度（占半径的比例） */
+export const TELEGRAPH_RING_WIDTH = 0.12;
+/** 外圈内外边缘的柔化宽度（占环宽的比例） */
+export const TELEGRAPH_RING_SOFT = 0.3;
+/** 填充圆盘边缘的柔化宽度（占半径的比例） */
+export const TELEGRAPH_DISC_SOFT = 0.08;
+/** 填充最小时的大小（占半径的比例）：进度 0 时也露出一个小点，提示圈心 */
+export const TELEGRAPH_FILL_MIN = 0.08;

@@ -1,10 +1,12 @@
 import { Pool } from "../core/Pool";
+import { quality } from "../core/Quality";
 import { ARROW_FALLBACK_DAMAGE, ARROW_POOL_MAX, arrowFlightTime, hitRadiusOf } from "../data/Projectile";
 import { VelocityTracker, leadAim } from "./Aim";
 import { actorMaterial, arrowMesh } from "./Archer";
 import { MeshBuilder, RGB } from "./MeshBuilder";
 import { NavGrid } from "./NavGrid";
 import { Vec2 } from "./PathFinder";
+import { capsFor } from "../data/Quality";
 import { ArrowTarget, DamageResolver, HitInfo, ShotInfo, TargetSource } from "./Targets";
 import type { Telegraph } from "./Telegraph";
 import { CELL, Cell } from "./WorldConfig";
@@ -26,12 +28,19 @@ const TRAIL_SPACING = 0.16;
 /** 石头：飞行时间 = ROCK_T0 + 水平距离 / ROCK_T_PER，比箭慢、抛得更高，玩家走开就能躲掉 */
 const ROCK_T0 = 0.55;
 const ROCK_T_PER = 15;
+/**
+ * 石头飞 dist 米（水平距离）要多久（秒）。RockManager.throw 用它定弹道；
+ * 怪物开始投石前摇时也用它估算"即将命中"的时间（计划修订 #62，1.10a 导出）
+ */
+export function rockFlightTime(dist: number): number {
+    return ROCK_T0 + dist / ROCK_T_PER;
+}
 const ROCK_RADIUS = 0.22;
 /** 石头离玩家身体中心这么近算砸中 */
 const ROCK_HIT_RADIUS = 0.6;
 const ROCK_DUST_SPACING = 0.7;
 
-const MAX_PARTICLES = 420;
+// 战斗粒子上限按画质档位取（data/Quality 的 particles：高 420 / 中 300 / 低 160，设计 23 §3；1.10a）
 
 // ---------------- 粒子 ----------------
 
@@ -142,9 +151,10 @@ export class ParticlePool {
 
     emit(kind: ParticleKind, x: number, y: number, z: number, vx: number, vy: number, vz: number,
         life: number, size: number, grav = 0) {
+        // 同屏上限按当前档位现读：复用空闲粒子时也检查（从高档切到低档后不会超过低档上限，1.10a 复核建议 2）
+        if (this.live.length >= capsFor(quality.tier).particles) return;
         let p = this.free.pop();
         if (!p) {
-            if (this.live.length >= MAX_PARTICLES) return;
             const node = new Laya.MeshSprite3D(this.mesh);
             node.meshRenderer.castShadow = false;
             node.meshRenderer.receiveShadow = false;
@@ -613,7 +623,7 @@ export class RockManager {
             spinX: 300 + Math.random() * 300, spinY: 200 + Math.random() * 200, sinceDust: 0,
             dmg, tele, ox: fx, oz: fz,
         };
-        aimAt(r, tx, ty, tz, ROCK_T0 + Math.hypot(tx - fx, tz - fz) / ROCK_T_PER);
+        aimAt(r, tx, ty, tz, rockFlightTime(Math.hypot(tx - fx, tz - fz)));
         node.transform.position = r.pos;
         node.transform.localRotationEuler = r.rot;
         if (tele) tele.moveTo(tx, tz);
