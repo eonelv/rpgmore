@@ -1,7 +1,7 @@
 import { actorMaterial, arrowMesh } from "./Archer";
 import { MeshBuilder, RGB } from "./MeshBuilder";
 import { NavGrid } from "./NavGrid";
-import { ArrowTarget, TargetSource } from "./Targets";
+import { ArrowTarget, ShotInfo, TargetSource } from "./Targets";
 import { CELL, Cell } from "./WorldConfig";
 import { groundY } from "./WorldGen";
 
@@ -280,8 +280,11 @@ export class ArrowManager {
     constructor(private scene: Laya.Scene3D, private nav: NavGrid, private monsters: TargetSource,
         private particles: ParticlePool) { }
 
-    /** 从 from 抛射一支箭，落到 (tx,ty,tz)；target 不为空时落点会跟着它移动 */
-    fire(from: Laya.Vector3, tx: number, ty: number, tz: number, target: ArrowTarget | null) {
+    /**
+     * 从 from 抛射一支箭，落到 (tx,ty,tz)；target 不为空时落点会跟着它移动。
+     * shot 是射击参数（蓄力、穿透、倍率；计划修订 #53）：1.2 开始传入，1.5 实现之前忽略
+     */
+    fire(from: Laya.Vector3, tx: number, ty: number, tz: number, target: ArrowTarget | null, shot?: ShotInfo) {
         const node = new Laya.MeshSprite3D(arrowMesh());
         node.meshRenderer.sharedMaterial = actorMaterial();
         node.meshRenderer.castShadow = false;
