@@ -9,6 +9,7 @@
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit -p ../tsconfig.json",
     "balance": "tsx balanceSim.ts",
     "check": "tsx configCheck.ts",
+    "dropsim": "tsx dropSim.ts",
     "typecheck:ts49": "node \"C:/Program Files/LayaAirIDE/resources/node_modules/typescript/bin/tsc\" --noEmit -p ../tsconfig.json"
   },
   "devDependencies": {
