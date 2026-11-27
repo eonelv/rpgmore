@@ -14,14 +14,26 @@
  * 所以由组装根把表传给构造函数；键名在构造时按 Laya.Keyboard 的属性名解析成键码，解析不了的键 console.error 后忽略。
  * core/ 不能 import ui/，所以触屏控件（ui/TouchControls）由组装根创建后传进来，这里只认 TouchInput 接口。
  * Laya 只在构造时才读取，模块本身可以在 Node 里加载。
+ *
+ * 面板打开时挡住游戏输入（任务 2.7a，计划修订 #91）：组装根在面板打开时设 blocked = true，全部关闭时设回 false。
+ * blocked 期间：
+ * - held() 只对 PANEL_ACTIONS（bag、character、menu、map）照常返回；其余动作都返回 false（不会按住连射、冲刺、砍树）；
+ * - readMove 输出 0（键盘和摇杆都不走）；primaryHeld 为 false；
+ * - 键盘 / 触屏按钮按下只触发 PANEL_ACTIONS 的回调（I、C 键能关面板），其余动作不触发；
+ * - onPoint、onPrimaryDown、onWheel、onRotate、onPinch 不转发（点面板不会寻路、射击，拖动不转镜头）。
+ *   面板自己的点击走 Laya 节点事件（面板节点 mouseEnabled），和这里无关，不受影响。
+ * 从 blocked 切回 false 时清掉鼠标左键的按住状态，免得关面板那一下被当成按住射击。
  */
 
 import { DEFAULT_TAP_RULE, NativePointerLike, PointerKind, PointerRouter, TapRule, TouchSession, classifyPointer } from "./PointerKind";
 
-/** 游戏动作（§2.3 定稿后只能加不能改）。sprint（冲刺，设计 19 §2.1 Shift）由 1.2 加入 */
+/**
+ * 游戏动作（§2.3 定稿后只能加不能改）。sprint（冲刺，设计 19 §2.1 Shift）由 1.2 加入；
+ * bag（背包，I 键）、character（角色，C 键）由 2.7a 加入（设计 19 §2.1）
+ */
 export type Action = "move" | "attack" | "charge" | "dodge" | "skill1" | "skill2" | "skill3"
     | "ultimate" | "element" | "potion" | "interact" | "spiritSight" | "mount" | "map" | "lockOn" | "menu"
-    | "sprint";
+    | "sprint" | "bag" | "character";
 
 /**
  * 只在开发和排查时用的动作，不进入正式键位表（设计 19 没有它们）。
@@ -32,6 +44,9 @@ export type DebugAction = "debugFar" | "debugPeak"
     | "debugLayer1" | "debugLayer2" | "debugLayer3" | "debugLayer4" | "debugLayer5" | "debugLayer6" | "debugMsaa";
 
 export type InputAction = Action | DebugAction;
+
+/** blocked（面板打开）期间仍然有效的动作：开关面板和菜单的键（关面板要能用同一个键） */
+export const PANEL_ACTIONS: readonly InputAction[] = ["bag", "character", "menu", "map"];
 
 /**
  * 触屏控件需要提供的接口（ui/TouchControls 满足它）。
@@ -128,6 +143,18 @@ export class InputMap {
     private readonly onCanvasLeave = () => { this.primaryDown = false; };
     /** 电脑分支的指针分流（手机上为 null） */
     private router: PointerRouter | null = null;
+    private _blocked = false;
+
+    /**
+     * 面板打开时由组装根设为 true：游戏输入不再穿透到游戏里（规则见文件头）。
+     * 设回 false 时清掉鼠标左键按住状态
+     */
+    get blocked(): boolean { return this._blocked; }
+    set blocked(v: boolean) {
+        if (this._blocked === v) return;
+        this._blocked = v;
+        this.primaryDown = false;
+    }
 
     /**
      * @param bindings 键位表和触屏按钮表（data/Input.ts 的 INPUT_BINDINGS）
@@ -144,19 +171,20 @@ export class InputMap {
         };
         this.touchButtons = bindings.touch;
         if (touch) {
-            touch.onTap = (x, y) => this.onPoint(x, y);
-            touch.onRotate = (dx, dy) => this.onRotate(dx, dy);
-            touch.onPinch = ratio => this.onPinch(ratio);
+            touch.onTap = (x, y) => { if (!this._blocked) this.onPoint(x, y); };
+            touch.onRotate = (dx, dy) => { if (!this._blocked) this.onRotate(dx, dy); };
+            touch.onPinch = ratio => { if (!this._blocked) this.onPinch(ratio); };
             touch.onPress = id => this.pressButton(id);
         } else {
             // Laya 只在左键时派发 MOUSE_DOWN / MOUSE_UP，右键派发的是 RIGHT_MOUSE_DOWN / RIGHT_MOUSE_UP。
             // 手指的触摸也派发 MOUSE_DOWN（nativeEvent 是 TouchEvent），由 router 分流：鼠标、触控笔照旧射击，手指等抬起判轻点
             const r = this.router = new PointerRouter(tapRule, touchSession);
             r.onPrimary = (x, y) => {
+                if (this._blocked) return;
                 this.primaryDown = true;
                 this.onPrimaryDown(x, y);
             };
-            r.onTap = (x, y) => this.onPoint(x, y);
+            r.onTap = (x, y) => { if (!this._blocked) this.onPoint(x, y); };
             r.onFirstTouch = () => {
                 console.log("[InputMap] 检测到触屏：轻点地面寻路、点树砍树");
                 this.onFirstTouch();
@@ -168,7 +196,7 @@ export class InputMap {
                 else r.down(kind, 0, Laya.stage.mouseX, Laya.stage.mouseY, performance.now());
             });
         }
-        Laya.stage.on(Laya.Event.MOUSE_WHEEL, this, (e: Laya.Event) => this.onWheel(e.delta));
+        Laya.stage.on(Laya.Event.MOUSE_WHEEL, this, (e: Laya.Event) => { if (!this._blocked) this.onWheel(e.delta); });
         Laya.stage.on(Laya.Event.KEY_DOWN, this, (e: Laya.Event) => this.pressKey(e.keyCode));
         if (!touch) this.listenMouse();
     }
@@ -179,7 +207,7 @@ export class InputMap {
      * 所以这里再检查鼠标是否还在舞台范围内，出界就当作松开
      */
     get primaryHeld(): boolean {
-        if (!this.primaryDown) return false;
+        if (!this.primaryDown || this._blocked) return false;
         const x = Laya.stage.mouseX, y = Laya.stage.mouseY;
         if (x < 0 || y < 0 || x > Laya.stage.width || y > Laya.stage.height) this.primaryDown = false;
         return this.primaryDown;
@@ -187,6 +215,7 @@ export class InputMap {
 
     /** 这个动作现在是否按住（键盘任一绑定键按下，或对应的触屏按钮按着） */
     held(action: InputAction): boolean {
+        if (this._blocked && PANEL_ACTIONS.indexOf(action) < 0) return false;
         const I = Laya.InputManager;
         for (const [a, codes] of this.keys) {
             if (a !== action) continue;
@@ -212,8 +241,9 @@ export class InputMap {
         });
     }
 
-    /** 读移动方向：键盘四方向各 ±1；摇杆有输入时以摇杆为准，速度系数为推的幅度 */
+    /** 读移动方向：键盘四方向各 ±1；摇杆有输入时以摇杆为准，速度系数为推的幅度。blocked 时输出 0 */
     readMove(out: MoveInput) {
+        if (this._blocked) { out.x = 0; out.z = 0; out.k = 1; return; }
         const I = Laya.InputManager, M = this.moveKeys;
         const down = (codes: number[]) => codes.some(c => I.hasKeyDown(c));
         let mx = 0, mz = 0;
@@ -253,7 +283,7 @@ export class InputMap {
     private listenMouse() {
         // Laya 对左键以外的所有按键（中键、侧键）都派发 RIGHT_MOUSE_DOWN，只认右键，保持中键无操作（和原来一样）
         Laya.stage.on(Laya.Event.RIGHT_MOUSE_DOWN, this, (e: Laya.Event) => {
-            if (e.button === RIGHT_BUTTON) this.onPoint(Laya.stage.mouseX, Laya.stage.mouseY);
+            if (e.button === RIGHT_BUTTON && !this._blocked) this.onPoint(Laya.stage.mouseX, Laya.stage.mouseY);
         });
         const r = this.router;
         Laya.stage.on(Laya.Event.MOUSE_UP, this, (e: Laya.Event) => {
@@ -284,6 +314,7 @@ export class InputMap {
     }
 
     private fire(action: InputAction) {
+        if (this._blocked && PANEL_ACTIONS.indexOf(action) < 0) return;
         const list = this.binds.get(action);
         if (!list) return;
         for (const b of list.slice()) b.fn();

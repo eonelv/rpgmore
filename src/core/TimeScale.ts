@@ -17,6 +17,14 @@
  * tick 把一帧切成若干段（每个请求到期处切开）分段积分，所以即使帧间隔比顿帧还长（例如 0.05 秒的帧里
  * 有 0.04 秒的顿帧），算出来的游戏时间也是准确的，不会整帧冻住。
  *
+ * 暂停（任务 2.7a，计划修订 #77、#91）：面板打开时由组装根调用 pause(键)，关闭时 resume(键)。按键记录：
+ * 不同面板用不同的键，叠开两个面板时关掉一个仍然暂停；同一个键重复 pause 只算一次（不会因为多调一次就关不掉）。暂停期间：
+ * - scaled() 和 scaledEnemy() 返回 0，pause 之后立即生效，不等下一次 tick；factor / enemyFactorValue 也读成 0。
+ * - 顿帧和子弹时间的剩余时间不倒计时：暂停前还剩 0.5 秒的子弹时间，恢复后还有 0.5 秒（暂停 = 玩法时间整体停住）。
+ *   暂停期间新来的请求照常登记，恢复后生效。
+ * - 真实 dt 不受影响：UI 动画、提示、存档计时、游戏时钟用的都是传给 tick 的真实 dt，本类不改它。
+ * clear() 不解除暂停（复活、传送时面板可能还开着）；要全部解除用 resumeAll()。
+ *
  * 纯逻辑，不依赖 Laya（tools/test/timescale.test.ts 直接测试）。core/ 不能 import data/，
  * 所以倍率和时长由调用方从 data/Feedback.ts 读出来传进来。
  */
@@ -41,6 +49,8 @@ export class TimeScale {
     /** 上一次 tick 这一帧的平均倍率：游戏时间 / 真实时间 */
     private allFactor = 1;
     private enemyFactor = 1;
+    /** 当前的暂停请求（有任意一个键就是暂停）。只在 pause / resume 时改动，帧循环里不分配 */
+    private readonly pauses = new Set<string>();
 
     constructor() {
         for (let i = 0; i < TIME_SCALE_SLOTS; i++) this.slots.push({ scale: 1, left: 0, target: "all" });
@@ -88,6 +98,7 @@ export class TimeScale {
      */
     tick(realDt: number): void {
         if (!(realDt > 0) || !isFinite(realDt)) return;   // 非有限值忽略（复核建议 1）
+        if (this.pauses.size > 0) return;                 // 暂停中：请求不倒计时；倍率由 scaled() 直接返回 0
         let rest = realDt, all = 0, enemy = 0;
         // 每段到下一个请求到期为止，段内倍率不变；段数不超过槽位数 + 1
         while (rest > 0) {
@@ -109,19 +120,40 @@ export class TimeScale {
 
     /** 玩法逻辑用的 dt（受顿帧影响）。传入的应该是和 tick 相同的真实 dt */
     scaled(dt: number): number {
-        return dt * this.allFactor;
+        return this.pauses.size > 0 ? 0 : dt * this.allFactor;
     }
 
-    /** 敌人用的 dt（受顿帧和子弹时间影响，取较慢的） */
+    /** 敌人用的 dt（受顿帧和子弹时间影响，取较慢的；暂停中为 0） */
     scaledEnemy(dt: number): number {
-        return dt * this.enemyFactor;
+        return this.pauses.size > 0 ? 0 : dt * this.enemyFactor;
     }
 
-    /** 上一帧玩法逻辑的平均倍率（1 = 正常） */
-    get factor(): number { return this.allFactor; }
+    /** 上一帧玩法逻辑的平均倍率（1 = 正常；暂停中为 0） */
+    get factor(): number { return this.pauses.size > 0 ? 0 : this.allFactor; }
 
-    /** 上一帧敌人的平均倍率（1 = 正常） */
-    get enemyFactorValue(): number { return this.enemyFactor; }
+    /** 上一帧敌人的平均倍率（1 = 正常；暂停中为 0） */
+    get enemyFactorValue(): number { return this.pauses.size > 0 ? 0 : this.enemyFactor; }
+
+    /**
+     * 暂停玩法时间（面板打开时）。key 区分请求方，例如 "bag"、"character"；同一个 key 重复调用只算一次。
+     * 立即生效：调用之后的 scaled() 就是 0
+     */
+    pause(key: string): void {
+        this.pauses.add(key);
+    }
+
+    /** 撤销 key 的暂停。其他 key 还在时仍然暂停；没有暂停过的 key 忽略 */
+    resume(key: string): void {
+        this.pauses.delete(key);
+    }
+
+    /** 撤销全部暂停（重开一局时用） */
+    resumeAll(): void {
+        this.pauses.clear();
+    }
+
+    /** 是否处于暂停 */
+    get paused(): boolean { return this.pauses.size > 0; }
 
     /** 还有没有生效中的请求 */
     get active(): boolean {
@@ -129,7 +161,7 @@ export class TimeScale {
         return false;
     }
 
-    /** 清除全部请求，立即恢复正常速度（重新开始、传送、死亡复活时用） */
+    /** 清除全部请求，立即恢复正常速度（重新开始、传送、死亡复活时用）。不解除暂停 */
     clear(): void {
         for (const slot of this.slots) slot.left = 0;
         this.allFactor = 1;
@@ -138,6 +170,7 @@ export class TimeScale {
 
     /** DEBUG 读数，例如 "×1.00 / 敌人 ×0.30" */
     describe(): string {
-        return `×${this.allFactor.toFixed(2)} / 敌人 ×${this.enemyFactor.toFixed(2)}`;
+        const s = `×${this.allFactor.toFixed(2)} / 敌人 ×${this.enemyFactor.toFixed(2)}`;
+        return this.pauses.size > 0 ? `暂停（${this.pauses.size}） ${s}` : s;
     }
 }

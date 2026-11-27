@@ -12,8 +12,10 @@
  *   30  bars       左上的生命/灵息/经验/金币/药瓶
  *   40  debugText  DEBUG 文字（Hud：FPS、位置、操作说明）
  *   50  minimap    小地图 / 大地图（大地图打开时盖住条和 DEBUG 文字）
+ *   55  toast      提示组件（2.7a，ui/kit/Toast：右上"事件"卡片、左侧"拾取"列表），盖住小地图，不盖触屏按钮
  *   60  touch      触屏摇杆和按钮
- *   70  debugPanel DEBUG 渲染开关面板（要能点到，放最上）
+ *   65  panel      面板（2.7a，ui/kit/Panel：背包、角色等，含全屏遮罩），盖住 HUD 和触屏按钮
+ *   70  debugPanel DEBUG 渲染开关面板（要能点到，放最上；面板打开时也能点）
  *
  * 用法有两种，效果一样：
  * - 新代码：uiLayer("bars").addChild(node)，按名字取一个固定 zOrder 的容器（懒创建，鼠标穿透）
@@ -30,7 +32,9 @@ export const UI_Z = {
     bars: 30,
     debugText: 40,
     minimap: 50,
+    toast: 55,
     touch: 60,
+    panel: 65,
     debugPanel: 70,
 } as const;
 

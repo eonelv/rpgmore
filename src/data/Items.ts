@@ -207,3 +207,11 @@ export function isSlot(v: unknown): v is ItemSlot {
 export function isMainOption(v: unknown): v is MainOptionId {
     return typeof v === "string" && Object.prototype.hasOwnProperty.call(MAIN_OPTIONS, v);
 }
+
+// ───────────────────────── 背包 ─────────────────────────
+// 2.2 时暂放 game/items/Inventory.ts，2.7a 挪到这里（计划修订 #86 ②）；Inventory.ts 从这里 import 并重新导出
+
+/** 装备格数量（格），设计 10 §5（家园扩到 120 在阶段 4） */
+export const BAG_CAPACITY = 60;
+/** 每种素材的上限（个），设计 10 §5 */
+export const MATERIAL_STACK_MAX = 999;

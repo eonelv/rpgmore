@@ -1,8 +1,52 @@
-import { TOUCH_BUTTONS, TouchButtonId } from "../data/Input";
+import { TOP_RIGHT_ANCHOR, TOP_RIGHT_BUTTONS, TOUCH_BUTTONS, TouchButtonDef, TouchButtonId } from "../data/Input";
 import { UI_Z } from "./Layers";
 
-/** 屏幕右下角操作区的按钮（id 和文字来自 data/Input 的 TOUCH_BUTTONS，和 InputMap 读的是同一张表） */
+/** 触屏按钮（id 和文字来自 data/Input 的 TOUCH_BUTTONS、TOP_RIGHT_BUTTONS，和 InputMap 读的是同一张表） */
 export type TouchButton = TouchButtonId;
+
+/** 攻击键半径占屏幕短边的比例：其他按钮的 dx、dy、r 都以它为单位 */
+export const BUTTON_R_FRAC = 0.1;
+/** 攻击键中心离屏幕右边、下边的距离（攻击键半径的倍数） */
+const ATTACK_INSET = 1.5;
+
+/** 一个按钮在舞台上的位置（像素） */
+export interface ButtonPlace {
+    id: TouchButton;
+    /** 属于哪一组："attack" = 以攻击键为原点的右下组；"topRight" = 小地图下方的右上组 */
+    group: "attack" | "topRight";
+    x: number;
+    y: number;
+    r: number;
+}
+
+/**
+ * 全部触屏按钮的位置（纯函数，不碰 Laya；tools/test/touchlayout.test.ts 用它检查重叠）。
+ * @param W 舞台宽 @param H 舞台高 @param bottomInset 底部留给 DEBUG 面板的高度（右下组整体上移）
+ * 右下组：R = 屏幕短边 × BUTTON_R_FRAC，攻击键中心 (W − 1.5R, H − inset − 1.5R)。
+ * 右上组：原点 (W − TOP_RIGHT_ANCHOR.right, TOP_RIGHT_ANCHOR.top)，dx、dy、r 同样以 R 为单位
+ */
+export function layoutTouchButtons(W: number, H: number, bottomInset = 0): ButtonPlace[] {
+    const R = Math.min(W, H) * BUTTON_R_FRAC;
+    const ax = W - R * ATTACK_INSET, ay = H - bottomInset - R * ATTACK_INSET;
+    const ox = W - TOP_RIGHT_ANCHOR.right, oy = TOP_RIGHT_ANCHOR.top;
+    const out: ButtonPlace[] = [];
+    const add = (defs: readonly TouchButtonDef[], group: ButtonPlace["group"], cx: number, cy: number) => {
+        for (const d of defs) out.push({ id: d.id, group, x: cx + d.dx * R, y: cy + d.dy * R, r: d.r * R });
+    };
+    add(TOUCH_BUTTONS, "attack", ax, ay);
+    add(TOP_RIGHT_BUTTONS, "topRight", ox, oy);
+    return out;
+}
+
+/** 右上组按钮的下边缘（舞台 y，像素）：提示组件的"事件"卡片排在它下面（ui/kit/Toast.setEventTop） */
+export function topRightButtonsBottom(W: number, H: number): number {
+    let b: number = TOP_RIGHT_ANCHOR.top;
+    for (const p of layoutTouchButtons(W, H)) if (p.group === "topRight") b = Math.max(b, p.y + p.r);
+    return b;
+}
+
+/** 两组按钮的定义，按创建顺序：右下组在前（和 0.6 之前一致），右上组在后 */
+const ALL_BUTTONS: readonly TouchButtonDef[] = [...TOUCH_BUTTONS, ...TOP_RIGHT_BUTTONS];
 
 interface Btn { id: TouchButton; label: string; x: number; y: number; r: number; view: Laya.Sprite; text: Laya.Text; held: number | null }
 
@@ -28,9 +72,13 @@ const DEADZONE = 0.15;
  * 手机上的触屏操作：
  * - 左手边（屏幕左侧 45%）按下出现摇杆，拖动控制移动，力度决定速度；
  * - 其他区域单指拖动旋转镜头（左右转视角、上下调俯仰），双指捏合缩放；
- * - 右下角操作区：攻击（按住连射）、砍树（按住连砍）、去远方、去山顶；
+ * - 右下角操作区：攻击（按住连射）、砍树（按住连砍）、去远方、去山顶、翻滚、喝药；
+ * - 右上角小地图下方：背包、角色（2.7a）；
  * - 轻点（没拖动）还是原来的点击：点地面寻路、点树走过去砍、点小地图寻路。
  * 只读输入，不直接操作角色和相机，Main 每帧读取 moveX / moveZ / held() 和回调
+ *
+ * suspended（2.7a）：面板打开时由组装根设为 true。之后新的手指按下一律不处理（面板自己的点击走 Laya 节点事件，不受影响），
+ * 已经按着的摇杆和按钮立即松开（摇杆回原位、moveX/moveZ 清零），免得打开面板时手指还按着攻击键或摇杆，关面板后继续生效。
  */
 export class TouchControls {
     /** 摇杆输入：x 向右、z 向下（朝镜头）为正，长度 0~1 */
@@ -58,6 +106,7 @@ export class TouchControls {
     private pinchDist = 0;
     /** 屏幕短边，按钮尺寸、旋转灵敏度按它缩放 */
     private S = 750;
+    private _suspended = false;
 
     /**
      * blocked：这个位置被别的界面占了（例如排查帧率的按钮），不响应。
@@ -67,7 +116,7 @@ export class TouchControls {
         this.root.mouseEnabled = false;
         this.root.addChild(this.stickBase);
         this.root.addChild(this.stickKnob);
-        for (const { id, label } of TOUCH_BUTTONS) {
+        for (const { id, label } of ALL_BUTTONS) {
             const view = new Laya.Sprite();
             const text = new Laya.Text();
             text.text = label;
@@ -86,6 +135,14 @@ export class TouchControls {
         Laya.stage.on(Laya.Event.MOUSE_DOWN, this, this.onDown);
         Laya.stage.on(Laya.Event.MOUSE_MOVE, this, this.onMove);
         Laya.stage.on(Laya.Event.MOUSE_UP, this, this.onUp);
+    }
+
+    /** 面板打开时为 true：不响应新的触摸，已按下的全部松开（见类注释） */
+    get suspended(): boolean { return this._suspended; }
+    set suspended(v: boolean) {
+        if (v === this._suspended) return;
+        this._suspended = v;
+        if (v) this.releaseAll();
     }
 
     /** 这个按钮现在是不是按着 */
@@ -107,12 +164,11 @@ export class TouchControls {
         this.restY = H - this.stickR * 1.6;
         this.drawStick();
         this.placeStick(this.restX, this.restY, 0, 0);
-        // 右下角操作区：攻击键最大，其余按钮的位置在 data/Input 的 TOUCH_BUTTONS 里（相对攻击键，单位是攻击键半径）
-        const R = this.S * 0.1;
-        const ax = W - R * 1.5, ay = H - R * 1.5;
+        // 按钮位置：右下组相对攻击键、右上组相对小地图下方，表在 data/Input，换算在 layoutTouchButtons
+        const places = layoutTouchButtons(W, Laya.stage.height, this.bottomInset);
         for (const b of this.buttons) {
-            const d = TOUCH_BUTTONS.find(t => t.id === b.id);
-            b.x = ax + d.dx * R; b.y = ay + d.dy * R; b.r = d.r * R;
+            const d = places.find(t => t.id === b.id);
+            b.x = d.x; b.y = d.y; b.r = d.r;
             b.text.fontSize = Math.round(Math.min(b.r * 0.55, b.r * 1.6 / b.label.length));
             b.text.size(b.r * 2, b.r * 2);
             b.text.pos(b.x - b.r, b.y - b.r);
@@ -153,7 +209,7 @@ export class TouchControls {
 
     private onDown(e: Laya.Event) {
         const x = e.touchPos.x, y = e.touchPos.y, id = e.touchId;
-        if (this.fingers.has(id) || this.blocked(x, y)) return;
+        if (this._suspended || this.fingers.has(id) || this.blocked(x, y)) return;
         const f: Finger = { role: "cam", x, y, downX: x, downY: y, downTime: performance.now(), moved: false, pinched: false };
         const b = this.buttonAt(x, y);
         if (b) {
@@ -223,6 +279,19 @@ export class TouchControls {
             else this.startPinchIfTwo();
             if (!f.moved && !f.pinched && performance.now() - f.downTime < TAP_TIME) this.onTap(f.downX, f.downY);
         }
+    }
+
+    /** 松开全部手指：摇杆回原位，按钮恢复，缩放基准清零（之后这些手指的 move / up 都找不到记录，自然忽略） */
+    private releaseAll() {
+        for (const f of this.fingers.values()) {
+            if (f.role === "btn" && f.btn) { f.btn.held = null; this.drawButton(f.btn); }
+        }
+        this.fingers.clear();
+        this.stickId = null;
+        this.moveX = this.moveZ = 0;
+        this.placeStick(this.restX, this.restY, 0, 0);
+        this.stickBase.alpha = 0.3;
+        this.pinchDist = 0;
     }
 
     private camFingers(): Finger[] {

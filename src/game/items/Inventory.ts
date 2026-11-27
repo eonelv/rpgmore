@@ -26,9 +26,9 @@ import { ITEM_GEN_SALT, generateItem } from "./ItemGen";
 // 放在这里而不是 data/：本任务的写入范围不含 data/Items.ts，见进度/2.2.md 已知问题（建议规划者移到 data/Items.ts）
 
 /** 装备格数量（格），设计 10 §5（家园扩到 120 在阶段 4） */
-export const BAG_CAPACITY = 60;
+import { BAG_CAPACITY, MATERIAL_STACK_MAX } from "../../data/Items";
 /** 每种素材的上限（个），设计 10 §5 */
-export const MATERIAL_STACK_MAX = 999;
+export { BAG_CAPACITY, MATERIAL_STACK_MAX };
 /** 开局白装的随机流编号（白装没有词条，不消耗随机数；给定流编号只为结果确定） */
 const STARTER_STREAM = 0;
 

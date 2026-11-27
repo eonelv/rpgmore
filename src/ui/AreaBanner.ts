@@ -6,14 +6,14 @@ const ENTER_MARGIN = 8;
 const FADE_IN = 0.5, HOLD = 2.2, FADE_OUT = 1.0;
 /** 只换了小地名时的提示短一些 */
 const PLACE_HOLD = 1.6;
-/** 一次性操作提示（hint）的停留时间（秒），比地名长，留时间读完 */
-const HINT_HOLD = 4;
 
 /**
  * 进入区域时屏幕上方的提示：
  * - 换了区域：大字区域名，下面一行小字小地名（"明月湖" / "湖心岛"）；
  * - 同一个区域里换了小地名：只显示一行小字。
  * 开局也会提示。
+ *
+ * 2.7a：一次性提示（原来的 hint 和它的队列）移到 ui/kit/Toast（计划修订 #73），这里只显示地名。
  */
 export class AreaBanner {
     private title = new Laya.Text();
@@ -26,10 +26,6 @@ export class AreaBanner {
     /** 当前提示已经显示了多久（秒）；负数表示没有在显示 */
     private t = -1;
     private hold = HOLD;
-    /** 排队中的一次性提示（先进先出）；地名横幅显示期间来的提示等它放完再显示，不互相覆盖 */
-    private hints: string[] = [];
-    /** 当前显示的是提示（true）还是地名（false） */
-    private showingHint = false;
 
     constructor() {
         const t = this.title;
@@ -74,28 +70,10 @@ export class AreaBanner {
             placeKeyAt(wx, wz - m) === key && placeKeyAt(wx, wz + m) === key;
     }
 
-    /**
-     * 一行小字的一次性提示（第一次触摸的操作说明、存档提示）。复用地名小字那一行，和地名同样淡入淡出。
-     * 排队显示：正在显示地名或别的提示时，等它放完；开局的地名也先显示（2.A 复核：读档提示在 start 期间发出，
-     * 直接显示会被第一帧的开局地名替换掉）。提示显示期间进入新地名，地名等提示放完再显示
-     */
-    hint(text: string) {
-        this.hints.push(text);
-    }
-
-    private showHint(text: string) {
-        this.title.text = "";
-        this.sub.text = text;
-        this.hold = HINT_HOLD;
-        this.t = 0;
-        this.showingHint = true;
-    }
-
     /** 每帧调用 */
     update(dt: number, wx: number, wz: number) {
         const p: PlaceInfo = placeAt(wx, wz, this.info);
-        // 提示正在显示时先不换地名（等提示放完，下一帧 placeKey 仍然不同，自然会补上地名）
-        if (p.placeKey !== this.currentPlace && !(this.showingHint && this.t >= 0)) {
+        if (p.placeKey !== this.currentPlace) {
             // placeAt 的结果会被 placeKeyAt 覆盖，先记下来
             const areaKey = p.area.key, placeKey = p.placeKey, areaName = p.areaName, placeName = p.placeName;
             if (this.inside(wx, wz, placeKey)) {
@@ -108,11 +86,8 @@ export class AreaBanner {
                 this.sub.text = placeName;
                 this.hold = newArea ? HOLD : PLACE_HOLD;
                 this.t = 0;
-                this.showingHint = false;
             }
         }
-        // 开局地名已经确定（currentPlace >= 0）且没有在显示任何东西时，取出排队的提示
-        if (this.t < 0 && this.hints.length > 0 && this.currentPlace >= 0) this.showHint(this.hints.shift());
         if (this.t < 0) return;
         this.t += dt;
         const t = this.t, hold = this.hold;

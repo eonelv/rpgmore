@@ -9,8 +9,8 @@
  */
 import type { InputAction, InputBindings } from "../core/InputMap";
 
-/** 屏幕右下角操作区的按钮 id（位置和外观在 ui/TouchControls） */
-export type TouchButtonId = "attack" | "chop" | "far" | "peak" | "dodge" | "potion";
+/** 触屏按钮 id：右下角操作区（TOUCH_BUTTONS）和右上角小地图下方（TOP_RIGHT_BUTTONS）两组（位置和外观在 ui/TouchControls） */
+export type TouchButtonId = "attack" | "chop" | "far" | "peak" | "dodge" | "potion" | "bag" | "character";
 
 /** 一个触屏按钮：按下触发的动作、按钮 id、按钮上的文字 */
 export interface TouchButtonDef {
@@ -18,7 +18,7 @@ export interface TouchButtonDef {
     id: TouchButtonId;
     label: string;
     /**
-     * 位置和大小（计划修订 #59：加按钮只改这张表）：相对攻击键中心的偏移和半径，单位都是"攻击键半径 R"。
+     * 位置和大小（计划修订 #59：加按钮只改这张表）：相对攻击键中心（TOP_RIGHT_BUTTONS 是相对 TOP_RIGHT_ANCHOR）的偏移和半径，单位都是"攻击键半径 R"。
      * 例如 dx = -2.1 表示在攻击键中心左边 2.1R 处；r = 0.62 表示半径 0.62R
      */
     dx: number;
@@ -42,6 +42,26 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     { action: "potion", id: "potion", label: "药", dx: -1.2, dy: -3.0, r: 0.55 },
 ];
 
+/**
+ * 右上角、小地图下方的按钮组（任务 2.7a，计划修订 #91，设计 19 §2.2 草图右上角的位置）：背包、角色。
+ * TOUCH_BUTTONS 以攻击键为原点，离右上角太远，所以另开一组，原点是"小地图右下角往下 TOP_RIGHT_ANCHOR"：
+ *   原点 x = 舞台宽 − TOP_RIGHT_ANCHOR.right，y = TOP_RIGHT_ANCHOR.top（像素，不随屏幕缩放，因为小地图也是固定像素）；
+ *   dx、dy、r 和 TOUCH_BUTTONS 一样以攻击键半径 R（= 屏幕短边 × 0.1）为单位。dx 向右为正（这组都是负数），dy 向下为正。
+ * 检查（tools/test/touchlayout.test.ts）：竖屏、横屏下和小地图、左上状态区、右下按钮都不重叠，都在屏幕内
+ */
+export const TOP_RIGHT_ANCHOR = {
+    /** 原点离舞台右边的距离（像素）：和小地图的右边距 10 对齐 */
+    right: 10,
+    /** 原点离舞台上边的距离（像素）：小地图上边距 10 + 边长 200 + 间隔 10 */
+    top: 220,
+} as const;
+
+export const TOP_RIGHT_BUTTONS: readonly TouchButtonDef[] = [
+    // 两个按钮横排：上缘离原点 0.1R（离小地图下边 10 + 0.1R 像素），右缘离舞台右边 10 + 0.1R；两键之间留 0.3R
+    { action: "bag", id: "bag", label: "背包", dx: -0.65, dy: 0.65, r: 0.55 },
+    { action: "character", id: "character", label: "角色", dx: -2.05, dy: 0.65, r: 0.55 },
+];
+
 /** 默认键位：InputMap 读取的完整输入表 */
 export const INPUT_BINDINGS: InputBindings = {
     keys: [
@@ -52,6 +72,8 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "interact", keys: ["E"] },          // 按住砍面前的树
         { action: "potion", keys: ["F"] },            // 喝药（1.7）
         { action: "map", keys: ["M"] },
+        { action: "bag", keys: ["I"] },               // 背包面板（2.7a，设计 19 §2.1）
+        { action: "character", keys: ["C"] },         // 角色面板（2.7a）
         { action: "debugFar", keys: ["G"] },
         { action: "debugPeak", keys: ["H"] },
         { action: "debugLayer1", keys: ["NUMBER_1"] },
@@ -63,5 +85,5 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "debugMsaa", keys: ["NUMBER_0"] },
     ],
     move: { up: ["W", "UP"], down: ["S", "DOWN"], left: ["A", "LEFT"], right: ["D", "RIGHT"] },
-    touch: TOUCH_BUTTONS,
+    touch: [...TOUCH_BUTTONS, ...TOP_RIGHT_BUTTONS],
 };
