@@ -14,6 +14,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { RANDOM_KIND, UNIT_DEFS } from "../src/data/Units.ts";
 import { DROP_TABLES, MAX_MAT_ENTRIES } from "../src/data/Drops.ts";
 import { MATERIALS } from "../src/data/Materials.ts";
+import { ENHANCE_MAX, ITEM_TEMPLATES, MAIN_OPTIONS, QUALITIES, QUALITY_ORDER, SLOTS, SLOT_IDS, STARTER_TEMPLATES } from "../src/data/Items.ts";
+import { AFFIX_STATS, PLAY_AFFIXES, STAT_AFFIXES, playAffixPool, statAffixPool } from "../src/data/Affixes.ts";
 
 /** 一个检查项 */
 export interface CheckItem {
@@ -84,6 +86,86 @@ register("掉落表 DROP_TABLES", () => {
       range(`${kind}.mats[${i}].count`, m.count, true);
     });
     if (t.mats.length > MAX_MAT_ENTRIES) errs.push(`${kind}：素材条目 ${t.mats.length} 个，超过 MAX_MAT_ENTRIES(${MAX_MAT_ENTRIES})`);
+  }
+  return errs;
+});
+
+// 物品表（data/Items.ts，任务 2.1）：品质系数和词条数随品质不减、主属性系数严格递增；模板 id 和键一致、部位存在、
+// 图标按 icon_<部位>_<两位序号> 命名且不重复；每个部位至少 2 个模板；主属性组合存在、基础值为正；开局模板存在
+register("物品表 ITEMS", () => {
+  const errs: string[] = [];
+  let prev: (typeof QUALITIES)[keyof typeof QUALITIES] | undefined;
+  for (const q of QUALITY_ORDER) {
+    const d = QUALITIES[q];
+    if (!d) { errs.push(`品质 ${q} 不在 QUALITIES 里`); continue; }
+    if (d.id !== q) errs.push(`品质 ${q}：id 字段是 "${d.id}"`);
+    if (!/^#[0-9A-F]{6}$/i.test(d.color)) errs.push(`品质 ${q}：颜色 ${d.color} 不是 #RRGGBB`);
+    for (const k of ["statAffixes", "playAffixes"] as const)
+      if (!(Number.isInteger(d[k]) && d[k] >= 0)) errs.push(`品质 ${q}.${k} 应为非负整数，现为 ${d[k]}`);
+    if (!(d.mainMul > 0)) errs.push(`品质 ${q}.mainMul 应为正数`);
+    if (prev) {
+      if (!(d.mainMul > prev.mainMul)) errs.push(`品质 ${q}：主属性系数 ${d.mainMul} 不大于 ${prev.id} 的 ${prev.mainMul}`);
+      if (d.statAffixes < prev.statAffixes) errs.push(`品质 ${q}：数值词条数少于 ${prev.id}`);
+      if (d.playAffixes < prev.playAffixes) errs.push(`品质 ${q}：玩法词条数少于 ${prev.id}`);
+    }
+    prev = d;
+  }
+  if (Object.keys(QUALITIES).length !== QUALITY_ORDER.length) errs.push("QUALITY_ORDER 和 QUALITIES 的条目数不一致");
+  for (const slot of SLOT_IDS) {
+    const sd = SLOTS[slot];
+    if (!sd || sd.id !== slot) { errs.push(`部位 ${slot} 不在 SLOTS 里或 id 不一致`); continue; }
+    if (!(sd.dropWeight > 0)) errs.push(`部位 ${slot}.dropWeight 应为正数`);
+    if (sd.mainOptions.length === 0) errs.push(`部位 ${slot} 没有主属性组合`);
+    for (const o of sd.mainOptions) if (!MAIN_OPTIONS[o]) errs.push(`部位 ${slot}：主属性组合 ${o} 不存在`);
+    const n = Object.values(ITEM_TEMPLATES).filter((t) => t.slot === slot).length;
+    if (n < 2) errs.push(`部位 ${slot} 只有 ${n} 个模板，阶段 2 至少 2 个`);
+  }
+  for (const [id, parts] of Object.entries(MAIN_OPTIONS))
+    for (const p of parts) if (!(isFinite(p.base) && p.base > 0)) errs.push(`主属性组合 ${id}.${p.stat} 的基础值应为正数`);
+  const icons = new Set<string>();
+  for (const [id, t] of Object.entries(ITEM_TEMPLATES)) {
+    if (t.id !== id) errs.push(`模板 ${id}：id 字段是 "${t.id}"`);
+    if (!t.name) errs.push(`模板 ${id}：缺少 name`);
+    if (!SLOTS[t.slot]) errs.push(`模板 ${id}：部位 ${t.slot} 不存在`);
+    if (!(t.icon.indexOf(`icon_${t.slot}_`) === 0 && /^icon_[a-z]+_\d{2}$/.test(t.icon))) errs.push(`模板 ${id}：图标 ${t.icon} 不符合 icon_${t.slot}_<两位序号>`);
+    if (icons.has(t.icon)) errs.push(`模板 ${id}：图标 ${t.icon} 重复`);
+    icons.add(t.icon);
+  }
+  for (const id of STARTER_TEMPLATES) if (!ITEM_TEMPLATES[id]) errs.push(`开局模板 ${id} 不存在`);
+  if (!(Number.isInteger(ENHANCE_MAX) && ENHANCE_MAX > 0)) errs.push(`ENHANCE_MAX 应为正整数`);
+  return errs;
+});
+
+// 词条表（data/Affixes.ts，任务 2.1）：id 和键一致、属性键合法、0 < min ≤ max、权重为正、部位存在；
+// 每个部位、每种主属性组合的词条池够最高品质抽（数值词条和玩法词条）
+register("词条表 AFFIXES", () => {
+  const errs: string[] = [];
+  for (const [id, d] of Object.entries(STAT_AFFIXES)) {
+    if (d.id !== id) errs.push(`词条 ${id}：id 字段是 "${d.id}"`);
+    if (!d.name) errs.push(`词条 ${id}：缺少 name`);
+    if (AFFIX_STATS.indexOf(d.stat) < 0) errs.push(`词条 ${id}：属性键 ${d.stat} 不在 AFFIX_STATS 里`);
+    if (!(isFinite(d.min) && isFinite(d.max) && d.min > 0)) errs.push(`词条 ${id}：min/max 应为正数`);
+    else if (d.min > d.max) errs.push(`词条 ${id}：min(${d.min}) > max(${d.max})`);
+    if (!(Number.isInteger(d.decimals) && d.decimals >= 0)) errs.push(`词条 ${id}：decimals 应为非负整数`);
+    if (!(d.weight > 0)) errs.push(`词条 ${id}：weight 应为正数`);
+    if (d.slots.length === 0 || d.slots.some((s) => !SLOTS[s])) errs.push(`词条 ${id}：部位列表为空或有未知部位`);
+  }
+  for (const [id, d] of Object.entries(PLAY_AFFIXES)) {
+    if (d.id !== id) errs.push(`玩法词条 ${id}：id 字段是 "${d.id}"`);
+    if (STAT_AFFIXES[id]) errs.push(`玩法词条 ${id}：和数值词条 id 重复`);
+    if (!d.name || !d.desc) errs.push(`玩法词条 ${id}：缺少 name 或 desc`);
+    if (!(d.weight > 0)) errs.push(`玩法词条 ${id}：weight 应为正数`);
+    if (d.slots.length === 0 || d.slots.some((s) => !SLOTS[s])) errs.push(`玩法词条 ${id}：部位列表为空或有未知部位`);
+  }
+  let maxStat = 0, maxPlay = 0;
+  for (const q of Object.values(QUALITIES)) { maxStat = Math.max(maxStat, q.statAffixes); maxPlay = Math.max(maxPlay, q.playAffixes); }
+  for (const slot of SLOT_IDS) {
+    for (const o of SLOTS[slot].mainOptions) {
+      const n = statAffixPool(slot, MAIN_OPTIONS[o].map((p) => p.stat)).length;
+      if (n < maxStat) errs.push(`部位 ${slot}（主属性 ${o}）：数值词条池 ${n} 条，少于品质最多的 ${maxStat} 条`);
+    }
+    const np = playAffixPool(slot).length;
+    if (np < maxPlay) errs.push(`部位 ${slot}：玩法词条池 ${np} 条，少于品质最多的 ${maxPlay} 条`);
   }
   return errs;
 });
