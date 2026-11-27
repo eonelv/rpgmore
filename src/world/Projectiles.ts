@@ -1,23 +1,24 @@
+import { Pool } from "../core/Pool";
+import { ARROW_FALLBACK_DAMAGE, ARROW_POOL_MAX, HEAVY_CHARGE_TIME, arrowFlightTime, hitRadiusOf } from "../data/Projectile";
+import { VelocityTracker, leadAim } from "./Aim";
 import { actorMaterial, arrowMesh } from "./Archer";
 import { MeshBuilder, RGB } from "./MeshBuilder";
 import { NavGrid } from "./NavGrid";
-import { ArrowTarget, ShotInfo, TargetSource } from "./Targets";
+import { Vec2 } from "./PathFinder";
+import { ArrowTarget, DamageResolver, HitInfo, ShotInfo, TargetSource } from "./Targets";
 import { CELL, Cell } from "./WorldConfig";
 import { groundY } from "./WorldGen";
 
 /** 箭和石头共用的重力加速度（米/秒²），调小了一些，弧线更好看 */
 const GRAVITY = 18;
 
-/** 箭：飞到目标用的时间 = ARROW_T0 + 水平距离 / ARROW_T_PER（秒），距离越远抛得越高 */
-const ARROW_T0 = 0.35;
-const ARROW_T_PER = 26;
+// 箭的飞行时间（ARROW_T0、ARROW_T_PER）、命中半径、兜底伤害移到 data/Projectile.ts（任务 1.5，计划修订 #18）
 /** 一支箭最多飞多久（没射中东西时） */
 const ARROW_MAX_AGE = 4;
 /** 飞行中的箭比手里的放大一些，远处也看得清 */
 const ARROW_SCALE = 1.5;
 /** 射中地面/树后插在上面停留的时间 */
 const STUCK_TIME = 1.5;
-const ARROW_DAMAGE = 1;
 /** 拖尾：每飞这么远撒一颗粒子 */
 const TRAIL_SPACING = 0.16;
 
@@ -261,41 +262,97 @@ function closestOnSegment(x0: number, y0: number, z0: number, dx: number, dy: nu
 
 interface Arrow extends Ballistic {
     node: Laya.MeshSprite3D;
-    /** 追踪的目标（射出时锁定的怪物）：每帧按它当前位置重新瞄准落点，弧线保持平滑 */
+    /** 追踪的目标（射出时锁定的怪物）：每帧按它当前位置和速度重新瞄准落点，弧线保持平滑。穿透一次后清空 */
     target: ArrowTarget | null;
     age: number;
     /** 离上一颗拖尾粒子飞了多远 */
     sinceTrail: number;
     /** > 0：已经插在地上/树上，倒计时结束后消失 */
     stuck: number;
+    /** fire 时有没有传 ShotInfo（没有时按 ARROW_FALLBACK_DAMAGE 算伤害、不穿透） */
+    hasShot: boolean;
+    /** 射击参数的副本（对象随箭复用；pierce 保持射出时的原值，交给 DamageResolver） */
+    shot: ShotInfo;
+    /** 还能穿透几个目标（每穿透一个减 1；Infinity = 全部） */
+    pierce: number;
+    /** 这支箭已经命中过的目标：穿透时不重复命中（数组随箭复用；一支箭命中的目标很少，线性查找即可） */
+    hits: ArrowTarget[];
 }
 
-/** 管理所有飞行中的箭：向上抛射的弧线、追踪、命中判定、粒子拖尾 */
+/** 管理所有飞行中的箭：向上抛射的弧线、追踪和预判、命中判定、穿透、伤害、粒子拖尾。箭走对象池，帧循环里不 new */
 export class ArrowManager {
     private arrows: Arrow[] = [];
     private q = new Laya.Quaternion();
     private scale = new Laya.Vector3(ARROW_SCALE, ARROW_SCALE, ARROW_SCALE);
     private step = [0, 0, 0];
-
-    constructor(private scene: Laya.Scene3D, private nav: NavGrid, private monsters: TargetSource,
-        private particles: ParticlePool) { }
+    /** segHit / firstHit 的结果：[线段上的位置 s（米）, 距离平方] */
+    private seg = [0, 0];
+    /** 交给 TargetSource.damage 的命中信息（复用同一个对象，接收方要保存时需自己复制） */
+    private hitInfo: HitInfo = { amount: 0, crit: false, heavy: false, dir: { x: 0, z: 0 } };
+    /** 目标速度估算（一阶预判用），每帧在 update 开头更新 */
+    private vel = new VelocityTracker<ArrowTarget>();
+    private tmpVel: Vec2 = { x: 0, z: 0 };
+    private tmpLead: Vec2 = { x: 0, z: 0 };
+    private pool: Pool<Arrow>;
 
     /**
-     * 从 from 抛射一支箭，落到 (tx,ty,tz)；target 不为空时落点会跟着它移动。
-     * shot 是射击参数（蓄力、穿透、倍率；计划修订 #53）：1.2 开始传入，1.5 实现之前忽略
+     * resolver：伤害公式（计划修订 #53），由 Game.ts 用 game/combat/Damage 实现后注入（构造参数或直接给字段赋值）；
+     * 为 null 时每箭 ARROW_FALLBACK_DAMAGE 点，保证注入之前游戏照常运行
+     */
+    constructor(private scene: Laya.Scene3D, private nav: NavGrid, private monsters: TargetSource,
+        private particles: ParticlePool, public resolver: DamageResolver | null = null) {
+        this.pool = new Pool<Arrow>({
+            create: () => {
+                const node = new Laya.MeshSprite3D(arrowMesh());
+                node.meshRenderer.sharedMaterial = actorMaterial();
+                node.meshRenderer.castShadow = false;
+                node.transform.localScale = this.scale;
+                this.scene.addChild(node);
+                return {
+                    node, pos: new Laya.Vector3(), vx: 0, vy: 0, vz: 0, tLeft: 0,
+                    target: null, age: 0, sinceTrail: 0, stuck: 0,
+                    hasShot: false, shot: { charge: 0, perfect: false, pierce: 0, skillMul: 1 }, pierce: 0, hits: [],
+                };
+            },
+            reset: a => {
+                a.node.active = false;
+                a.target = null;
+                a.hits.length = 0;
+            },
+            dispose: a => a.node.destroy(true),
+            max: ARROW_POOL_MAX,
+        });
+    }
+
+    /**
+     * 从 from 抛射一支箭，落到 (tx,ty,tz)；target 不为空时落点会跟着它移动，并按它的估算速度做一阶预判（设计 01 §3），
+     * 这时水平落点 tx、tz 改用预判点（ty 仍用传入的高度）。
+     * shot 是射击参数（蓄力、完美射击、穿透、倍率；计划修订 #53）。不传时按普通的一箭：伤害 ARROW_FALLBACK_DAMAGE、不穿透
      */
     fire(from: Laya.Vector3, tx: number, ty: number, tz: number, target: ArrowTarget | null, shot?: ShotInfo) {
-        const node = new Laya.MeshSprite3D(arrowMesh());
-        node.meshRenderer.sharedMaterial = actorMaterial();
-        node.meshRenderer.castShadow = false;
-        node.transform.localScale = this.scale;
-        this.scene.addChild(node);
-        const a: Arrow = {
-            node, pos: new Laya.Vector3(from.x, from.y, from.z), vx: 0, vy: 0, vz: 0, tLeft: 0,
-            target, age: 0, sinceTrail: 0, stuck: 0,
-        };
-        const t = ARROW_T0 + Math.hypot(tx - from.x, tz - from.z) / ARROW_T_PER;
-        aimAt(a, tx, ty, tz, t);
+        const a = this.pool.get();
+        a.node.active = true;
+        a.pos.setValue(from.x, from.y, from.z);
+        a.vx = a.vy = a.vz = 0;
+        a.target = target;
+        a.age = 0;
+        a.sinceTrail = 0;
+        a.stuck = 0;
+        a.hits.length = 0;
+        a.hasShot = !!shot;
+        if (shot) {
+            a.shot.charge = shot.charge;
+            a.shot.perfect = shot.perfect;
+            a.shot.pierce = shot.pierce;
+            a.shot.skillMul = shot.skillMul;
+            a.pierce = shot.pierce;
+        } else a.pierce = 0;
+        if (target && !target.dead) {
+            const lead = leadAim(from, target.pos, this.vel.velocityOf(target, this.tmpVel), arrowFlightTime, this.tmpLead);
+            tx = lead.x;
+            tz = lead.z;
+        }
+        aimAt(a, tx, ty, tz, arrowFlightTime(Math.hypot(tx - from.x, tz - from.z)));
         this.arrows.push(a);
         this.orient(a);
         // 离弦的闪光和一小团火花
@@ -304,7 +361,9 @@ export class ArrowManager {
         for (let i = 0; i < 8; i++) P.burst("spark", from.x, from.y, from.z, 3, 0.35, 0.28, 0.5, 3);
     }
 
+    /** 每帧调用，dt 用玩法 dt（Game.ts 的 gdt，实现计划 §3.1 第 11 条） */
     update(dt: number) {
+        this.vel.update(dt, this.monsters.targets);
         for (let i = this.arrows.length - 1; i >= 0; i--) {
             const a = this.arrows[i];
             if (a.stuck > 0) {
@@ -316,13 +375,21 @@ export class ArrowManager {
         }
     }
 
-    /** 飞一帧；返回 true = 这支箭该消失了（射中怪物或飞太久） */
+    /** 目标的估算速度（米/秒，按上一帧位置估算）写进 out 并返回。PlayerCombat 等需要预判时可以读 */
+    velocityOf(t: ArrowTarget, out: Vec2): Vec2 {
+        return this.vel.velocityOf(t, out);
+    }
+
+    /** 飞一帧；返回 true = 这支箭该消失了（射中怪物且不再穿透，或飞太久） */
     private fly(a: Arrow, dt: number): boolean {
         a.age += dt;
-        // 追踪：按目标当前位置、剩余时间重新算初速度（目标死了就按原来的抛物线飞）
+        // 追踪：按目标当前位置 + 速度 × 剩余时间重新算初速度（一阶预判）；目标死了就按原来的抛物线飞
         const t = a.target;
         if (t && t.dead) a.target = null;
-        else if (t && a.tLeft > dt) aimAt(a, t.pos.x, t.centerY, t.pos.z, a.tLeft);
+        else if (t && a.tLeft > dt) {
+            const v = this.vel.velocityOf(t, this.tmpVel);
+            aimAt(a, t.pos.x + v.x * a.tLeft, t.centerY, t.pos.z + v.z * a.tLeft, a.tLeft);
+        }
 
         const x0 = a.pos.x, y0 = a.pos.y, z0 = a.pos.z;
         const st = this.step;
@@ -331,32 +398,34 @@ export class ArrowManager {
         if (len < 1e-6) return a.age >= ARROW_MAX_AGE;
         const dx = st[0] / len, dy = st[1] / len, dz = st[2] / len;
 
-        // 这一帧飞过的线段上，最先碰到的怪物
-        let hit: ArrowTarget | null = null, hitS = len;
-        for (const m of this.monsters.targets) {
-            const [s, d2] = closestOnSegment(x0, y0, z0, dx, dy, dz, len, m.pos.x, m.centerY, m.pos.z);
-            const r = m.def.size * 0.6 + 0.2;
-            if (d2 <= r * r && s <= hitS) { hit = m; hitS = s; }
+        // 这一帧飞过的线段上按先后处理命中：还能穿透就继续往后找，用完就停在最后命中的位置
+        let from = 0, move = len, stopped = false;
+        for (; ;) {
+            const hit = this.firstHit(a, x0, y0, z0, dx, dy, dz, len, from);
+            if (!hit) break;
+            const hs = this.seg[0];
+            this.hitBurst(x0 + dx * hs, y0 + dy * hs, z0 + dz * hs);
+            a.hits.push(hit);
+            this.applyHit(a, hit);
+            if (a.pierce > 0) {
+                // 穿透：沿原轨迹继续飞，不再追踪（Infinity - 1 仍是 Infinity）
+                a.pierce--;
+                a.target = null;
+                from = hs;
+                continue;
+            }
+            stopped = true;
+            move = hs;
+            break;
         }
-        const move = hit ? hitS : len;
         const x1 = x0 + dx * move, y1 = y0 + dy * move, z1 = z0 + dz * move;
         this.trail(a, x0, y0, z0, dx, dy, dz, move);
         a.pos.setValue(x1, y1, z1);
         this.orient(a);
+        if (stopped) return true;
 
-        const P = this.particles;
-        if (hit) {
-            P.emit("glow", x1, y1, z1, 0, 0, 0, 0.22, 1.6);
-            for (let i = 0; i < 14; i++) P.burst("spark", x1, y1, z1, 7, 0.45, 0.35, 1, 6);
-            // 一圈水平散开的光团
-            for (let i = 0; i < 10; i++) {
-                const ang = (i / 10) * Math.PI * 2;
-                P.emit("glow", x1, y1, z1, Math.cos(ang) * 5, 0.3, Math.sin(ang) * 5, 0.3, 0.45);
-            }
-            this.monsters.damage(hit, ARROW_DAMAGE);
-            return true;
-        }
         if (blocked(this.nav, x1, y1, z1)) {
+            const P = this.particles;
             P.emit("glow", x1, y1, z1, 0, 0, 0, 0.15, 0.7);
             for (let i = 0; i < 6; i++) P.burst("spark", x1, y1, z1, 3.5, 0.3, 0.22, 1.5, 8);
             for (let i = 0; i < 3; i++) P.burst("dust", x1, y1 + 0.1, z1, 0.8, 0.6, 0.45, 0.6);
@@ -364,6 +433,69 @@ export class ArrowManager {
             return false;
         }
         return a.age >= ARROW_MAX_AGE;
+    }
+
+    /**
+     * 线段上 [from, len] 米范围内最先碰到的、这支箭还没命中过的活目标；命中位置写在 this.seg[0]。
+     * 同一位置的多个目标取后面的（和原来一致）
+     */
+    private firstHit(a: Arrow, x0: number, y0: number, z0: number, dx: number, dy: number, dz: number, len: number,
+        from: number): ArrowTarget | null {
+        let hit: ArrowTarget | null = null, hitS = len;
+        const list = this.monsters.targets, seg = this.seg;
+        for (let i = 0; i < list.length; i++) {
+            const m = list[i];
+            if (m.dead || a.hits.indexOf(m) >= 0) continue;
+            this.segHit(x0, y0, z0, dx, dy, dz, len, m.pos.x, m.centerY, m.pos.z);
+            const s = seg[0], r = m.hitRadius ?? hitRadiusOf(m.def.size);
+            if (seg[1] <= r * r && s >= from && s <= hitS) { hit = m; hitS = s; }
+        }
+        seg[0] = hitS;
+        return hit;
+    }
+
+    /** 算伤害并通知目标：有 resolver 和 ShotInfo 时走伤害公式，否则 ARROW_FALLBACK_DAMAGE */
+    private applyHit(a: Arrow, m: ArrowTarget) {
+        const h = this.hitInfo;
+        if (this.resolver && a.hasShot) {
+            const r = this.resolver(m, a.shot);
+            h.amount = r.amount;
+            h.crit = r.crit;
+        } else {
+            h.amount = ARROW_FALLBACK_DAMAGE;
+            h.crit = false;
+        }
+        // 重击：满蓄或完美射击（设计 01 §4；伤害数字、顿帧、击退 3 米按设计 01 §6 的"满蓄"列）
+        h.heavy = a.hasShot && (a.shot.perfect || a.shot.charge >= HEAVY_CHARGE_TIME);
+        // 箭当前的水平飞行方向（击退方向，不必归一化）
+        h.dir.x = a.vx;
+        h.dir.z = a.vz;
+        this.monsters.damage(m, h.amount, h);
+    }
+
+    /** 命中处的闪光、火花和一圈水平散开的光团（和原来一样） */
+    private hitBurst(x: number, y: number, z: number) {
+        const P = this.particles;
+        P.emit("glow", x, y, z, 0, 0, 0, 0.22, 1.6);
+        for (let i = 0; i < 14; i++) P.burst("spark", x, y, z, 7, 0.45, 0.35, 1, 6);
+        for (let i = 0; i < 10; i++) {
+            const ang = (i / 10) * Math.PI * 2;
+            P.emit("glow", x, y, z, Math.cos(ang) * 5, 0.3, Math.sin(ang) * 5, 0.3, 0.45);
+        }
+    }
+
+    /**
+     * 线段 p0 + d·s（s ∈ [0, len]，d 是单位向量）上离点 (px,py,pz) 最近的位置 s 和距离平方，写进 this.seg。
+     * 和 closestOnSegment 相同，但不新建数组（帧循环里每支箭、每个目标都要调用）
+     */
+    private segHit(x0: number, y0: number, z0: number, dx: number, dy: number, dz: number, len: number,
+        px: number, py: number, pz: number) {
+        const mx = px - x0, my = py - y0, mz = pz - z0;
+        let s = mx * dx + my * dy + mz * dz;
+        s = s < 0 ? 0 : s > len ? len : s;
+        const cx = mx - dx * s, cy = my - dy * s, cz = mz - dz * s;
+        this.seg[0] = s;
+        this.seg[1] = cx * cx + cy * cy + cz * cz;
     }
 
     /** 沿这一帧飞过的线段，每隔 TRAIL_SPACING 撒拖尾：一串紧贴箭尾的光团，偶尔飘出一颗火星 */
@@ -398,9 +530,12 @@ export class ArrowManager {
         a.node.transform.position = a.pos;
     }
 
+    /** 回收第 i 支箭：和最后一支交换后弹出（update 倒序遍历，交换过来的已经处理过），节点隐藏后放回池里 */
     private remove(i: number) {
-        this.arrows[i].node.destroy(true);
-        this.arrows.splice(i, 1);
+        const a = this.arrows[i];
+        this.arrows[i] = this.arrows[this.arrows.length - 1];
+        this.arrows.pop();
+        this.pool.release(a);
     }
 
     get count() { return this.arrows.length; }
