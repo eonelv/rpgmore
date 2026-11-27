@@ -5,7 +5,11 @@ import { CELL, CHUNK_SIZE, SEED, chunkKey } from "./WorldConfig";
 
 /** 一个刷怪点的数据（与编辑器组件分离，运行时和编辑器预览共用） */
 export interface SpawnInfo {
-    /** 唯一标识，用于防止重复生成 */
+    /**
+     * 唯一标识：编辑器里的节点名（editor/SpawnPoint.toInfo）。monsterKilled 的 spawnId、复活计时的存档键（2.6）。
+     * 节点改名后 id 就变了，存档里旧名字的复活计时作废（提前复活）；调整节点顺序、移动位置不影响。
+     * 重名或空名的刷怪点不计复活时间（game/actors/SpawnTimers）
+     */
     id: string;
     kind: string;
     /** 中心（世界坐标） */

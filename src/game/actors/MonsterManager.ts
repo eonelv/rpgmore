@@ -19,6 +19,13 @@
  * 1.10a 第 1 次复核后：每只怪每帧的名额申请和释放、主角倒地、即将命中时间交给 MonsterControl 的 ChaseDirector（纯逻辑，有测试）；
  * playerState、onWindup 仍然是这里的属性（转给 ChaseDirector），组装根的接线不变。
  * 用敌人 dt（实现计划 §3.1 第 11 条），由 Game.ts 传入。
+ *
+ * 任务 2.6（刷怪点复活，设计 09 §6）：
+ * - 刷出的怪记下来源刷怪点 spawnId 和序号，monsterKilled 事件带真实的 spawnId（野外随机怪为 null，计划修订 #22）
+ * - 刷怪点的怪被杀后记入 SpawnTimers（timers）；块加载和推迟补刷时跳过还没到复活时间的序号（plan），野外随机怪不受影响
+ * - 推迟补刷时重新 plan：复活时间到了会多出几只，放不下就继续推迟；全部还在计时就取消
+ * - 读档（timers.loads 变化）后的第一次 update：把读档前已经刷出、但存档里还在计时的怪直接收回（读档在块预热之后，实现计划 §3.1 第 12 条）
+ * - 复活计时用真实 dt，由组装根调用 timers.tick(dt)，不在这里的 update（敌人 dt）里推进
  */
 import { registerReadout } from "../../core/Debug";
 import { events } from "../../core/GameEvents";
@@ -41,6 +48,7 @@ import { Stats, monsterStats, playerStats } from "../combat/Stats";
 import { Monster, MonsterModel, createMonsterModel, makeMat } from "./Monster";
 import { ChunkSpawnGate } from "./MonsterBrain";
 import { ChaseDirector, MonsterPlayerState } from "./MonsterControl";
+import { SpawnTimers } from "./SpawnTimers";
 
 export type { MonsterPlayerState };
 
@@ -61,6 +69,10 @@ interface PlannedSpawn {
     pos: Vec2;
     home: Vec2;
     wander: number;
+    /** 来源刷怪点，野外随机怪为 null（2.6） */
+    spawnId: string | null;
+    /** 刷怪点里的序号，野外随机怪为 -1 */
+    slot: number;
 }
 
 /**
@@ -87,6 +99,10 @@ export class MonsterManager implements TargetSource {
     private planned: PlannedSpawn[] = [];
     /** 推迟后补刷的块数（DEBUG） */
     private refilled = 0;
+    /** 上一次检查时 timers 的读档次数：变化了就收回读档前刷出、但其实还在计时的怪（2.6） */
+    private seenLoads: number;
+    /** 读档后收回的怪物数（DEBUG） */
+    private purged = 0;
 
     /**
      * 主角的属性（怪物打主角时的防御方）。默认 1 级标准装；主角升级时由组装根更新（集成说明）。
@@ -121,14 +137,20 @@ export class MonsterManager implements TargetSource {
     private bites = 0;
     private tmpTarget: Vec2 = { x: 0, z: 0 };
 
+    /**
+     * @param timers 刷怪点复活计时（2.6）。组装根要把它注册进 SaveManager、每帧调用 tick(dt)（真实 dt）；
+     *   默认按 spawns.all 新建（spawns 要在这之前收集完）
+     */
     constructor(private scene: Laya.Scene3D, private nav: NavGrid, private paths: PathService,
-        private spawns: SpawnRegistry) {
+        private spawns: SpawnRegistry, readonly timers: SpawnTimers = new SpawnTimers(spawns.all)) {
+        this.seenLoads = timers.loads;
         this.director = new ChaseDirector((x, z) => nav.walkableWorld(x, z));
         this.telegraphs = new TelegraphPool(scene);
         this.unregister = registerReadout("怪物战斗", () =>
             `活跃 ${this.monsters.length}/${this.gate.max} 推迟块 ${this.gate.count} 补刷 ${this.refilled} ` +
             `追击 ${this.director.slots.count}/${this.director.slots.max} 排队 ${this.director.slots.waiting} 死亡中 ${this.dying.length} ` +
-            `扑咬命中 ${this.bites} 模型池 ${this.describeModels()} 预警圈 ${this.telegraphs.describe()}`);
+            `扑咬命中 ${this.bites} 模型池 ${this.describeModels()} 预警圈 ${this.telegraphs.describe()} ` +
+            `${this.timers.describe()} 读档收回 ${this.purged}`);
     }
 
     private matsFor(kind: string) {
@@ -156,13 +178,14 @@ export class MonsterManager implements TargetSource {
         return pool;
     }
 
-    private spawn(kind: string, pos: Vec2, home: Vec2, wanderRadius: number, originKey: number) {
+    private spawn(p: PlannedSpawn, originKey: number) {
+        const kind = p.kind;
         const m = this.matsFor(kind);
         const def = unitDef(kind);
         const stats = monsterStats(def, STAGE1_MONSTER_LEVEL);
         const model = this.modelPool(kind).get();
-        this.monsters.push(new Monster(model, pos, this.nav, kind, def, m.idle, m.chase, home, wanderRadius, originKey,
-            this.nextId++, stats, this.telegraphs));
+        this.monsters.push(new Monster(model, p.pos, this.nav, kind, def, m.idle, m.chase, p.home, p.wander, originKey,
+            this.nextId++, stats, this.telegraphs, p.spawnId, p.slot));
     }
 
     /** 回收一只怪：停下、隐藏，模型还回它那种怪物的池 */
@@ -172,7 +195,8 @@ export class MonsterManager implements TargetSource {
     }
 
     /**
-     * 算出这个块要刷的怪（写进 this.planned，返回数量）。完全由种子和导航网格决定（和 1.4 之前相同的公式）
+     * 算出这个块要刷的怪（写进 this.planned，返回数量）。位置完全由种子和导航网格决定（和 1.4 之前相同的公式）；
+     * 刷怪点里还没到复活时间的序号跳过（2.6），其余序号的位置不变。野外随机怪不看复活计时
      */
     private plan(cx: number, cz: number): number {
         const out = this.planned;
@@ -180,8 +204,9 @@ export class MonsterManager implements TargetSource {
         const points = this.spawns.inChunk(cx, cz);
         for (const s of points) {
             for (let i = 0; i < s.count; i++) {
+                if (this.timers.blocked(s.id, i)) continue;
                 const pos = spawnPosition(s, i, this.nav);
-                if (pos) out.push({ kind: s.kind, pos, home: { x: s.x, z: s.z }, wander: Math.max(2, s.radius) });
+                if (pos) out.push({ kind: s.kind, pos, home: { x: s.x, z: s.z }, wander: Math.max(2, s.radius), spawnId: s.id, slot: i });
             }
         }
         if (points.some(s => s.clearRandom)) return out.length;
@@ -193,14 +218,15 @@ export class MonsterManager implements TargetSource {
             const p = this.nav.nearestWalkable(gx, gz, 6);
             if (!p) continue;
             const pos = { x: (p.gx + 0.5) * CELL, z: (p.gz + 0.5) * CELL };
-            out.push({ kind: RANDOM_KIND, pos, home: pos, wander: 14 });
+            out.push({ kind: RANDOM_KIND, pos, home: pos, wander: 14, spawnId: null, slot: -1 });
         }
         return out.length;
     }
 
     /**
      * 块加载时刷怪。活跃怪物已经接近上限、放不下整块时先不刷，记为推迟（设计 23 §3"远处的块先不生成"；
-     * 块按近的先加载，所以推迟的是远处的块），之后有空位时在 update 里补刷
+     * 块按近的先加载，所以推迟的是远处的块），之后有空位时在 update 里补刷。
+     * 刷怪点的怪全部还在复活计时（且没有野外怪）时 n = 0，这个块什么都不刷，也不推迟（2.6）
      */
     spawnForChunk(cx: number, cz: number) {
         const key = chunkKey(cx, cz);
@@ -210,7 +236,7 @@ export class MonsterManager implements TargetSource {
             this.gate.defer(cx, cz, key, n);
             return;
         }
-        for (const s of this.planned) this.spawn(s.kind, s.pos, s.home, s.wander, key);
+        for (const s of this.planned) this.spawn(s, key);
     }
 
     /** 回收这个块生成的怪物（按出生块，追击跑远的怪物、死亡动画中的怪物也一起回收）；推迟中的块直接取消 */
@@ -234,19 +260,42 @@ export class MonsterManager implements TargetSource {
         }
     }
 
-    /** 有空位时补刷一个推迟的块（离主角最近、放得下的） */
+    /**
+     * 有空位时补刷一个推迟的块（离主角最近、放得下的）。推迟期间复活计时可能到了（多出几只），所以重新 plan（2.6）：
+     * 一只都没有了就取消；重新算的数量放不下就更新推迟数量、这一帧不刷
+     */
     private refill(player: Vec2) {
         if (this.gate.count === 0) return;
         const d = this.gate.nearest(this.monsters.length, player.x / CHUNK_SIZE, player.z / CHUNK_SIZE);
         if (!d) return;
+        const n = this.plan(d.cx, d.cz);
+        if (n === 0) { this.gate.drop(d.key); return; }
+        if (!this.gate.admit(this.monsters.length, n)) { this.gate.defer(d.cx, d.cz, d.key, n); return; }
         this.gate.drop(d.key);
-        this.plan(d.cx, d.cz);
-        for (const s of this.planned) this.spawn(s.kind, s.pos, s.home, s.wander, d.key);
+        for (const s of this.planned) this.spawn(s, d.key);
         this.refilled++;
+    }
+
+    /**
+     * 读档之后（timers.loads 变了）：收回读档前已经刷出来、但存档里还在复活计时的怪（2.6）。
+     * 组装根的块预热在读档之前，那时还不知道哪些刷怪点在计时。收回不发事件、不算击杀
+     */
+    private purgeAfterLoad() {
+        if (this.timers.loads === this.seenLoads) return;
+        this.seenLoads = this.timers.loads;
+        for (let i = this.monsters.length - 1; i >= 0; i--) {
+            const m = this.monsters[i];
+            if (!this.timers.blocked(m.spawnId, m.spawnSlot)) continue;
+            this.director.remove(m.id);
+            this.recycle(m);
+            this.monsters.splice(i, 1);
+            this.purged++;
+        }
     }
 
     /** 每帧更新（敌人 dt）：分配追击名额、推进怪物（ChaseDirector）、处理攻击、播死亡动画 */
     update(dt: number, player: Vec2) {
+        this.purgeAfterLoad();
         this.refill(player);
         for (const m of this.monsters) {
             const act = this.director.step(m, dt, player, this.paths);
@@ -287,7 +336,8 @@ export class MonsterManager implements TargetSource {
 
     /**
      * 对怪物造成伤害（TargetSource.damage）。hit 是 1.5 之后的命中详情（暴击、满蓄、方向），填进事件给 1.3 的命中反馈。
-     * 打死则开始死亡动画、从 monsters 移到 dying（打死的怪物在它出生的块重新加载时会再刷出来）
+     * 打死则开始死亡动画、从 monsters 移到 dying。刷怪点的怪记入复活计时（2.6，5 分钟内块重新加载也不刷）；
+     * 野外随机怪在它出生的块重新加载时会再刷出来
      */
     damage(m: Monster, amount: number, hit?: HitInfo) {
         if (m.dead) return;
@@ -303,9 +353,9 @@ export class MonsterManager implements TargetSource {
         m.die(dir);
         this.dying.push(m);
         this.kills++;
-        // spawnId：Monster 目前不记录来自哪个刷怪点，暂时一律为 null（见 docs/进度/0.3.md 已知问题）
+        this.timers.killed(m.spawnId, m.spawnSlot);
         events.emit("monsterKilled", {
-            kind: m.kind, spawnId: null, pos: { x: m.pos.x, z: m.pos.z },
+            kind: m.kind, spawnId: m.spawnId, pos: { x: m.pos.x, z: m.pos.z },
             level: m.stats.level, elite: STAGE1_ELITE, dmg: amount, crit, heavy, charged, id: m.id, dir,
         });
     }

@@ -99,6 +99,21 @@ export const UNREACHABLE_REPROVOKE_MAX = 1;
 /** 每种怪物最多保留多少个空闲模型（个），多出来的销毁。1.10a 定：高档活跃上限 60 的一半 */
 export const MONSTER_POOL_FREE_MAX = 30;
 
+// ---- 刷怪点复活（设计 09 §6，任务 2.6） ----
+
+/**
+ * 刷怪点的怪被杀后多久复活（秒，按游玩时间累计，离线不计；见 game/actors/SpawnTimers.ts）。
+ * 设计 09 §6"刷怪点被清空后，现实 5 分钟复活"。每杀一只重新计时，到时间后这个刷怪点被杀的怪全部复活
+ */
+export const SPAWN_RESPAWN_SECONDS = 300;
+/** 存档里剩余时间保留的小数位（10 = 0.1 秒），向上取整，读档后不会提前复活。2.6 定 */
+export const SPAWN_SAVE_PRECISION = 10;
+/**
+ * 存档最多记多少个计时中的刷怪点（个），超过时只存最近击杀的。设计 17 §2 刷怪一项 2 KB：
+ * 一条约 40~60 字节（10 字左右的节点名、3~5 只怪），32 条约 1.3~2 KB。2.6 定
+ */
+export const SPAWN_SAVE_MAX = 32;
+
 // ---- 模型的表现（原 game/actors/Monster.ts 里的字面量，1.10a 移到这里，数值不变） ----
 
 /** 挨打抖动的最大形变（比例）：刚挨打时横向放大、纵向压扁这么多，HIT_SHAKE 秒内回到 1 */

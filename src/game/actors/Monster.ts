@@ -20,6 +20,8 @@
  * - 寻路结果、"有没有走到最近处"、回家路径走完，由 MonsterControl 的 ReachTracker 记录和判断（第一次走到最近处后才开始计徘徊）
  * - 回家的回血和到家判定改为调用 MonsterControl 的 returnStep；回家路径走完就算到家（出生点不可走时停在最近处），不再每 0.4 秒重试
  * - 名额、即将命中时间由 MonsterControl 的 ChaseDirector 驱动（MonsterManager 调用它）
+ *
+ * 2.6：记录来源刷怪点 spawnId 和序号 spawnSlot（monsterKilled 事件和复活计时，见 SpawnTimers）。
  */
 import {
     BITE_LUNGE, BITE_LUNGE_TIME, CHASE_MOVED2, CHASE_REPATH, CHASE_STOP, DEATH_END_SCALE, DEATH_SINK, DEATH_TILT_DEG, DEATH_TILT_PART, DEATH_TIME,
@@ -168,7 +170,11 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         readonly id: number,
         /** 战斗属性（game/combat/Stats 的 monsterStats） */
         readonly stats: Readonly<Stats>,
-        private telegraphs: TelegraphPool) {
+        private telegraphs: TelegraphPool,
+        /** 来自哪个刷怪点（SpawnInfo.id，计划修订 #22）；野外随机怪为 null。monsterKilled 事件和复活计时用（2.6） */
+        readonly spawnId: string | null = null,
+        /** 是这个刷怪点的第几只（spawnPosition 的序号 i）；野外随机怪为 -1（2.6） */
+        readonly spawnSlot = -1) {
         prepareModel(model, matIdle);
         super(model.root, pos, def.speed, nav);
         this.body = model.body;
