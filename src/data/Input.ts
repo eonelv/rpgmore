@@ -10,7 +10,7 @@
 import type { InputAction, InputBindings } from "../core/InputMap";
 
 /** 屏幕右下角操作区的按钮 id（位置和外观在 ui/TouchControls） */
-export type TouchButtonId = "attack" | "chop" | "far" | "peak" | "dodge";
+export type TouchButtonId = "attack" | "chop" | "far" | "peak" | "dodge" | "potion";
 
 /** 一个触屏按钮：按下触发的动作、按钮 id、按钮上的文字 */
 export interface TouchButtonDef {
@@ -37,6 +37,9 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     { action: "debugFar", id: "far", label: "去远方", dx: 0.05, dy: -2.2, r: 0.62 },
     // 翻滚（1.2，批次 B 接线加入）：设计 19 §2.2 的草图放在攻击键下方，但攻击键离屏幕下边只有 1.5R、放不下，改放在砍树键和去山顶键左侧（计划修订 #61）
     { action: "dodge", id: "dodge", label: "翻滚", dx: -2.9, dy: -0.85, r: 0.55 },
+    // 喝药（1.7）：放在去山顶键和去远方键上方。按上面的位置逐个算过：和所有按钮的间隔 ≥ 0.31R（最近的是去远方 0.31R、去山顶 0.33R），
+    // 向上离攻击键中心 3.55R，竖屏和横屏都在屏幕内（攻击键中心离下边 1.5R，屏幕短边 = 10R）
+    { action: "potion", id: "potion", label: "药", dx: -1.2, dy: -3.0, r: 0.55 },
 ];
 
 /** 默认键位：InputMap 读取的完整输入表 */
@@ -47,7 +50,7 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "dodge", keys: ["SPACE"] },         // 翻滚（1.2）
         { action: "sprint", keys: ["SHIFT"] },        // 按住冲刺，消耗灵息（1.2）
         { action: "interact", keys: ["E"] },          // 按住砍面前的树
-        { action: "potion", keys: ["F"] },            // 喝药（阶段 1 实现，现在只提示）
+        { action: "potion", keys: ["F"] },            // 喝药（1.7）
         { action: "map", keys: ["M"] },
         { action: "debugFar", keys: ["G"] },
         { action: "debugPeak", keys: ["H"] },

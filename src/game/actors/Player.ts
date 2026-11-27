@@ -1,13 +1,16 @@
 /**
- * 主角：卡通弓手。射箭动作的时间轴、血量和回血（由 0.2 从 world/Actors.ts 拆出）。
+ * 主角：卡通弓手。射箭动作的时间轴、生命和死亡状态（由 0.2 从 world/Actors.ts 拆出）。
  *
  * 1.2 加入蓄力（ChargeTimer）、翻滚和极限闪避（DodgeControl）、灵息（Stamina）。规则在同目录的纯逻辑类里，这里只做状态切换和动作姿势。
  * 动作状态：普攻（atkT：拉弓 → 放箭 → 后摇）、蓄力（charge：举弓拉满并保持，可以慢走）、翻滚（dodge.motion），三者互斥。
  * - 翻滚可以取消普攻后摇和蓄力；拉弓（放箭之前）按翻滚先缓冲，放箭后马上翻（设计 01 §5"可以取消普攻后摇"）。设计里"不能取消技能"一条要等技能系统（任务 3.5）上线后再加。
  * - 时间：animate、dodgeStep 用玩法 dt（gdt）；即将命中的敌方攻击按敌人的时间倒计时（tickIncoming(edt)；组装根没接时退回 gdt）
+ *
+ * 1.7：生命扣到 0 时死亡（不再保底 1 点）。死亡中所有动作锁定：不能移动（moveFree、advance 不动）、射击、蓄力、翻滚，
+ * 也不再受伤；模型向后倒下。回血、药瓶、生命上限随等级、死亡惩罚和复活的时机都在 PlayerLife，这里只提供 dead 状态和 revive()。
  */
 import { events } from "../../core/GameEvents";
-import { ATTACK_FIRE, ATTACK_HOLD, ATTACK_RAISE, ATTACK_TIME, CHARGE_FULL_TIME, PLAYER_SPEED, REGEN_DELAY, REGEN_RATE } from "../../data/Player";
+import { ATTACK_FIRE, ATTACK_HOLD, ATTACK_RAISE, ATTACK_TIME, CHARGE_FULL_TIME, PLAYER_SPEED } from "../../data/Player";
 import { ArcherModel, DRAW_MAX } from "../../world/Archer";
 import { Mover } from "../../world/Mover";
 import { NavGrid } from "../../world/NavGrid";
@@ -18,14 +21,23 @@ import { ChargeTimer, PlayerShot, shotFromCharge } from "./Charge";
 import { DodgeControl, DodgeStart } from "./Dodge";
 import { Stamina } from "./Stamina";
 
-// 生命、回血、移动速度、射箭节奏是玩法数值，0.4 移到 data/Player.ts
+// 移动速度、射箭节奏是玩法数值，0.4 移到 data/Player.ts
+
+/** 死亡时模型向后倒下的角度（度，绕本地 X 轴；表现参数） */
+const FALL_ANGLE = -90;
+/** 倒下用时（秒；表现参数） */
+const FALL_TIME = 0.3;
 
 /** 主角：卡通弓手 */
 export class Player extends Mover {
-    /** 生命上限（点）：1 级标准装 300（设计 02 §3，计划修订 #52，任务 1.4）。升级后的上限在 1.7 处理 */
-    readonly maxHp = playerStats(1).maxHp;
+    /** 生命上限（点）：1 级标准装 300（设计 02 §3，任务 1.4）。1.7 起由 PlayerLife.refresh 按等级设置（playerStats(level).maxHp） */
+    maxHp = playerStats(1).maxHp;
+    /** 当前生命（点，0 ~ maxHp）。回血、喝药由 PlayerLife 写 */
     hp = this.maxHp;
-    private sinceHurt = 0;
+    /** 已死亡（1.7）：hurt 扣到 0 时为 true，revive 后为 false */
+    private _dead = false;
+    /** 死后过了多久（秒，倒下动画用） */
+    private deadT = 0;
     private model: ArcherModel;
     /** 射箭动作进行到第几秒；< 0 = 没在射箭 */
     private atkT = -1;
@@ -66,8 +78,11 @@ export class Player extends Mover {
         this.lastZ = pos.z;
     }
 
-    /** 现在能不能开始射下一箭（普攻动作、蓄力、翻滚中都不能） */
-    get canAttack() { return this.atkT < 0 && !this.charge.active && !this.dodge.motion.active; }
+    /** 现在能不能开始射下一箭（普攻动作、蓄力、翻滚中、死亡后都不能） */
+    get canAttack() { return !this._dead && this.atkT < 0 && !this.charge.active && !this.dodge.motion.active; }
+
+    /** 已死亡（1.7；HUD 读，计划修订 #64 的 HudPlayerView.dead） */
+    get dead() { return this._dead; }
 
     /** 正在拉弓（普攻的箭还没射出去）：这段时间站在原地不能移动 */
     get drawing() { return this.atkT >= 0 && this.atkT < ATTACK_FIRE; }
@@ -86,14 +101,48 @@ export class Player extends Mover {
     get incomingCount() { return this.dodge.incoming.count; }
 
     /**
-     * 被打中：扣 damage 点血（怪物按 Damage.calc 算好的伤害，任务 1.4），但不会死（死亡在 1.7）。
-     * 每次调用都 emit playerHurt（血已经是 1 时 dmg 为 0，闪红照常）
+     * 被打中：扣 damage 点血（怪物按 Damage.calc 算好的伤害，任务 1.4）。扣到 0 时死亡（1.7）：打断蓄力、普攻、翻滚，放弃寻路路径。
+     * 活着时每次调用都 emit playerHurt（PlayerLife 监听它重置脱战计时，hpAfter 为 0 时开始死亡流程）；已经死了的不再受伤、不发事件
      */
     hurt(damage: number) {
+        if (this._dead) return;
         const before = this.hp;
-        this.hp = Math.max(1, this.hp - damage);
-        this.sinceHurt = 0;
+        this.hp = Math.max(0, this.hp - (damage > 0 ? damage : 0));   // 负数、NaN 按 0 处理
+        if (this.hp <= 0) this.die();
         events.emit("playerHurt", { dmg: before - this.hp, hpAfter: this.hp });
+    }
+
+    /**
+     * 在 (x, z) 复活（PlayerLife 在倒地结束时调用）：生命、灵息回满，站起来，解除死亡状态。
+     * 寻路标记由组装根在 PlayerLife.onRevive 里取消
+     */
+    revive(x: number, z: number) {
+        this._dead = false;
+        this.deadT = 0;
+        this.hp = this.maxHp;
+        this.stamina.value = this.stamina.max;
+        // 倒地期间怪物照样会预告攻击，复活时清掉，免得一复活就误判极限闪避
+        this.dodge.incoming.clear();
+        this.cancelPath();
+        this.finalTarget = null;
+        this.pos.x = x;
+        this.pos.z = z;
+        this.lastX = x;
+        this.lastZ = z;
+        this.model.root.transform.localRotationEulerX = 0;
+        this.syncNode();
+    }
+
+    /** 死亡中不能自由移动（WASD、摇杆、翻滚位移都走这里） */
+    moveFree(dx: number, dz: number) {
+        if (this._dead) return;
+        super.moveFree(dx, dz);
+    }
+
+    /** 死亡中不沿路径走（返回 false = 没走到终点，PlayerMovement 不会续接分段寻路） */
+    advance(dt: number): boolean {
+        if (this._dead) return false;
+        return super.advance(dt);
     }
 
     /** 身体中心的高度（石头的命中判定用） */
@@ -156,6 +205,7 @@ export class Player extends Mover {
      * 开始翻滚时取消蓄力和普攻后摇；有敌方攻击在 0.15 秒内命中时是极限闪避（下一箭必暴击，并调用 onPerfectDodge）
      */
     requestDodge(): DodgeStart {
+        if (this._dead) return "busy";
         let dx = this.moveDirX, dz = this.moveDirZ;
         if (!dx && !dz) { dx = Math.sin(this.heading); dz = Math.cos(this.heading); }
         const r = this.dodge.tryStart(dx, dz, this.drawing);
@@ -208,8 +258,13 @@ export class Player extends Mover {
         this.lastX = this.pos.x;
         this.lastZ = this.pos.z;
 
-        this.sinceHurt += dt;
-        if (this.sinceHurt >= REGEN_DELAY && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + REGEN_RATE * dt);
+        // 1.7：死亡中只播倒下（绕本地 X 轴向后倒，FALL_TIME 秒倒平），不推进任何动作
+        if (this._dead) {
+            this.deadT += dt;
+            this.model.root.transform.localRotationEulerX = FALL_ANGLE * Math.min(1, this.deadT / FALL_TIME);
+            this.model.pose(dt, false, 0, 0, false);
+            return false;
+        }
 
         // 1.2：灵息恢复、翻滚缓冲、即将命中的攻击（组装根没接敌人时间时用 gdt）
         this.stamina.update(dt);
@@ -250,6 +305,22 @@ export class Player extends Mover {
         }
         this.model.pose(dt, moving, aim, draw, nocked);
         return fired;
+    }
+
+    /** 生命扣到 0：进入死亡状态，打断所有动作 */
+    private die() {
+        this._dead = true;
+        this.deadT = 0;
+        this.charge.stop();
+        this.atkT = -1;
+        this.fireNow = false;
+        this.shotChargeT = 0;
+        this.nextCrit = false;
+        this.dodge.motion.cancel();
+        this.dodge.clearBuffer();
+        this.dodge.incoming.clear();
+        this.cancelPath();
+        this.finalTarget = null;
     }
 
     /** 箭离弦的世界坐标 */

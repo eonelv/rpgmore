@@ -318,6 +318,8 @@ export function outerTierLevel(t: number): number {
 export const DEATH_GOLD_LOSS = 0.1;
 /** 死亡地点"遗落标记"的保留时长（秒，10 分钟），设计 02 §8 */
 export const DEATH_MARKER_SECONDS = 10 * 60;
+/** 主角走到遗落标记这个距离内（米，水平距离）自动拾回金币。设计 02 §8 只写"跑回去拾取"，3 米和掉落物的拾取半径（data/Drops 的 PICKUP_RADIUS）一致（任务 1.7） */
+export const DEATH_MARKER_PICKUP_RADIUS = 3;
 
 /** 死亡失去的金币（向下取整，保证不会扣成负数），设计 02 §8 */
 export function deathGoldLoss(gold: number): number {

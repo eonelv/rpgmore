@@ -1,7 +1,7 @@
 /**
  * 主角的输入分发：把 InputMap 的动作接到各系统（由 0.3 从 Main.ts 拆出；0.6 按设计 19 §2.1、计划修订 #36 改键位）。
  * - 每帧轮询：按住 interact（E / 砍树按钮）连续砍；按住 attack（J）或按住鼠标左键（点在 3D 世界里按下的）连续射箭
- * - 按下：debugFar（G / 去远方）、debugPeak（H / 去山顶）、map（M）；potion（F）先空实现，只提示一次
+ * - 按下：debugFar（G / 去远方）、debugPeak（H / 去山顶）、map（M）；potion（F / 手机药按钮）喝药（1.7，转给 potions.drinkPotion）
  * - 1.2：dodge（空格 / 翻滚按钮）翻滚；charge（按住 K / 手机攻击键）蓄力，松开发射（< 0.3 秒按普攻）；
  *   鼠标左键每次按下至少射一箭（计划修订 #42：按下和松开在同一帧也射；正在射箭、翻滚时先记住，能射时马上射）。
  *   sprint（Shift）由 PlayerMovement 轮询
@@ -10,7 +10,7 @@
  * - 滚轮、拖动、双指缩放 → 镜头
  * 小地图属于 ui/，这里只认 MapControl 结构，不 import ui/。
  */
-import { InputAction, InputMap } from "../../core/InputMap";
+import { InputMap } from "../../core/InputMap";
 import { CameraRig } from "../../world/CameraRig";
 import { Vec2 } from "../../world/PathFinder";
 import { CELL } from "../../world/WorldConfig";
@@ -26,16 +26,17 @@ export interface MapControl {
     toggle(): void;
 }
 
-/** 阶段 1 才实现的动作：按下时只提示一次，不改任何游戏状态 */
-const PENDING_HINTS: [InputAction, string][] = [
-    ["potion", "喝药将在阶段 1 实现"],
-];
+/** 喝药（game/actors/PlayerLife 满足它） */
+export interface PotionDrinker {
+    /** 喝一格药；不能喝（没药、满血、死亡中）返回 false */
+    drinkPotion(): boolean;
+}
 
 export class PlayerInput {
     /** 这次按住的鼠标左键是在 3D 世界里按下的（按在地图或 DEBUG 面板上的不算射击） */
     private shooting = false;
-    /** 已经提示过的未实现动作 */
-    private hinted = new Set<InputAction>();
+    /** 喝药（1.7）：组装根设为 PlayerLife（`playerInput.potions = life`）；为 null 时按 F 什么都不做 */
+    potions: PotionDrinker | null = null;
     /** 鼠标左键按下过、还没射出这一箭（计划修订 #42） */
     private clickPending = false;
     /** 蓄力键按下过（KEY_DOWN / 按钮按下的一瞬间）：这一帧即使已经松开也先开始蓄力，保证点按也能射出 */
@@ -57,7 +58,7 @@ export class PlayerInput {
         input.bind("map", this, () => map.toggle());
         input.bind("dodge", this, () => combat.dodge());
         input.bind("charge", this, () => { this.chargePressed = true; });
-        for (const [action, hint] of PENDING_HINTS) input.bind(action, this, () => this.hintOnce(action, hint));
+        input.bind("potion", this, () => { if (this.potions) this.potions.drinkPotion(); });
     }
 
     /** 每帧轮询按住的动作（顺序和原来一样：先砍树，后射箭；1.2 的蓄力放在射箭之后） */
@@ -97,12 +98,6 @@ export class PlayerInput {
         if (mapHit) { this.navigator.walkTo(mapHit); return; }
         this.shooting = true;
         this.clickPending = true;
-    }
-
-    private hintOnce(action: InputAction, hint: string) {
-        if (this.hinted.has(action)) return;
-        this.hinted.add(action);
-        console.log(`[输入] ${hint}`);
     }
 
     /** 手机轻点 / 鼠标右键：(x, y) 是舞台坐标 */
