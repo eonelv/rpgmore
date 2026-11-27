@@ -17,6 +17,13 @@ function seq(...vals: number[]): () => number {
 }
 /** 不暴击（0.99 ≥ 任何暴击率）、不浮动（0.5 → ×1） */
 const NO_CRIT_NO_VAR = () => seq(0.99, 0.5);
+/**
+ * 标准装（同级蓝装 +5：攻击 ×1.6、生命 ×1.5、防御 ×2，设计 02 §3）。2.2 删掉了 playerStats 的默认标准装（计划修订 #82），
+ * 按标准装校准的用例显式传它；字面量，不从 data/ import（计划修订 #51）
+ */
+const STD_GEAR = { atk: 1.6, hp: 1.5, def: 2 };
+/** 标准装的玩家（阶段 1 的默认） */
+const stdPlayer = (level: number) => playerStats(level, STD_GEAR);
 /** 标准普通怪的倍数 */
 const STD_MONSTER = { hpMul: 1, atkMul: 1 };
 
@@ -30,8 +37,8 @@ function mk(p: Partial<Stats>): Stats {
 
 // ── Stats ──
 
-test("Stats：1 级玩家（阶段 1 标准装）生命 300、攻击 32、防御 36（设计 02 §3 表）", () => {
-    const s = playerStats(1);
+test("Stats：1 级玩家（标准装）生命 300、攻击 32、防御 36（设计 02 §3 表）", () => {
+    const s = stdPlayer(1);
     assert.equal(s.level, 1);
     assert.equal(s.maxHp, 300);
     near(s.atk, 32, 1e-9);
@@ -44,7 +51,7 @@ test("Stats：1 级玩家（阶段 1 标准装）生命 300、攻击 32、防御
 });
 
 test("Stats：20 级玩家标准装 攻击 81、生命 758、防御 720（设计 02 §3 表，±1）", () => {
-    const s = playerStats(20);
+    const s = stdPlayer(20);
     near(s.atk, 81, 1);
     near(s.maxHp, 758, 1);
     assert.equal(s.def, 720);
@@ -58,7 +65,7 @@ test("Stats：指定装备系数（1 级白装 ×1.3：攻击 26、生命 260）
 });
 
 test("Stats：按设计 02 §2 上限截断", () => {
-    const s = playerStats(1, undefined, { critRate: 1, attackSpeed: 2, moveSpeed: 1, cdr: 1, mastery: 5000 });
+    const s = playerStats(1, STD_GEAR, { critRate: 1, attackSpeed: 2, moveSpeed: 1, cdr: 1, mastery: 5000 });
     assert.equal(s.critRate, 0.75);
     assert.equal(s.attackSpeed, 0.5);
     assert.equal(s.moveSpeed, 0.2);
@@ -70,6 +77,13 @@ test("Stats：按设计 02 §2 上限截断", () => {
     assert.equal(neg.attackSpeed, 0);
     assert.equal(neg.cdr, 0);
     assert.equal(neg.mastery, 0);
+});
+
+test("Stats：playerStats 默认裸装 ×1（2.2 删除默认标准装）：1 级攻击 20、生命 200、防御 18", () => {
+    const s = playerStats(1);
+    near(s.atk, 20, 1e-9);
+    assert.equal(s.maxHp, 200);
+    assert.equal(s.def, 18);
 });
 
 // ── 怪物属性工厂 ──
@@ -121,7 +135,7 @@ test("Player：射程 28 米、脱战 5 秒后每秒 3%（设计 01 §3、§8）
 // ── Damage.calc ──
 
 test("Damage：1 级玩家打 1 级狼，不暴击不浮动 = 32；狼要 4 箭（102 / 32 = 3.19）", () => {
-    const r = calc({ attacker: playerStats(1), defender: monsterStats(UNIT_DEFS.wolf), side: "playerHitsMonster", rand: NO_CRIT_NO_VAR() });
+    const r = calc({ attacker: stdPlayer(1), defender: monsterStats(UNIT_DEFS.wolf), side: "playerHitsMonster", rand: NO_CRIT_NO_VAR() });
     assert.equal(r.amount, 32);
     assert.equal(r.crit, false);
     assert.equal(r.levelFactor, 1);
@@ -150,7 +164,7 @@ test("Damage：元素克制倍数只在元素伤害时生效", () => {
 
 test("Damage：1 级狼打 1 级玩家 = 25.8 × (1 − 36/276) = 22.43 → 22", () => {
     // 减伤 = 36 / (36 + 40 × 1 + 200) = 0.13043
-    const r = calc({ attacker: monsterStats(UNIT_DEFS.wolf), defender: playerStats(1), side: "monsterHitsPlayer", rand: NO_CRIT_NO_VAR() });
+    const r = calc({ attacker: monsterStats(UNIT_DEFS.wolf), defender: stdPlayer(1), side: "monsterHitsPlayer", rand: NO_CRIT_NO_VAR() });
     near(r.reduction, 36 / 276, 1e-12);
     near(r.raw, 6192 / 276, 1e-9);
     assert.equal(r.amount, 22);
@@ -158,7 +172,7 @@ test("Damage：1 级狼打 1 级玩家 = 25.8 × (1 − 36/276) = 22.43 → 22",
 });
 
 test("Damage：暴击判定 rand < 暴击率，暴击 ×1.5", () => {
-    const a = playerStats(1), d = monsterStats(STD_MONSTER);
+    const a = stdPlayer(1), d = monsterStats(STD_MONSTER);
     const c = calc({ attacker: a, defender: d, side: "playerHitsMonster", rand: seq(0.04, 0.5) });
     assert.equal(c.crit, true);
     assert.equal(c.amount, 48);
@@ -172,7 +186,7 @@ test("Damage：暴击判定 rand < 暴击率，暴击 ×1.5", () => {
 
 test("Damage：每次 calc 正好消耗 2 个随机数（先暴击后浮动）", () => {
     let n = 0;
-    calc({ attacker: playerStats(1), defender: monsterStats(STD_MONSTER), side: "playerHitsMonster", rand: () => { n++; return 0.5; }, forceCrit: true });
+    calc({ attacker: stdPlayer(1), defender: monsterStats(STD_MONSTER), side: "playerHitsMonster", rand: () => { n++; return 0.5; }, forceCrit: true });
     assert.equal(n, 2);
 });
 
@@ -225,7 +239,7 @@ const DOC_CHECKS: ReadonlyArray<[number, number, number, number, number]> = [
 for (const [pl, ml, per, hp, arrows] of DOC_CHECKS) {
     test(`Damage：设计 02 §4.1 验算 ${pl} 级打 ${ml} 级普通怪 ≈ ${per}/箭，生命 ≈ ${hp}，${arrows} 箭`, () => {
         const m = monsterStats(STD_MONSTER, ml);
-        const r = calc({ attacker: playerStats(pl), defender: m, side: "playerHitsMonster", rand: NO_CRIT_NO_VAR() });
+        const r = calc({ attacker: stdPlayer(pl), defender: m, side: "playerHitsMonster", rand: NO_CRIT_NO_VAR() });
         near(r.amount, per, 1);
         near(m.maxHp, hp, 1);
         assert.equal(Math.ceil(m.maxHp / r.amount), arrows);
@@ -234,7 +248,7 @@ for (const [pl, ml, per, hp, arrows] of DOC_CHECKS) {
 
 test("Damage：验算 4 暴击必定 1 箭（40 级打 20 级）", () => {
     const m = monsterStats(STD_MONSTER, 20);
-    const r = calc({ attacker: playerStats(40), defender: m, side: "playerHitsMonster", rand: seq(0, 0.5) });
+    const r = calc({ attacker: stdPlayer(40), defender: m, side: "playerHitsMonster", rand: seq(0, 0.5) });
     assert.equal(r.crit, true);
     assert.ok(r.amount >= m.maxHp, `${r.amount} vs ${m.maxHp}`);  // 322 × 1.5 ≈ 483 ≥ 323
 });
@@ -382,7 +396,7 @@ test("Progression：坏存档退回合法值，经验超额时按升级处理", 
 test("减伤按攻击者等级计算：25 级怪打 20 级标准防御的玩家，减伤 0.375", () => {
   // 手算：20 级标准防御 = 18 × 20 × 2 = 720；720 / (720 + 40 × 25 + 200) = 720 / 1920 = 0.375
   const atk = monsterStats(UNIT_DEFS.wolf, 25);
-  const def = playerStats(20);
+  const def = stdPlayer(20);
   const r = calc({ attacker: atk, defender: def, side: "monsterHitsPlayer", rand: () => 0.999 });
   near(r.reduction, 0.375, 1e-9, "减伤");
 });

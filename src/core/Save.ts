@@ -81,7 +81,7 @@ export interface BackupResult {
 }
 
 /** 当前存档结构版本 */
-export const CURRENT_VERSION = 1;
+export const CURRENT_VERSION = 2;
 /** 存档槽数量（设计 17 §5） */
 export const SLOT_COUNT = 3;
 /**
@@ -93,12 +93,48 @@ export const MAX_BACKUPS_PER_SLOT = 3;
 /** 迁移函数：把版本 v 的 data 转换成版本 v+1 的 data（可以原地修改传入的对象） */
 export type Migration = (data: SaveData) => SaveData;
 
+/** 迁移用：合法的正整数数量（小数向下取整），否则 0 */
+function migCount(v: unknown): number {
+    return typeof v === "number" && isFinite(v) && v > 0 ? Math.floor(v) : 0;
+}
+
+/** 迁移用：是普通对象（不是 null、不是数组） */
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+    return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
 /**
  * 迁移表：migrations[v] 把 v 版的 data 升到 v+1。
- * 版本 1 是第一个正式版本，之前没有发布过存档，所以表是空的。
+ * 版本 1 是第一个正式版本。
  * 以后每次改结构：在这里加一条 migrations[旧版本]，并把 CURRENT_VERSION +1（实现计划 §3.1 第 5 条）。
  */
-export const migrations: Record<number, Migration> = {};
+export const migrations: Record<number, Migration> = {
+    /**
+     * v1 → v2（任务 2.2，计划修订 #74 ③）：素材计数从 wallet.mats 搬到 inventory.mats，wallet 只留 gold。
+     * - 坏数据：wallet 不是对象 → gold 0、没有素材；mats 不是对象 → 没有素材；单项数量不是正数（负数、NaN、字符串）→ 丢掉这项，
+     *   小数向下取整（和 1.6 的 Wallet.deserialize 一致）。数量超过 999 的截断由 Inventory.deserialize 做（会写警告）。
+     * - inventory：v1 不应该有；如果已经有（是对象）就保留其他字段，只合并素材（同一 id 相加）。
+     *   不写 starterGiven：Inventory 读档时没有这个标记会送开局白装（v1 存档没有装备）。
+     */
+    1: d => {
+        const w = isPlainObject(d.wallet) ? d.wallet : {};
+        const mats: Record<string, number> = {};
+        const inv: Record<string, unknown> = isPlainObject(d.inventory) ? d.inventory : {};
+        const merge = (m: unknown) => {
+            if (!isPlainObject(m)) return;
+            for (const k of Object.keys(m)) {
+                const c = migCount(m[k]);
+                if (k && c > 0) mats[k] = (mats[k] || 0) + c;
+            }
+        };
+        merge(inv.mats);
+        merge(w.mats);
+        inv.mats = mats;
+        d.inventory = inv;
+        d.wallet = { gold: migCount(w.gold) };
+        return d;
+    },
+};
 
 // ---------------- 校验 ----------------
 

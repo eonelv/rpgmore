@@ -1,8 +1,8 @@
 /**
  * 主角的生存循环（任务 1.7；设计 02 §8 死亡、设计 01 §8 恢复、§10 死亡）：生命上限随等级、脱战回血、药瓶、死亡与复活、遗落标记。
  *
- * - 生命上限：playerStats(level).maxHp。refresh(level) 设上限，当前生命按比例变化（不补满）。
- *   升级时监听 levelUp 自动调用；读档不发 levelUp，所以组装根读档后要调用一次 refresh(progression.level)（实现计划 §3.1 第 12 条、计划修订 #63）。
+ * - 生命上限：注入的 stats().maxHp（2.2 起由组装根给 recalc(等级, 装备)）。refresh() 设上限，当前生命按比例变化（不补满）。
+ *   升级时监听 levelUp 自动调用；装备变化和读档不发 levelUp，由组装根调用 refresh()（实现计划 §3.1 第 12 条、计划修订 #63）。
  * - 脱战回血：OUT_OF_COMBAT_DELAY（5 秒）内没有受到伤害（playerHurt）、也没有造成伤害（monsterHit / monsterKilled）后，
  *   每秒回 REGEN_PCT_PER_SEC（3%）生命上限。跨过 5 秒的那一帧只算 5 秒之后的部分。
  * - 药瓶：POTION_SLOTS（3）格，每格回 POTION_HEAL_PCT（40%）生命上限；空了、满血、死亡中不能喝。阶段 1 没有传送点和篝火，复活时补满。
@@ -24,7 +24,7 @@ import { Vec2 } from "../../core/Types";
 import { DEATH_GOLD_LOSS, DEATH_MARKER_PICKUP_RADIUS, DEATH_MARKER_SECONDS } from "../../data/Balance";
 import { GOLD_ID } from "../../data/Drops";
 import { DEATH_DOWN_TIME, OUT_OF_COMBAT_DELAY, POTION_HEAL_PCT, POTION_SLOTS, REGEN_PCT_PER_SEC } from "../../data/Player";
-import { playerStats } from "../combat/Stats";
+import type { StatsSource } from "../combat/Stats";
 
 /** 拾回遗落金币时 itemGained 的 source */
 export const DEATH_MARK_SOURCE = "deathMark";
@@ -85,6 +85,8 @@ export interface PlayerLifeOptions {
     wallet: LifeWallet;
     /** 复活点（阶段 1 是出生点 spawnWorldPoint()；阶段 3 改为最近的已激活传送点） */
     spawn: Vec2;
+    /** 主角当前属性（生命上限取它的 maxHp；组装根给 () => recalc(等级, 身上装备)，任务 2.2） */
+    stats: StatsSource;
     /** 遗落标记的显示；不给时只有逻辑 */
     view?: MarkerView | null;
     /** 不监听 GameEvents、不注册 DEBUG 读数（测试时直接调用 onHurt / onDealtDamage / refresh） */
@@ -115,6 +117,7 @@ export class PlayerLife implements Persistent<LifeSave> {
     private player: LifePlayer;
     private wallet: LifeWallet;
     private spawn: Vec2;
+    private stats: StatsSource;
     private view: MarkerView | null;
     private _potions = POTION_SLOTS;
     /** 距离上一次受到或造成伤害过了多久（玩法秒）。开局视为已脱战 */
@@ -129,6 +132,7 @@ export class PlayerLife implements Persistent<LifeSave> {
         this.player = opts.player;
         this.wallet = opts.wallet;
         this.spawn = { x: opts.spawn.x, z: opts.spawn.z };
+        this.stats = opts.stats;
         this.view = opts.view || null;
         if (!opts.noEvents) {
             events.on("playerHurt", this, () => this.onHurt());
@@ -155,12 +159,13 @@ export class PlayerLife implements Persistent<LifeSave> {
     get marker(): DeathMarkState | null { return this.mark.active ? this.mark : null; }
 
     /**
-     * 按等级设生命上限：上限 = playerStats(level).maxHp，当前生命按比例变化（例如 50% 血升级后还是 50%）。
-     * 升级时自动调用；读档后由组装根调用一次。死亡中（生命 0）调用时仍是 0
+     * 重设生命上限：上限 = stats().maxHp，当前生命按比例变化（例如 50% 血升级后还是 50%）。
+     * 升级时自动调用；读档后、装备变化后由组装根调用。死亡中（生命 0）调用时仍是 0。
+     * level 参数 2.2 起不再使用（等级由 stats 来源决定），保留只为不改调用方，接线时可以去掉
      */
-    refresh(level: number) {
+    refresh(level?: number) {
         const p = this.player;
-        const max = playerStats(level).maxHp;
+        const max = this.stats().maxHp;
         const ratio = p.maxHp > 0 ? p.hp / p.maxHp : 1;
         p.maxHp = max;
         p.hp = Math.min(max, Math.max(0, ratio * max));

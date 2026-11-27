@@ -1035,10 +1035,8 @@ test("正式迁移表从 1 到 CURRENT_VERSION - 1 连续，没有多余的项",
 });
 
 /**
- * 给 2.2 的 v1 → v2 迁移测试模板。2.2 写好 migrations[1] 并把 CURRENT_VERSION 改成 2 之后：
- * 1. 把 V1_FIXTURE 换成一份真实的 v1 存档 data（可以从 IDE 运行后的 localStorage 复制）；
- * 2. 把 expectV2 里的断言换成迁移后的结构；
- * 3. 删掉 "if (CURRENT_VERSION < 2) return;" 这一行。
+ * v1 → v2 迁移测试（2.4 留的模板，2.2 启用）。V1_FIXTURE 的结构和 1.6 的 Wallet.serialize、1.1 的 Progression.serialize 一致
+ * （本机不能运行 IDE，没有从 localStorage 复制真实存档）。更多迁移用例（坏数据、和 Inventory 读档串起来）在 inventory.test.ts。
  */
 const V1_FIXTURE = { wallet: { gold: 12, mats: { oak: 3, wolfHide: 2 } }, progression: { level: 3, xp: 10 } };
 function expectV2(d: Record<string, unknown>) {
@@ -1048,8 +1046,8 @@ function expectV2(d: Record<string, unknown>) {
     assert.deepEqual(d.wallet, { gold: 12 });
     assert.deepEqual(d.progression, { level: 3, xp: 10 }, "无关系统原样保留");
 }
-test("模板：真实迁移表把 v1 存档升到当前版本（2.2 启用）", () => {
-    if (CURRENT_VERSION < 2) return;
+test("真实迁移表把 v1 存档升到当前版本（2.2 已启用）", () => {
+    assert.equal(CURRENT_VERSION, 2);
     const m = new SaveManager(SEED);
     const data = JSON.parse(JSON.stringify(V1_FIXTURE));
     const r = m.check({ version: 1, seed: SEED, savedAt: 0, revision: 1, playTime: 0, data, checksum: fnvOf(data) });

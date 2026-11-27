@@ -9,6 +9,15 @@ import { DEATH_GOLD_LOSS, DEATH_MARKER_PICKUP_RADIUS, DEATH_MARKER_SECONDS } fro
 import { DEATH_DOWN_TIME, OUT_OF_COMBAT_DELAY, POTION_HEAL_PCT, POTION_SLOTS, REGEN_PCT_PER_SEC } from "../../src/data/Player.ts";
 import { LifePlayer, LifeSave, MarkerView, PlayerLife, PlayerLifeOptions } from "../../src/game/actors/PlayerLife.ts";
 import { Wallet } from "../../src/game/items/Wallet.ts";
+import { playerStats } from "../../src/game/combat/Stats.ts";
+
+/**
+ * 假的属性来源：按 lv.level 取标准装（攻击 ×1.6、生命 ×1.5、防御 ×2，设计 02 §3）属性。
+ * 2.2 起 PlayerLife 的生命上限来自注入的 stats()（游戏里是 recalc(等级, 装备)），测试里用标准装保持 1.7 的期望值
+ */
+function stdStats(lv: { level: number }) {
+    return () => playerStats(lv.level, { atk: 1.6, hp: 1.5, def: 2 });
+}
 
 /** 假主角：hurt 的规则和 Player 一样（扣到 0 死亡，死了不再受伤），但不 emit 事件，由测试直接调用 life.onHurt() */
 class FakePlayer implements LifePlayer {
@@ -44,8 +53,9 @@ function setup(extra: Partial<PlayerLifeOptions> = {}) {
     const player = new FakePlayer();
     const wallet = new Wallet();
     const view = new FakeView();
-    const life = new PlayerLife({ player, wallet, spawn: SPAWN, view, noEvents: true, ...extra });
-    return { player, wallet, view, life };
+    const lv = { level: 1 };
+    const life = new PlayerLife({ player, wallet, spawn: SPAWN, view, noEvents: true, stats: stdStats(lv), ...extra });
+    return { player, wallet, view, life, lv };
 }
 
 /** 受伤：假主角扣血 + PlayerLife 收到 playerHurt */
@@ -135,7 +145,7 @@ test("回血：不超过上限", () => {
 
 test("回血：通过事件接入（playerHurt / monsterHit / monsterKilled 重置计时）", () => {
     const player = new FakePlayer();
-    const life = new PlayerLife({ player, wallet: new Wallet(), spawn: SPAWN });
+    const life = new PlayerLife({ player, wallet: new Wallet(), spawn: SPAWN, stats: stdStats({ level: 1 }) });
     try {
         player.hp = 100;
         events.emit("playerHurt", { dmg: 200, hpAfter: 100 });
@@ -325,10 +335,11 @@ test("遗落标记：再死一次时旧标记作废，只保留最新的", () =>
 
 // ── 生命上限随等级 ──
 
-test("升级：生命上限 = playerStats(level).maxHp，当前生命按比例", () => {
+test("升级：生命上限 = stats().maxHp（这里是标准装），当前生命按比例", () => {
     const s = setup();
     assert.equal(s.player.maxHp, 300);
     s.player.hp = 150;
+    s.lv.level = 10;
     s.life.refresh(10);
     // 10 级标准装：200 × 1.05^9 × 1.5 = 465.4 → 465
     assert.equal(s.player.maxHp, 465);
@@ -339,8 +350,10 @@ test("升级：生命上限 = playerStats(level).maxHp，当前生命按比例",
 
 test("升级：levelUp 事件自动刷新上限", () => {
     const player = new FakePlayer();
-    const life = new PlayerLife({ player, wallet: new Wallet(), spawn: SPAWN });
+    const lv = { level: 1 };
+    const life = new PlayerLife({ player, wallet: new Wallet(), spawn: SPAWN, stats: stdStats(lv) });
     try {
+        lv.level = 2;       // 游戏里 Progression 先升级再发 levelUp，stats() 读到的是新等级
         events.emit("levelUp", { level: 2 });
         assert.equal(player.maxHp, 315);    // 300 × 1.05
         assert.equal(player.hp, 315);
@@ -352,6 +365,7 @@ test("升级：levelUp 事件自动刷新上限", () => {
 test("读档：deserialize 之后 refresh(读档等级)，上限和生命都按读档的等级", () => {
     const s = setup();
     s.life.deserialize({ potions: 1, hp: 0.5, marker: null });
+    s.lv.level = 10;
     s.life.refresh(10);
     assert.equal(s.player.maxHp, 465);
     near(s.player.hp, 232.5, 1e-6);

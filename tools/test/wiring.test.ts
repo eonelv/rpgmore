@@ -5,7 +5,7 @@ import { test, assert } from "./run.ts";
 import { events } from "../../src/core/GameEvents.ts";
 import { SfxRouter, hitSfx } from "../../src/game/SfxRouter.ts";
 import { CombatRules } from "../../src/game/combat/CombatRules.ts";
-import { Progression } from "../../src/game/combat/Progression.ts";
+import { playerStats } from "../../src/game/combat/Stats.ts";
 import type { Vec2 } from "../../src/core/Types.ts";
 
 function router() {
@@ -56,7 +56,7 @@ function rules(invulnerable = false) {
     const player = { invulnerable, hurt: (dmg: number, from?: Vec2) => { hurts.push({ dmg, from }); }, incomingHit() { } };
     const monsters = { hurtPlayer: null as ((dmg: number, from: Vec2) => void) | null, defender: null as any };
     const shooter = { onArrowFired: () => { }, onChargeFull: () => { }, onBowDraw: () => { } };
-    const r = new CombatRules(player, monsters, shooter, new Progression());
+    const r = new CombatRules(player, monsters, shooter, () => playerStats(1));
     return { hurts, monsters, shooter, r };
 }
 

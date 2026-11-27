@@ -1,20 +1,25 @@
 /**
  * 角色属性（设计 02 §2、§3、§3.1）：玩家和怪物共用同一个 Stats 结构，伤害计算（Damage.ts）只认它。
  *
- * - playerStats()：按等级和装备系数算玩家属性。阶段 1 没有装备，默认用 data/Balance 的 STAGE1_GEAR（标准装），
- *   1 级 = 生命 300、攻击 32、防御 36。DEBUG 面板可以传任意装备系数（设计 02 §11）。
+ * - recalc()：按等级和身上的装备（game/items 的 ItemInstance）汇总玩家属性（任务 2.2）。游戏里主角的属性都从这里来。
+ *   乘区的基数是"基础 + 装备主属性"：攻击 = (基础攻击 + Σ弓主属性) × (1 + Σ攻击%)，生命、防御同理（设计 02 §3）。
+ *   装备栏为空时等于基础值 ×1（计划修订 #74 ②）。
+ * - playerStats()：按等级和装备系数（倍数）算属性。gear 默认 ×1（裸装）。阶段 1 的默认"标准装"STAGE1_GEAR 已在 2.2 删除（计划修订 #82），
+ *   需要标准装的地方（测试、DEBUG）显式传 { atk: 1.6, hp: 1.5, def: 2 }。
  * - monsterStats()：按怪物等级、档次和 UnitDef 的倍数算怪物属性。阶段 1 怪物固定 1 级（data/Units 的 STAGE1_MONSTER_LEVEL）。
  * - clampStats()：按设计 02 §2 的上限截断（暴击率 75%、攻速 +50%、移速 +20%、冷却缩减 40%、元素精通加成 +100%）。
  *
- * 纯逻辑，不依赖 Laya（实现计划 §3.4），只 import data/。
+ * 纯逻辑，不依赖 Laya（实现计划 §3.4），只 import data/ 和 game/items/Item.ts 的纯函数与类型（不 import 具体类，计划修订 #28）。
  */
 import {
     BASE_CRIT_DMG, BASE_CRIT_RATE, BASE_STAMINA,
     MAX_ATTACK_SPEED_BONUS, MAX_COOLDOWN_REDUCTION, MAX_CRIT_RATE, MAX_MASTERY_BONUS, MAX_MOVE_SPEED_BONUS,
-    MASTERY_PER_POINT, MONSTER_CRIT_RATE, MONSTER_DEF, MonsterTier, STAGE1_GEAR,
+    MASTERY_PER_POINT, MONSTER_CRIT_RATE, MONSTER_DEF, MonsterTier,
     baseAtk, baseDef, baseHp, monsterAtk, monsterHp,
 } from "../../data/Balance";
 import { STAGE1_MONSTER_LEVEL, UnitDef } from "../../data/Units";
+import type { ItemInstance } from "../items/Item";
+import { itemAffixTotals, itemMainStat } from "../items/Item";
 
 /** 一个角色（玩家或怪物）的属性快照 */
 export interface Stats {
@@ -40,7 +45,19 @@ export interface Stats {
     maxStamina: number;
     /** 冷却缩减（比例） */
     cdr: number;
+    /**
+     * 元素增伤、对精英/首领增伤（比例，来自装备词条，任务 2.2 加）。只有 recalc 填写；
+     * 伤害公式（Damage.calc）暂时不读取，等元素和技能系统（阶段 5）接入。怪物和 playerStats 不填（视为 0）
+     */
+    fireDmg?: number;
+    iceDmg?: number;
+    thunderDmg?: number;
+    windDmg?: number;
+    eliteDmg?: number;
 }
+
+/** 主角当前属性的来源（CombatRules、PlayerLife 注入它；组装根用 recalc(等级, 装备) 实现） */
+export type StatsSource = () => Readonly<Stats>;
 
 /** 装备系数：攻击、生命、防御相对基础值的倍数（设计 02 §3） */
 export interface GearMul {
@@ -73,11 +90,14 @@ export function masteryBonus(s: Pick<Stats, "mastery">): number {
     return clamp(s.mastery * MASTERY_PER_POINT, 0, MAX_MASTERY_BONUS);
 }
 
+/** 裸装：攻击、生命、防御都是基础值 ×1 */
+const NO_GEAR: GearMul = { atk: 1, hp: 1, def: 1 };
+
 /**
  * 玩家属性（设计 02 §3）：攻击 = 基础攻击 × 装备系数，生命、防御同理；其余属性取 §2 的基础值，再加 bonus，最后截断。
- * gear 默认 STAGE1_GEAR（阶段 1 的标准装，原因见 data/Balance.ts）。
+ * gear 默认 ×1（裸装）。游戏里用 recalc；这里留给测试、数值模拟和 DEBUG 按倍数估算。
  */
-export function playerStats(level: number, gear: GearMul = STAGE1_GEAR, bonus: StatBonus = {}): Stats {
+export function playerStats(level: number, gear: GearMul = NO_GEAR, bonus: StatBonus = {}): Stats {
     return clampStats({
         level,
         maxHp: Math.round(baseHp(level) * gear.hp),
@@ -90,6 +110,46 @@ export function playerStats(level: number, gear: GearMul = STAGE1_GEAR, bonus: S
         moveSpeed: bonus.moveSpeed ?? 0,
         maxStamina: BASE_STAMINA + (bonus.maxStamina ?? 0),
         cdr: bonus.cdr ?? 0,
+    });
+}
+
+/**
+ * 按等级和身上的装备汇总玩家属性（任务 2.2，设计 02 §2、§3，设计 03 §2、§4.1）：
+ * - 攻击 = (基础攻击 + Σ主属性攻击) × (1 + Σ攻击%)；生命 = (基础生命 + Σ主属性生命) × (1 + Σ生命%)，取整；防御同理。
+ *   乘区的基数含装备主属性（2.1 复核建议 6，已写进设计 02 §3）。
+ * - 暴击率、暴击伤害 = 设计 02 §2 的基础 + 饰品主属性 + 词条；元素精通 = 饰品主属性 + 词条。
+ * - 攻速、移速、冷却缩减 = 词条；灵息上限 = 基础 + 词条。
+ * - 元素增伤（火、冰、雷、风）、对精英/首领增伤 = 词条，存进 Stats 的可选字段（伤害公式暂不读取）。
+ * itemAffixTotals 的结果不能直接当 StatBonus 传给 playerStats（2.1 复核建议 1）：其中的 atkPct、hpPct、defPct
+ * 和增伤会被静默丢掉，所以这里逐个字段处理。最后按设计 02 §2 的上限截断。
+ * equipped 为空时等于 playerStats(level)（基础值 ×1）。不修改传入的装备。
+ */
+export function recalc(level: number, equipped: readonly ItemInstance[]): Stats {
+    let atk = 0, hp = 0, def = 0, critRate = 0, critDmg = 0, mastery = 0;
+    for (const it of equipped) {
+        if (!it) continue;
+        const m = itemMainStat(it);
+        atk += m.atk; hp += m.hp; def += m.def;
+        critRate += m.critRate; critDmg += m.critDmg; mastery += m.mastery;
+    }
+    const a = itemAffixTotals(equipped);
+    return clampStats({
+        level,
+        maxHp: Math.round((baseHp(level) + hp) * (1 + a.hpPct)),
+        atk: (baseAtk(level) + atk) * (1 + a.atkPct),
+        def: (baseDef(level) + def) * (1 + a.defPct),
+        critRate: BASE_CRIT_RATE + critRate + a.critRate,
+        critDmg: BASE_CRIT_DMG + critDmg + a.critDmg,
+        mastery: mastery + a.mastery,
+        attackSpeed: a.attackSpeed,
+        moveSpeed: a.moveSpeed,
+        maxStamina: BASE_STAMINA + a.maxStamina,
+        cdr: a.cdr,
+        fireDmg: a.fireDmg,
+        iceDmg: a.iceDmg,
+        thunderDmg: a.thunderDmg,
+        windDmg: a.windDmg,
+        eliteDmg: a.eliteDmg,
     });
 }
 

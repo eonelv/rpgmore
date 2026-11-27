@@ -60,15 +60,6 @@ export const STD_HP_MUL = 1.5;
 /** 标准装备的防御倍数，设计 02 §3 */
 export const STD_DEF_MUL = 2;
 
-/** 装备系数：攻击和生命相对基础值的倍数（白装、蓝装 +5、紫装 +10、橙装 +15），设计 02 §3 */
-export const GEAR_MUL = {
-    white: 1.3,
-    blue5: 1.6,
-    purple10: 1.9,
-    orange15: 2.2,
-} as const;
-export type GearGrade = keyof typeof GEAR_MUL;
-
 /** g(L) = 1.05^(L−1)，设计 02 §3 */
 export function g(level: number): number {
     return Math.pow(LEVEL_GROWTH, level - 1);
@@ -98,12 +89,8 @@ export function stdDef(level: number): number {
     return baseDef(level) * STD_DEF_MUL;
 }
 
-/**
- * 阶段 1 主角的装备系数（倍数）：取设计 02 §3 的"标准装"（同级蓝装 +5：攻击 ×1.6、生命 ×1.5、防御 ×2）。
- * 阶段 1 还没有装备系统（背包和装备在阶段 2），而 §3.1 的怪物数值和 §4.1 的验算都按标准装校准，
- * 用标准装才能得到"同级 4 箭打死普通怪"。阶段 2 有了真实装备后，由装备计算替换这里（任务 1.1 的决定，见进度/1.1.md）。
- */
-export const STAGE1_GEAR = { atk: STD_ATK_MUL, hp: STD_HP_MUL, def: STD_DEF_MUL } as const;
+// 阶段 1 的 STAGE1_GEAR（主角默认按标准装）和旧装备系数表 GEAR_MUL 已在任务 2.2 删除（计划修订 #82）：
+// 主角属性改由 game/combat/Stats 的 recalc 按真实装备汇总。STD_*_MUL 仍用于怪物标准值（§3.1 按标准装校准）。
 
 // ───────────────────────── §3.1 怪物标准值 ─────────────────────────
 

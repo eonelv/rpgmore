@@ -18,8 +18,7 @@ import type { Vec2 } from "../../core/Types";
 import type { ArrowTarget, DamageResolver, ShotInfo } from "../../world/Targets";
 import type { PlayerShot } from "../actors/Charge";
 import { calc } from "./Damage";
-import { Progression } from "./Progression";
-import { Stats, playerStats } from "./Stats";
+import { Stats, StatsSource } from "./Stats";
 
 /** 主角上这一层要用到的部分（结构接口，不 import game/actors 的具体类，计划修订 #28） */
 export interface CombatPlayer {
@@ -47,7 +46,8 @@ export class CombatRules {
     /** 主角当前属性（升级时重算，不必每箭都算） */
     private attacker: Stats;
 
-    constructor(private player: CombatPlayer, private monsters: CombatMonsters, shooter: CombatShooter, private progression: Progression) {
+    /** @param stats 主角当前属性（组装根给 () => recalc(等级, 身上装备)，任务 2.2） */
+    constructor(private player: CombatPlayer, private monsters: CombatMonsters, shooter: CombatShooter, private stats: StatsSource) {
         this.refresh();
         // 扑咬：无敌时不扣血
         monsters.hurtPlayer = (dmg, from) => this.takeHit(dmg, from);
@@ -62,7 +62,7 @@ export class CombatRules {
      * 读档恢复了等级后（不会发 levelUp）由组装根调用一次（批次 B 接线复核问题 1）
      */
     refresh() {
-        this.attacker = playerStats(this.progression.level);
+        this.attacker = this.stats();
         this.monsters.defender = this.attacker;
     }
 
