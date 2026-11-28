@@ -1,7 +1,9 @@
 import { buildChunkMeshes, buildWaterMesh, createWorldMaterials } from "../world/ChunkRenderer";
 import { CELL } from "../world/WorldConfig";
-import { groundY, spawnPoint } from "../world/WorldGen";
-import { editorNav } from "./EditorNav";
+import { groundY, setChunkStamp, spawnPoint } from "../world/WorldGen";
+import { NavGrid } from "../world/NavGrid";
+import { TownRegistry } from "../world/Towns";
+import { TownCollector } from "./TownCollector";
 
 const { regClass, property, runInEditor } = Laya;
 
@@ -17,6 +19,8 @@ const BUDGET_MS = 12;
  * - 只在编辑器里生效，游戏运行时什么都不做（运行时由 ChunkManager 流式加载）
  * - 预览出来的节点不保存进场景文件
  * - 黄色竖线是玩家出生点
+ * - 聚落（任务 3.7）：重建预览时收集场景里的 TownArea，注入 generateChunk 的印章钩子，
+ *   所以预览里聚落半径内没有树和岩石、地面换成聚落地面，和游戏里一致
  */
 @regClass()
 @runInEditor
@@ -36,6 +40,8 @@ export class WorldPreview extends Laya.Script {
     /** 还没构建的块，从中心向外排 */
     private queue: { cx: number; cz: number; far: boolean }[] = [];
     private mats: ReturnType<typeof createWorldMaterials> | null = null;
+    /** 预览自己的一份世界数据：每次重建时收集场景里的聚落、注入印章钩子后重新生成，所以能看到聚落清地和铺地面 */
+    private nav: NavGrid | null = null;
 
     onEnable() {
         if (Laya.LayaEnv.isPlaying) return;
@@ -50,12 +56,13 @@ export class WorldPreview extends Laya.Script {
             this.builtKey = key;
             this.rebuild(Math.round(this.centerChunkX), Math.round(this.centerChunkZ), r);
         }
-        // 分帧构建：先出中心，再逐圈向外
+        // 分帧构建：先出中心，再逐圈向外。印章钩子要留到这一批块全部生成完再撤（NavGrid 生成时读它）
         const t0 = performance.now();
         while (this.root && this.queue.length > 0 && performance.now() - t0 < BUDGET_MS) {
             const q = this.queue.shift()!;
             this.buildChunk(this.root, q.cx, q.cz, q.far);
         }
+        if (this.queue.length === 0) setChunkStamp(null);
     }
 
     onDisable() { this.clear(); }
@@ -67,6 +74,9 @@ export class WorldPreview extends Laya.Script {
         this.meshes = [];
         this.queue = [];
         this.builtKey = "";
+        this.nav = null;
+        // 印章钩子是全局的：预览自己的一份数据用完就撤掉，别影响运行时和别的编辑器组件
+        setChunkStamp(null);
     }
 
     private rebuild(ccx: number, ccz: number, r: number) {
@@ -75,6 +85,13 @@ export class WorldPreview extends Laya.Script {
         const scene = (this.owner as Laya.Sprite3D).scene;
         if (!scene) return;
         if (!this.mats) this.mats = createWorldMaterials();
+
+        // 收集场景里的聚落，注入印章钩子，再用全新的 NavGrid 生成（不吃旧缓存），这样预览能看到聚落清地和换地面。
+        // 钩子在这一批块全部生成完（onUpdate 里队列清空）或预览关闭（clear）时撤掉，不影响运行时。
+        const registry = new TownRegistry();
+        TownCollector.collectTowns(scene, registry);
+        setChunkStamp(registry.stamp);
+        this.nav = new NavGrid();
 
         const root = new Laya.Sprite3D("WorldPreview(临时)");
         root.hideFlags = Laya.HideFlags.HideAndDontSave;
@@ -103,7 +120,8 @@ export class WorldPreview extends Laya.Script {
 
     private buildChunk(root: Laya.Sprite3D, cx: number, cz: number, far: boolean) {
         const mats = this.mats!;
-        for (const p of buildChunkMeshes(editorNav().getChunk(cx, cz), (gx, gz) => editorNav().kind(gx, gz), far)) {
+        const nav = this.nav!;
+        for (const p of buildChunkMeshes(nav.getChunk(cx, cz), (gx, gz) => nav.kind(gx, gz), far)) {
             this.meshes.push(p.mesh);
             const ms = new Laya.MeshSprite3D(p.mesh);
             ms.meshRenderer.sharedMaterial = mats.terrain[p.layer];

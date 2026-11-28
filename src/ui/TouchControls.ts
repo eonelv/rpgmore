@@ -161,6 +161,23 @@ export class TouchControls {
         return this.buttons.some(b => b.id === id && b.held !== null);
     }
 
+    /**
+     * 改一个按钮的文字（任务 3.7：靠近 NPC 时砍树按钮显示"交谈"，走远恢复"砍树"）。
+     * 文字变了字号要重算，否则长文字会超出按钮。组装根每帧按 npcs.nearest 调。
+     */
+    setLabel(id: TouchButton, label: string) {
+        const b = this.buttons.find(x => x.id === id);
+        if (!b || b.label === label) return;
+        b.label = label;
+        b.text.text = label;
+        if (b.r > 0) b.text.fontSize = this.labelSize(b);
+    }
+
+    /** 按钮文字的字号：按按钮半径和文字长度缩放，长文字缩小以免超出 */
+    private labelSize(b: Btn): number {
+        return Math.round(Math.min(b.r * 0.55, b.r * 1.6 / b.label.length));
+    }
+
     destroy() {
         Laya.stage.offAllCaller(this);
         this.root.destroy(true);
@@ -180,7 +197,7 @@ export class TouchControls {
         for (const b of this.buttons) {
             const d = places.find(t => t.id === b.id);
             b.x = d.x; b.y = d.y; b.r = d.r;
-            b.text.fontSize = Math.round(Math.min(b.r * 0.55, b.r * 1.6 / b.label.length));
+            b.text.fontSize = this.labelSize(b);
             b.text.size(b.r * 2, b.r * 2);
             b.text.pos(b.x - b.r, b.y - b.r);
             this.drawButton(b);

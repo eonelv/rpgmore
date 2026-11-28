@@ -782,6 +782,20 @@ export class ChunkData {
 /** 块内完全被围住（不接触块边缘、没有道路）且小于这个格子数的空地填成灌木 */
 const POCKET_MAX = 40;
 
+/**
+ * 印章钩子（任务 3.7）：地形生成完以后对块数据做覆盖，例如聚落清掉树和岩石（world/Towns.ts 的 TownRegistry.stamp）。
+ * - 由组装根在生成任何块之前注入（setChunkStamp），编辑器由 editor/TownArea 注入；没注入时 generateChunk 和原来完全一样。
+ * - 钩子必须是确定性的（只读注入时就固定的数据），并且不能改不在印章范围内的块，否则同一块两次生成的结果会不同。
+ * - NavGrid、WorldEdits（长回时的原始类型）都经过 generateChunk，所以都能看到印章后的结果。
+ */
+export type ChunkStamp = (data: ChunkData) => void;
+let chunkStamp: ChunkStamp | null = null;
+
+/** 注入（或用 null 取消）印章钩子。已经缓存的块不会重新生成，所以要在生成块之前调用 */
+export function setChunkStamp(fn: ChunkStamp | null) {
+    chunkStamp = fn;
+}
+
 export function generateChunk(cx: number, cz: number): ChunkData {
     const data = new ChunkData(cx, cz);
     const k = data.kinds;
@@ -853,5 +867,7 @@ export function generateChunk(cx: number, cz: number): ChunkData {
             if (comp[j] < 0 && isWalkableKind(k[j])) { comp[j] = s; queue[tail++] = j; }
         }
     }
+    // 3. 印章（3.7）：聚落等覆盖
+    if (chunkStamp) chunkStamp(data);
     return data;
 }

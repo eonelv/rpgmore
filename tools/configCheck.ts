@@ -16,6 +16,8 @@ import { DROP_TABLES, MAX_MAT_ENTRIES } from "../src/data/Drops.ts";
 import { MATERIALS } from "../src/data/Materials.ts";
 import { ENHANCE_MAX, ITEM_TEMPLATES, MAIN_OPTIONS, QUALITIES, QUALITY_ORDER, SLOTS, SLOT_IDS, STARTER_TEMPLATES } from "../src/data/Items.ts";
 import { AFFIX_STATS, PLAY_AFFIXES, STAT_AFFIXES, playAffixPool, statAffixPool } from "../src/data/Affixes.ts";
+import { NPCS, NPC_ROLES, TOWNS, TOWN_NPC_MAX, TOWN_NPC_MIN } from "../src/data/Npcs.ts";
+import { DIALOGS, MAX_CHOICES, MAX_LINES_PER_DIALOG, SPEAKER_NARRATOR, SPEAKER_PLAYER, isValidSpeaker } from "../src/data/Dialogs.ts";
 
 /** 一个检查项 */
 export interface CheckItem {
@@ -166,6 +168,51 @@ register("词条表 AFFIXES", () => {
     }
     const np = playAffixPool(slot).length;
     if (np < maxPlay) errs.push(`部位 ${slot}：玩法词条池 ${np} 条，少于品质最多的 ${maxPlay} 条`);
+  }
+  return errs;
+});
+
+// NPC 表（data/Npcs.ts，任务 3.7）：id 和键一致、引用的聚落和对话都存在、每个聚落 4~6 个 NPC
+register("NPC 表 NPCS", () => {
+  const errs: string[] = [];
+  const byTown = new Map<string, number>();
+  for (const [id, d] of Object.entries(NPCS)) {
+    if (d.id !== id) errs.push(`NPC ${id}：id 字段是 "${d.id}"`);
+    if (!d.name) errs.push(`NPC ${id}：缺少 name`);
+    if (!TOWNS[d.town]) errs.push(`NPC ${id}：聚落 "${d.town}" 不在 TOWNS 里`);
+    if (!DIALOGS[d.dialog]) errs.push(`NPC ${id}：默认对话 "${d.dialog}" 不在对话表里`);
+    if (NPC_ROLES.indexOf(d.role) < 0) errs.push(`NPC ${id}：功能 "${d.role}" 不合法`);
+    if (!d.portrait) errs.push(`NPC ${id}：缺少头像`);
+    if (!(d.size > 0)) errs.push(`NPC ${id}：size 应为正数`);
+    if (!Array.isArray(d.color) || d.color.length !== 3 || d.color.some((x) => !(x >= 0 && x <= 1))) errs.push(`NPC ${id}：颜色应为 3 个 0~1 的数`);
+    if (!d.shop || !Array.isArray(d.shop.goods)) errs.push(`NPC ${id}：缺少 shop.goods`);
+    byTown.set(d.town, (byTown.get(d.town) ?? 0) + 1);
+  }
+  for (const [id, t] of Object.entries(TOWNS)) {
+    if (t.id !== id) errs.push(`聚落 ${id}：id 字段是 "${t.id}"`);
+    const n = byTown.get(id) ?? 0;
+    if (n < TOWN_NPC_MIN || n > TOWN_NPC_MAX) errs.push(`聚落 ${t.name}：NPC ${n} 个，应在 ${TOWN_NPC_MIN}~${TOWN_NPC_MAX} 之间`);
+  }
+  return errs;
+});
+
+// 对话表（data/Dialogs.ts，任务 3.7，设计 11 §8）：每段 1~4 句、选项不超过 2 个、goto 和说话人都能找到
+register("对话表 DIALOGS", () => {
+  const errs: string[] = [];
+  for (const [id, d] of Object.entries(DIALOGS)) {
+    if (d.id !== id) errs.push(`对话 ${id}：id 字段是 "${d.id}"`);
+    if (d.lines.length < 1 || d.lines.length > MAX_LINES_PER_DIALOG) errs.push(`对话 ${id}：${d.lines.length} 句，应在 1~${MAX_LINES_PER_DIALOG} 之间`);
+    for (const line of d.lines) {
+      if (!line.text) errs.push(`对话 ${id}：有一句没有文字`);
+      if (!isValidSpeaker(line.who)) errs.push(`对话 ${id}：说话人 "${line.who}" 不是 NPC、${SPEAKER_PLAYER} 或 ${SPEAKER_NARRATOR}`);
+    }
+    const choices = d.choices ?? [];
+    if (choices.length > MAX_CHOICES) errs.push(`对话 ${id}：${choices.length} 个选项，最多 ${MAX_CHOICES} 个`);
+    for (const c of choices) {
+      if (!c.text) errs.push(`对话 ${id}：有个选项没有文字`);
+      if (!c.goto && !c.action && !c.end) errs.push(`对话 ${id}：选项"${c.text}"既不跳转、不触发动作、也不结束`);
+      if (c.goto && !DIALOGS[c.goto]) errs.push(`对话 ${id}：选项跳到的 "${c.goto}" 不在对话表里`);
+    }
   }
   return errs;
 });
