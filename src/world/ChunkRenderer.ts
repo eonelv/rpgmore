@@ -25,6 +25,12 @@ export const COLORS: Record<number, RGB> = {
     [Cell.Bush]: [0.33, 0.58, 0.28],
     [Cell.Stump]: [0.40, 0.58, 0.28],
     [Cell.Mountain]: [0.52, 0.49, 0.45],   // 小地图用的颜色，3D 中按高度另行着色
+    // 任务 3.13：锁点格子。不按地貌调色（cellColor 直接返回这里的值），哪个地貌里都是同一个颜色，好认
+    [Cell.Ice]: [0.70, 0.86, 0.95],           // 冰面：浅蓝白（3D 里是水面上的一层冰）
+    [Cell.Rubble]: [0.64, 0.62, 0.58],        // 碎石地：浅灰，比 Rock 亮、偏暖
+    [Cell.CrackedRock]: [0.32, 0.30, 0.29],   // 可破岩石：比 Rock 暗很多
+    [Cell.VineWall]: [0.16, 0.34, 0.12],      // 藤蔓墙：深橄榄绿
+    [Cell.Thicket]: [0.10, 0.30, 0.18],       // 密灌木：比 Bush 深、偏蓝的墨绿
 };
 const MTN_GRASS: RGB = [0.34, 0.52, 0.28];
 const MTN_ROCK: RGB = [0.50, 0.47, 0.43];
@@ -124,6 +130,26 @@ const GRANITE: RGB = [0.56 * TEX_GAIN, 0.56 * TEX_GAIN, 0.58 * TEX_GAIN];
 const STRATA: RGB = [0.66 * TEX_GAIN, 0.57 * TEX_GAIN, 0.45 * TEX_GAIN];
 const MOSS: RGB = [0.30 * TEX_GAIN, 0.46 * TEX_GAIN, 0.22 * TEX_GAIN];
 
+// ---- 任务 3.13：锁点格子的模型颜色（乘贴图的带 TEX_GAIN） ----
+/** 冰面（base 层，纯顶点色） */
+const ICE_SHEET: RGB = [0.78, 0.90, 0.97];
+/** 可破岩石：比 GRANITE 暗、略偏暖 */
+const CRACKED: RGB = [0.40 * TEX_GAIN, 0.37 * TEX_GAIN, 0.35 * TEX_GAIN];
+/** 裂缝里露出的暗色（base 层），不用纯黑 */
+const CRACK_CORE: RGB = [0.12, 0.10, 0.09];
+const VINE: RGB = [0.16, 0.32, 0.10];
+const VINE_LIGHT: RGB = [0.26, 0.44, 0.14];
+const THICKET: RGB = [0.08, 0.28, 0.16];
+const THICKET_LIGHT: RGB = [0.16, 0.40, 0.20];
+const THORN: RGB = [0.26, 0.18, 0.12];
+/** 藤蔓墙高度（米，另加 0~0.35 的逐格变化） */
+const VINE_WALL_H = 2.3;
+/** 藤蔓墙、密灌木脚下草地相对普通草地的颜色比例（按 COLORS 算，地面也跟着变暗） */
+const PLANT_GROUND_TINT: Record<number, RGB> = {
+    [Cell.VineWall]: [0.6, 0.75, 0.6],
+    [Cell.Thicket]: [0.6, 0.75, 0.7],
+};
+
 const POST: RGB = [0.40, 0.27, 0.15];
 const RAIL: RGB = [0.50, 0.34, 0.19];
 
@@ -189,6 +215,18 @@ function isGrassGround(kind: number): boolean {
 function isSandGround(kind: number): boolean {
     return kind === Cell.Sand;
 }
+
+/** 任务 3.13：藤蔓墙、密灌木脚下也是草地（按 PLANT_GROUND_TINT 压暗） */
+function isPlantWallGround(kind: number): boolean {
+    return kind === Cell.VineWall || kind === Cell.Thicket;
+}
+
+/** 任务 3.13：碎石地、可破岩石的地面露出底层，用岩石贴图 */
+function isRubbleGround(kind: number): boolean {
+    return kind === Cell.Rubble || kind === Cell.CrackedRock;
+}
+const RUBBLE_GROUND = shade(COLORS[Cell.Rubble], TEX_GAIN);
+const CRACKED_GROUND = shade(COLORS[Cell.CrackedRock], 1.25 * TEX_GAIN);
 
 /** 先上下左右，再对角 */
 const NEIGHBORS8: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
@@ -337,6 +375,9 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                     else if (k === Cell.Mountain) g += mg;
                     if (isSandGround(k)) s++;
                     else if (k === Cell.Water) w++;
+                    // 3.13：藤蔓墙、密灌木长在草地上；冰面原来是水，地面和水格子一样（冰层另画，见 iceCell）
+                    if (isPlantWallGround(k)) g++;
+                    if (k === Cell.Ice) w++;
                 }
             }
             // 沙滩挨着水的顶点：水格子也算沙地，沙子一直铺到水下，裁切发生在水面以下，
@@ -380,6 +421,9 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                     const c = k === Cell.Mountain ? mtn : flat;
                     const f = k === Cell.Mountain ? 0.94 + jt * 0.12 : k === Cell.Rock ? 0.88 + jt * 0.06 : 0.97 + jt * 0.06;
                     r += c[0] * f; g += c[1] * f; b += c[2] * f;
+                    // 3.13：藤蔓墙、密灌木脚下的草更暗（没有这两种格子时不进这里，颜色和原来逐位相同）
+                    const pt = PLANT_GROUND_TINT[k];
+                    if (pt) { r += c[0] * f * (pt[0] - 1); g += c[1] * f * (pt[1] - 1); b += c[2] * f * (pt[2] - 1); }
                     sf += 0.97 + jt * 0.06;
                 }
             }
@@ -409,6 +453,7 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
     let underRock = 0;
     const underAt = (x: number, z: number): RGB => {
         let road = false, mtn = false, wet = false, sandy = false;
+        let rubble = 0;   // 3.13：0 没有，1 碎石地，2 可破岩石
         for (let j = -1; j <= 0; j++)
             for (let i = -1; i <= 0; i++) {
                 const k = kindAt(x + i, z + j);
@@ -416,11 +461,15 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                 else if (k === Cell.Mountain) mtn = true;
                 else if (k === Cell.Water || k === Cell.Bridge) wet = true;
                 else if (isSandGround(k)) sandy = true;
+                // 3.13：冰面按水格子算；碎石地、可破岩石露出岩石底层（可破岩石优先，颜色更暗）
+                if (k === Cell.Ice) wet = true;
+                if (isRubbleGround(k)) rubble = k === Cell.CrackedRock ? 2 : Math.max(rubble, 1);
             }
         underRock = 0;
         const vi = z * V + x;
         if (road) return GRAVEL_COL;
         if (mtn) { underRock = 1; return rockColorAt(x, z); }
+        if (rubble > 0) { underRock = 1; return rubble === 2 ? CRACKED_GROUND : RUBBLE_GROUND; }
         if (wet) return WATER_UNDER;
         if (sandy) return [VSR[vi], VSG[vi], VSB[vi]];
         return [VGR[vi], VGG[vi], VGB[vi]];
@@ -668,6 +717,23 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                     buildBridgeCell(mb, plank, kindAt, lx, lz, x0, z0, alongX, Math.min(h00, h10, h01, h11), jitter);
                     break;
                 }
+                // ---- 任务 3.13：锁点格子 ----
+                case Cell.Ice:
+                    iceCell(mb, x0, z0);
+                    break;
+                case Cell.Rubble:
+                    // 碎石地：地面是岩石贴图（underAt），上面撒一把碎石；远处只靠地面
+                    if (!far) pebbles(granite, strata, gx, gz, x0, z0, baseY, bigStones, stoneZone(cxw, czw), 3);
+                    break;
+                case Cell.CrackedRock:
+                    crackedRockCell(granite, mb, gx, gz, cxw, baseY, czw, jitter, far);
+                    break;
+                case Cell.VineWall:
+                    vineWallCell(veg, kindAt, lx, lz, gx, gz, x0, z0, baseY, jitter);
+                    break;
+                case Cell.Thicket:
+                    thicketCell(veg, gx, gz, cxw, baseY, czw, jitter);
+                    break;
             }
         }
         yield;
@@ -782,6 +848,107 @@ function bushCell(v: Veg, gx: number, gz: number, x: number, y: number, z: numbe
             }
             break;
         }
+    }
+}
+
+// ==================== 任务 3.13：锁点格子 ====================
+
+/**
+ * 冰面（可走）：水面上方一张不透明的浅蓝白平板，高度略低于可走高度，角色正好站在冰上。
+ * 地面按水格子画（水底、水面照旧），冰板盖住水面。2 个三角形，远近一样。
+ * 每格的明暗略有变化，成片的冰面能看出一块块的冰
+ */
+function iceCell(mb: MeshBuilder, x0: number, z0: number) {
+    const y = WALK_MIN_Y - 0.03, x1 = x0 + CELL, z1 = z0 + CELL;
+    const gx = Math.floor(x0 / CELL), gz = Math.floor(z0 / CELL);
+    const c = shade(ICE_SHEET, 0.94 + hash2(gx, gz, SEED + 5600) * 0.08);
+    mb.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], c, [(x0 + x1) / 2, y - 10, (z0 + z1) / 2]);
+}
+
+/**
+ * 可破岩石（不可走）：一整块基本占满格子的暗色岩石（和 stoneCell 的圆石同一个 rock 图元，颜色换成 CRACKED），
+ * 一纵一横两道穿过石头的深色细长盒子当裂缝：石头表面凹凸不平，盒子在有的地方露出来、有的地方藏在石头里，
+ * 看起来是一条条参差的裂缝，石头像裂成了四块。近处脚下再加一块碎石。
+ * 三角形：近处 35（石头）+ 20（两道裂缝）+ 12（碎石）= 67；远处 25 + 20 = 45
+ */
+function crackedRockCell(granite: MeshBuilder, mb: MeshBuilder, gx: number, gz: number,
+    x: number, y: number, z: number, jitter: number, far: boolean) {
+    const h = (k: number) => hash2(gx, gz, SEED + 5700 + k);
+    const rnd = (k: number) => (i: number) => hash2(gx * 97 + i, gz * 89 + k, SEED + 5800);
+    const R = CELL * 0.5;
+    const ht = 1.5 + h(0) * 0.4;
+    const col = shade(CRACKED, 0.9 + jitter * 0.2);
+    granite.rock(x, y, z, R * 0.98, R * (0.88 + h(1) * 0.1), ht, h(2) * Math.PI * 2, col, rnd(0), 1.06, undefined, far ? 5 : 7);
+    // 裂缝：偏离中心一点，长度刚好穿出石头两侧；高度到石头顶的九成，在斜的顶面上也露出一截
+    const ox = (h(3) - 0.5) * 0.5, oz = (h(4) - 0.5) * 0.5;
+    const len = CELL * 1.02, w = 0.07;
+    mb.box(x + ox, y - 0.1, z, w, ht * 0.92, len, CRACK_CORE, shade(CRACK_CORE, 1.3));
+    mb.box(x, y - 0.1, z + oz, len, ht * 0.8, w, CRACK_CORE, shade(CRACK_CORE, 1.3));
+    if (!far) {
+        const a = h(5) * Math.PI * 2, d = R * 0.95;
+        granite.rock(x + Math.cos(a) * d, y - 0.1, z + Math.sin(a) * d, 0.3, 0.26, 0.35, a, shade(col, 0.95), rnd(1), 1.1, undefined, 4);
+    }
+}
+
+/**
+ * 藤蔓墙（不可走）：约 2.3~2.65 米高的平顶绿墙。墙体是一块纯顶点色的实心块（base 层），
+ * 只画顶面和朝外的侧面：挨着藤蔓墙的一侧不画面、墙体一直伸到格子边上，相邻格子连成一整面墙；
+ * 朝外的一侧往里缩 0.2 米。墙体外面包两团叶簇（leafcard 层，crown），轮廓是参差的叶尖。
+ * 不按地貌调色，哪里都是同一种深绿，和普通灌木、密灌木（圆团、更矮）区分开。
+ * 三角形：墙体 2~10 + 叶簇 20（远处叶簇减半为 10，crown 自己处理）
+ */
+function vineWallCell(v: Veg, kindAt: (lx: number, lz: number) => number, lx: number, lz: number,
+    gx: number, gz: number, x0: number, z0: number, y: number, jitter: number) {
+    const h = (k: number) => hash2(gx, gz, SEED + 5900 + k);
+    const rnd = (k: number) => (i: number) => hash2(gx * 61 + i, gz * 67 + k, SEED + 6000);
+    const ht = VINE_WALL_H + h(0) * 0.35;
+    const inset = 0.2;
+    const wall = (dx: number, dz: number) => kindAt(lx + dx, lz + dz) === Cell.VineWall;
+    const wW = wall(-1, 0), wE = wall(1, 0), wN = wall(0, -1), wS = wall(0, 1);
+    const ax = x0 + (wW ? 0 : inset), bx = x0 + CELL - (wE ? 0 : inset);
+    const az = z0 + (wN ? 0 : inset), bz = z0 + CELL - (wS ? 0 : inset);
+    const y0 = y - 0.2, y1 = y + ht;
+    const ref = [(ax + bx) / 2, y + ht / 2, (az + bz) / 2];
+    const side = shade(VINE, 0.85 + jitter * 0.2), top = shade(VINE_LIGHT, 0.9 + jitter * 0.15);
+    v.base.quad([ax, y1, az], [bx, y1, az], [bx, y1, bz], [ax, y1, bz], top, ref);
+    if (!wN) v.base.quad([ax, y0, az], [bx, y0, az], [bx, y1, az], [ax, y1, az], side, ref);
+    if (!wS) v.base.quad([ax, y0, bz], [bx, y0, bz], [bx, y1, bz], [ax, y1, bz], side, ref);
+    if (!wW) v.base.quad([ax, y0, az], [ax, y0, bz], [ax, y1, bz], [ax, y1, az], side, ref);
+    if (!wE) v.base.quad([bx, y0, az], [bx, y0, bz], [bx, y1, bz], [bx, y1, az], side, ref);
+    // 叶簇：下面一团宽的盖住墙身，上面一团盖住墙顶的边，叶色比墙体亮一点
+    const leaf = shade(VINE, TEX_GAIN * (0.95 + h(1) * 0.15)), light = shade(VINE_LIGHT, TEX_GAIN);
+    const cx = (x0 + x0 + CELL) / 2 + (h(2) - 0.5) * 0.4, cz = (z0 + z0 + CELL) / 2 + (h(3) - 0.5) * 0.4;
+    crown(v, cx, y + ht * 0.4, cz, CELL * 0.62, ht * 0.3, CELL * 0.62, leaf, light, rnd(0), 5);
+    crown(v, cx, y + ht * 0.85, cz, CELL * 0.55, ht * 0.18, CELL * 0.55, leaf, light, rnd(1), 5);
+}
+
+/**
+ * 密灌木（不可走，只能烧）：和 bushCell 的圆团灌木（造型 0）同样的叶簇图元（crown），
+ * 但更高（中间一团约 1.8~2.1 米）、更宽（外圈 4 团伸出格子边，成片时没有缝）、颜色更深偏蓝，不出蕨丛和开花的造型；
+ * 近处在叶簇表面加几根深褐色的刺（stud）。不按地貌调色。
+ * 三角形：近处 叶簇 (8 + 4×5)×2 = 56 + 刺 6×4 = 24，共 80；远处叶簇减半约 30
+ */
+function thicketCell(v: Veg, gx: number, gz: number, x: number, y: number, z: number, jitter: number) {
+    const h = (k: number) => hash2(gx, gz, SEED + 6100 + k);
+    const rnd = (k: number) => (i: number) => hash2(gx * 103 + i, gz * 79 + k, SEED + 6200);
+    const R = CELL * 0.5;
+    const col = shade(mix(THICKET, THICKET_LIGHT, jitter * 0.3), TEX_GAIN);
+    const top = shade(mix(THICKET, THICKET_LIGHT, 0.6 + h(0) * 0.4), TEX_GAIN);
+    const hh = 1.8 + h(1) * 0.3;
+    crown(v, x, y + hh * 0.42, z, R * 0.9, hh * 0.5, R * 0.9, col, top, rnd(0), 8);
+    const a0 = h(2) * Math.PI * 2;
+    const pts: number[][] = [];
+    for (let k = 0; k < 4; k++) {
+        const a = a0 + (k / 4) * Math.PI * 2 + (h(10 + k) - 0.5) * 0.6;
+        const d = R * (0.6 + h(20 + k) * 0.2), s = 0.85 + h(30 + k) * 0.3;
+        const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, ch = 1.4 * s;
+        crown(v, px, y + ch * 0.42, pz, R * 0.65 * s, ch * 0.5, R * 0.65 * s, col, top, rnd(k + 1), 5);
+        pts.push([px, y + ch * 0.8, pz]);
+    }
+    if (v.far) return;
+    for (let k = 0; k < 6; k++) {
+        const p = pts[k % 4], a = h(40 + k) * Math.PI * 2, d = 0.25 + h(50 + k) * 0.3;
+        v.base.stud(p[0] + Math.cos(a) * d, p[1] - h(60 + k) * 0.4, p[2] + Math.sin(a) * d, 0.12, THORN, shade(THORN, 1.2));
     }
 }
 
