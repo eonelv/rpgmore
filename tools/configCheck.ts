@@ -18,6 +18,7 @@ import { ENHANCE_MAX, ITEM_TEMPLATES, MAIN_OPTIONS, QUALITIES, QUALITY_ORDER, SL
 import { AFFIX_STATS, PLAY_AFFIXES, STAT_AFFIXES, playAffixPool, statAffixPool } from "../src/data/Affixes.ts";
 import { NPCS, NPC_ROLES, TOWNS, TOWN_NPC_MAX, TOWN_NPC_MIN } from "../src/data/Npcs.ts";
 import { DIALOGS, MAX_CHOICES, MAX_LINES_PER_DIALOG, SPEAKER_NARRATOR, SPEAKER_PLAYER, isValidSpeaker } from "../src/data/Dialogs.ts";
+import { AREA_STORY_STEPS_MAX, AREA_STORY_STEPS_MIN, QUESTS } from "../src/data/Quests.ts";
 
 /** 一个检查项 */
 export interface CheckItem {
@@ -213,6 +214,66 @@ register("对话表 DIALOGS", () => {
       if (!c.goto && !c.action && !c.end) errs.push(`对话 ${id}：选项"${c.text}"既不跳转、不触发动作、也不结束`);
       if (c.goto && !DIALOGS[c.goto]) errs.push(`对话 ${id}：选项跳到的 "${c.goto}" 不在对话表里`);
     }
+  }
+  return errs;
+});
+
+// 任务表（data/Quests.ts，任务 3.8，设计 11 §3~§5）：id 和键一致、步骤不为空、NPC 和对话都存在、经验和奖励非负、
+// 接取动作在对话表里有选项触发（或自动接取）、区域故事 3~5 步、目标参数合法。
+// 首领、锁点、刷怪点的 id 暂不检查：3.6、3.3 还没定稿，接线时由规划者核对（见 docs/进度/3.8.md）
+register("任务表 QUESTS", () => {
+  const errs: string[] = [];
+  const actions = new Set<string>();
+  for (const d of Object.values(DIALOGS)) for (const c of d.choices ?? []) if (c.action) actions.add(c.action);
+  const isCount = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n > 0;
+  for (const [id, q] of Object.entries(QUESTS)) {
+    if (q.id !== id) errs.push(`任务 ${id}：id 字段是 "${q.id}"`);
+    if (!q.name) errs.push(`任务 ${id}：缺少 name`);
+    if (!q.steps || q.steps.length === 0) { errs.push(`任务 ${id}：没有步骤`); continue; }
+    if (q.kind === "area" && (q.steps.length < AREA_STORY_STEPS_MIN || q.steps.length > AREA_STORY_STEPS_MAX))
+      errs.push(`任务 ${id}：区域故事 ${q.steps.length} 步，应在 ${AREA_STORY_STEPS_MIN}~${AREA_STORY_STEPS_MAX} 之间`);
+    if (!(typeof q.xp === "number" && isFinite(q.xp) && q.xp >= 0)) errs.push(`任务 ${id}：经验 ${q.xp} 应为非负数`);
+    for (const it of q.items) {
+      if (!it.id) errs.push(`任务 ${id}：奖励物品缺少 id`);
+      if (!(typeof it.count === "number" && isFinite(it.count) && it.count >= 0)) errs.push(`任务 ${id}：奖励 ${it.id} 数量 ${it.count} 应为非负数`);
+    }
+    if (!q.autoAccept && q.acceptActions.length === 0) errs.push(`任务 ${id}：既不自动接取，也没有接取动作`);
+    for (const a of q.acceptActions) if (!actions.has(a)) errs.push(`任务 ${id}：接取动作 "${a}" 没有对话选项触发`);
+    q.steps.forEach((st, i) => {
+      const g = st.goal, at = `任务 ${id} 第 ${i + 1} 步`;
+      if (!st.text) errs.push(`${at}：缺少说明`);
+      switch (g.type) {
+        case "talk":
+          if (!NPCS[g.npc]) errs.push(`${at}：NPC "${g.npc}" 不在 NPC 表里`);
+          if (g.dialog !== undefined && !DIALOGS[g.dialog]) errs.push(`${at}：对话 "${g.dialog}" 不在对话表里`);
+          break;
+        case "kill":
+          if (g.kind === undefined && g.spawn === undefined) errs.push(`${at}：kill 要给怪物种类或刷怪点`);
+          if (g.kind !== undefined && !UNIT_DEFS[g.kind]) errs.push(`${at}：怪物种类 "${g.kind}" 不在怪物表里`);
+          if (!isCount(g.count)) errs.push(`${at}：数量 ${g.count} 应为正整数`);
+          break;
+        case "collect":
+          if (!MATERIALS[g.item] && g.item !== "gold") errs.push(`${at}：素材 "${g.item}" 不在素材表里`);
+          if (!isCount(g.count)) errs.push(`${at}：数量 ${g.count} 应为正整数`);
+          break;
+        case "use":
+          if (!g.cause) errs.push(`${at}：use 缺少 cause`);
+          if (!isCount(g.count)) errs.push(`${at}：数量 ${g.count} 应为正整数`);
+          break;
+        case "reach": {
+          const n = (g.spot !== undefined ? 1 : 0) + (g.place !== undefined ? 1 : 0) + (g.x !== undefined || g.z !== undefined || g.r !== undefined ? 1 : 0);
+          if (n !== 1) errs.push(`${at}：reach 的锁点、小地名、坐标要恰好给一种`);
+          if ((g.x !== undefined || g.z !== undefined || g.r !== undefined) && !(g.x !== undefined && g.z !== undefined && g.r > 0))
+            errs.push(`${at}：坐标目标要同时给 x、z 和正的半径 r`);
+          break;
+        }
+        case "boss":
+          if (!g.boss) errs.push(`${at}：缺少首领 id`);
+          break;
+        default:
+          errs.push(`${at}：未知的目标类型 "${(g as { type: string }).type}"`);
+      }
+    });
   }
   return errs;
 });

@@ -179,6 +179,61 @@ export const DIALOGS: Readonly<Record<string, DialogDef>> = {
             { text: "我这就去", action: "quest.main2.accept", end: true },
         ],
     },
+    // ── 任务 3.8 追加：任务步骤进行中时替换 NPC 默认对话（data/Quests 的 talk 目标 dialog 字段，QuestManager.dialogFor） ──
+    rancher_main1: {
+        id: "rancher_main1",
+        lines: [
+            { who: "rancher", text: "驿丞让你来的？好，好。" },
+            { who: "rancher", text: "狼群就在牧歌坪的草坡上转悠，一到黄昏就扑羊圈。" },
+            { who: "rancher", text: "先把那几只赶走，再说别的。" },
+        ],
+    },
+    postmaster_main1_done: {
+        id: "postmaster_main1_done",
+        lines: [
+            { who: "postmaster", text: "风车又转起来了，我在驿站都听得见。" },
+            { who: "narrator", text: "箭簇微微发烫，像是收下了什么。" },
+            { who: "postmaster", text: "听说赤枫丘那边也不太平。歇够了，就往东南走走吧。" },
+        ],
+    },
+    postmaster_town1_well: {
+        id: "postmaster_town1_well",
+        lines: [
+            { who: "player", text: "井底有一支褪了色的木簪，刻着一朵霞云。" },
+            { who: "postmaster", text: "这是她的……霞云，是栖霞谷的花样。" },
+            { who: "postmaster", text: "难道她当年是往那边去了？" },
+        ],
+    },
+    postmaster_town1_end: {
+        id: "postmaster_town1_end",
+        lines: [
+            { who: "player", text: "她在霞隐观出了家，过得很安稳，托我带句平安。" },
+            { who: "postmaster", text: "平安就好，平安就好。" },
+            { who: "narrator", text: "老驿丞把木簪收进怀里，望了很久西北的山。" },
+        ],
+    },
+    mapleElder_town2_scroll: {
+        id: "mapleElder_town2_scroll",
+        lines: [
+            { who: "player", text: "画卷里，一个孩子在枫树下躲雨，老枫把枝叶垂得很低。" },
+            { who: "mapleElder", text: "那孩子就是我。它护了我一辈子，最后却被星蚀烧成那样。" },
+            { who: "mapleElder", text: "苗圃里有一棵新苗，帮我给它搭个护栏吧。" },
+        ],
+    },
+    mapleElder_town2_plant: {
+        id: "mapleElder_town2_plant",
+        lines: [
+            { who: "narrator", text: "新苗种在了晚枫亭的旧根旁，护栏围得结结实实。" },
+            { who: "mapleElder", text: "等它长大，枫林村又有念想了。" },
+        ],
+    },
+    hunter_main2_done: {
+        id: "hunter_main2_done",
+        lines: [
+            { who: "hunter", text: "火灭了！斜阳岭上下了一夜的灰，今早总算见着太阳。" },
+            { who: "hunter", text: "你那支箭现在会冒火星子了吧？金叶岗的灌木丛里，兴许藏着好东西。" },
+        ],
+    },
 };
 
 /** 校验用：合法的说话人（NPC id + 主角 + 旁白） */
