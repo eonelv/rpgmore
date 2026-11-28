@@ -7,6 +7,7 @@
  * TargetSource.damage 的可选参数 hit。新增的都是可选字段或可选参数，0.2 以来的调用方不用改。
  * - 1.2（玩家动作）：PlayerCombat 调用 ArrowManager.fire 时传 ShotInfo
  * - 1.4（怪物）：Monster 提供 id、stats；MonsterManager.damage 读 hit 里的 crit/heavy/dir，填进事件
+ * - 阶段 3（计划修订 #93）：ShotInfo、HitInfo 加可选的 element、elementStacks（元素箭，3.4 填值和透传）
  * - 1.5（箭）：ArrowManager 按 ShotInfo 处理穿透，命中时调用 DamageResolver 算伤害，再把结果传给 TargetSource.damage；
  *   hitRadius 取代 def.size（计划修订 #18）
  */
@@ -28,6 +29,13 @@ export interface ShotInfo {
     charged?: boolean;
     /** 必定暴击（完美射击、极限闪避后的下一箭，设计 01 §4–5；计划修订 #59） */
     crit?: boolean;
+    /**
+     * 箭的元素（设计 04 §2.1；阶段 3 批次 A2 开工前由规划者加，计划修订 #93）。不填或 "none" 为无元素。
+     * world 层只把它从 ShotInfo 原样带到 HitInfo，元素的含义在 game/combat（3.4）
+     */
+    element?: string;
+    /** 叠几层元素状态（普通命中 1、满蓄命中 3，设计 04 §2.1）；不填按 1 */
+    elementStacks?: number;
 }
 
 /**
@@ -51,6 +59,10 @@ export interface HitInfo {
     charged: boolean;
     /** 箭的水平飞行方向（不必归一化），击退方向用 */
     dir: Vec2;
+    /** 箭的元素（从 ShotInfo 带过来，计划修订 #93）；不填为无元素 */
+    element?: string;
+    /** 叠几层元素状态；不填按 1 */
+    elementStacks?: number;
 }
 
 /**
