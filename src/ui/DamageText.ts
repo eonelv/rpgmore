@@ -26,6 +26,7 @@ import {
     DAMAGE_TEXT_LIFE, DAMAGE_TEXT_POP_TIME, DAMAGE_TEXT_RISE, DAMAGE_TEXT_STYLE, HitTier,
 } from "../data/Feedback";
 import { capsFor } from "../data/Quality";
+import { elementDef } from "../data/Elements";
 import { HitFeedback } from "../game/combat/HitFeedback";
 import { groundY } from "../world/WorldGen";
 import { UI_Z } from "./Layers";
@@ -52,6 +53,8 @@ interface Entry {
     kind: string;
     /** 怪物编号；null = 按 kind + 位置合并 */
     key: number | null;
+    /** 这次伤害的元素（3.4）：有颜色的元素（火橙、风青）盖掉档位默认色；"none" 或空用档位色 */
+    element: string;
 }
 
 export class DamageText {
@@ -75,13 +78,13 @@ export class DamageText {
                 t.strokeColor = "#1a1006";
                 t.visible = false;
                 this.layer.addChild(t);
-                return { text: t, x: 0, y: 0, z: 0, jitter: 0, age: 0, mergeLeft: 0, dmg: 0, tier: "normal", kind: "", key: null };
+                return { text: t, x: 0, y: 0, z: 0, jitter: 0, age: 0, mergeLeft: 0, dmg: 0, tier: "normal", kind: "", key: null, element: "" };
             },
             reset: e => { e.text.visible = false; },
             dispose: e => e.text.destroy(),
             max: capsFor("high").damageText,   // 空闲保留上限取最高档，切档时不用重建
         });
-        feedback.onDamage = (x, z, dmg, tier, kind, key) => this.add(x, z, dmg, tier, kind, key);
+        feedback.onDamage = (x, z, dmg, tier, kind, key, element) => this.add(x, z, dmg, tier, kind, key, element);
         this.unregister = registerReadout("伤害数字", () => this.pool.stats());
     }
 
@@ -113,11 +116,12 @@ export class DamageText {
     }
 
     /** 新的一次伤害：能合并就合并，否则新建一个数字（满了替换最老的） */
-    private add(x: number, z: number, dmg: number, tier: HitTier, kind: string, key: number | null) {
+    private add(x: number, z: number, dmg: number, tier: HitTier, kind: string, key: number | null, element?: string) {
         const m = this.findMerge(x, z, kind, key);
         if (m) {
             m.dmg += dmg;
             if (TIER_RANK[tier] > TIER_RANK[m.tier]) m.tier = tier;
+            m.element = element || "";
             // 数字跟到最新的命中位置，重新弹一次、重新计时
             m.x = x; m.z = z; m.y = groundY(x, z) + DAMAGE_TEXT_HEIGHT;
             m.age = 0;
@@ -140,6 +144,7 @@ export class DamageText {
         e.tier = tier;
         e.kind = kind;
         e.key = key;
+        e.element = element || "";
         this.live.push(e);
         this.restyle(e);
         this.place(e);
@@ -163,7 +168,9 @@ export class DamageText {
     private restyle(e: Entry) {
         const s = DAMAGE_TEXT_STYLE[e.tier], t = e.text;
         t.fontSize = s.fontSize;
-        t.color = s.color;
+        // 元素色（3.4）：燃烧等元素伤害用元素色（火橙），盖掉档位默认色；暴击、满蓄仍用档位色（弹跳和大小保留）
+        const ed = e.element ? elementDef(e.element) : null;
+        t.color = ed && ed.textColor && e.tier === "normal" ? ed.textColor : s.color;
         t.stroke = s.stroke;
         t.text = String(Math.max(1, Math.round(e.dmg)));
         t.pivot(t.textWidth / 2, t.textHeight / 2);

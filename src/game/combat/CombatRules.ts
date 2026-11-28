@@ -9,16 +9,23 @@
  * - 主角升级：更新怪物用来算伤害的主角属性（1.4 的 defender）。
  * - 射箭、满蓄、开始拉弓的回调转成事件（arrowFired、chargeFull、bowDraw），音效和以后的 HUD、教程都监听事件。
  * - 批次 C：扑咬和投石把来源位置传给主角（playerHurt.from，受击方向指示用）。
+ * - 3.4（元素）：元素箭的元素系数 = (1 + 元素精通加成) × 抗性倍数（亲和 0.5、弱点 1.3，data/Elements 的 resistMul），
+ *   前一项由 Damage.calc 按 elemental 算，后一项作为 elementMul 传入；风蚀的"受到伤害 +15%"算进增伤合计 bonus
+ *   （设计 02 §4"增伤合计相加"），从注入的 status（game/combat/Status 的 ElementStatus）读。
+ *   燃烧跳伤和反应伤害走 resolveElemental（注入 ElementStatus.resolver）：同一套公式，不暴击、不浮动。
  *
  * 伤害浮动、暴击判定用 Math.random：属于纯表现（实现计划 §3.1 第 1 条）。
  */
 import { events } from "../../core/GameEvents";
+import { ElementResist, isElemental, resistMul } from "../../data/Elements";
 import { PERFECT_SHOT_MUL } from "../../data/Projectile";
 import type { Vec2 } from "../../core/Types";
 import type { ArrowTarget, DamageResolver, ShotInfo } from "../../world/Targets";
 import type { PlayerShot } from "../actors/Charge";
-import { calc } from "./Damage";
-import { Stats, StatsSource } from "./Stats";
+import { MIN_DAMAGE, damage, damageReduction } from "../../data/Balance";
+import { calc, levelFactorOf } from "./Damage";
+import type { ElementalDamage, StatusTarget } from "./Status";
+import { Stats, StatsSource, masteryBonus } from "./Stats";
 
 /** 主角上这一层要用到的部分（结构接口，不 import game/actors 的具体类，计划修订 #28） */
 export interface CombatPlayer {
@@ -42,9 +49,20 @@ export interface CombatShooter {
     onBowDraw: () => void;
 }
 
+/** 元素状态上这一层要用到的部分（game/combat/Status 的 ElementStatus 满足） */
+export interface CombatStatus {
+    /** 目标受到伤害的增加比例（风蚀 0.15，其他 0） */
+    damageTakenBonus(target: { id?: number }): number;
+}
+
+/** 箭的目标上可能有的元素抗性（Monster.def 是 UnitDef，带 affinity、weakness；ArrowTarget 只声明了 size） */
+type ResistTarget = { readonly def?: ElementResist };
+
 export class CombatRules {
     /** 主角当前属性（升级时重算，不必每箭都算） */
     private attacker: Stats;
+    /** 元素状态（3.4）：组装根设为 ElementStatus。为 null 时没有风蚀增伤，其余照常 */
+    status: CombatStatus | null = null;
 
     /** @param stats 主角当前属性（组装根给 () => recalc(等级, 身上装备)，任务 2.2） */
     constructor(private player: CombatPlayer, private monsters: CombatMonsters, shooter: CombatShooter, private stats: StatsSource) {
@@ -70,15 +88,45 @@ export class CombatRules {
     readonly resolveArrow: DamageResolver = (target: ArrowTarget, shot: ShotInfo) => {
         const def = target.stats;
         if (!def) return { amount: 1, crit: false };
+        const elemental = isElemental(shot.element);
         const r = calc({
             attacker: this.attacker,
             defender: def,
             side: "playerHitsMonster",
             rand: Math.random,
             skillMul: shot.skillMul * (shot.perfect ? PERFECT_SHOT_MUL : 1),
+            bonus: this.status ? this.status.damageTakenBonus(target) : 0,
+            elemental,
+            elementMul: elemental ? resistMul((target as ResistTarget).def, shot.element) : 1,
             forceCrit: shot.perfect || !!shot.crit,
         });
         return { amount: r.amount, crit: r.crit };
+    };
+
+    /**
+     * 元素的附带伤害（燃烧跳伤、反应伤害；注入 ElementStatus.resolver）：
+     * 攻击 × skillMul × (1 + bonus) × (1 + 精通加成) × 抗性倍数 × 等级差系数 × (1 − 减伤)，不暴击、不浮动
+     * （3.4 定：持续伤害每跳一样，数字好读）。bonus 是 Status 算好的风蚀增伤。
+     * 不走 Damage.calc：calc 必定掷一次暴击、一次浮动，要靠固定随机序列才能避开，这依赖 calc 内部正好调用两次
+     * 随机数（复核建议）。这里直接拼 data/Balance 的 damage() 纯公式，暴击系数 1、浮动 1 写死，不受 calc 改动影响。
+     * 元素系数、等级差系数、减伤和 calc 的 elemental 分支、levelFactorOf、damageReduction 用的是同一套函数，数值一致
+     */
+    readonly resolveElemental: ElementalDamage = (target: StatusTarget, skillMul: number, element: string, bonus: number) => {
+        const def = target.stats;
+        if (!def) return 1;
+        const a = this.attacker;
+        const elementMul = isElemental(element) ? (1 + masteryBonus(a)) * resistMul(target.def, element) : 1;
+        const raw = damage({
+            atk: a.atk,
+            skillMul,
+            bonus,
+            crit: 1,          // 不暴击
+            element: elementMul,
+            levelFactor: levelFactorOf(a, def, "playerHitsMonster"),
+            reduction: damageReduction(def.def, a.level),
+            variance: 1,      // 不浮动
+        });
+        return Math.max(MIN_DAMAGE, Math.round(raw));
     };
 
     /** 怪物打中主角（扑咬、石头共用）：翻滚无敌时不扣血。from 是伤害来源的水平位置（受击方向指示用，可以不给） */

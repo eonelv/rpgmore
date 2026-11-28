@@ -9,12 +9,21 @@
  * - 极限闪避：请求子弹时间（time.slowMo，数值来自 data/Feedback），大招能量 +15
  * - 大招能量（energy）：只累计
  * - 音效 / 事件的调用点：onBowDraw、onArrowFired、onChargeFull、onPerfectDodge 回调字段，由组装根接到 GameEvents / 音频
+ *
+ * 3.4 加入元素箭（设计 04 §2.1）：
+ * - element：当前元素；cycleElement()（Q 键）按 无 → 风 → 火 → 无 切换，跳过未解锁的，没有冷却
+ * - unlocked：已解锁元素的注入点（只读集合）。默认风、火全部解锁（方便测试和验收），
+ *   由组装根在接线时改成按存档（首领首杀，任务 3.6）给出；集合变了以后调用 cycleElement 会自动跳过，
+ *   当前元素被收回时 refreshElement() 退回无元素
+ * - 放箭时 shotElement() 把元素和叠层数写进 shot（满蓄 3 层、其余 1 层）
  */
 // 自动瞄准距离 ATTACK_RANGE 是玩法数值，0.4 移到 data/Player.ts
 import { registerReadout } from "../../core/Debug";
 import { ATTACK_RANGE } from "../../data/Player";
 import { SLOW_MO_SCALE, SLOW_MO_TIME } from "../../data/Feedback";
+import { DEFAULT_UNLOCKED_ELEMENTS, NO_ELEMENT, elementDef, elementUsable, nextElement } from "../../data/Elements";
 import type { PlayerShot } from "../actors/Charge";
+import { shotElement } from "../actors/Charge";
 import { Monster } from "../actors/Monster";
 import { MonsterManager } from "../actors/MonsterManager";
 import { Player } from "../actors/Player";
@@ -47,12 +56,24 @@ export class PlayerCombat {
     time: SlowMoSink | null = null;
     /** 大招能量（设计 01 §9，阶段 1 只累计） */
     readonly energy = new UltimateEnergy();
+    /**
+     * 已解锁的元素（3.4 的注入点）。默认风、火全部解锁；规划者接线时改成按存档（首领首杀）给出。
+     * 换了集合后调用 refreshElement()，当前元素不再可用时退回无元素
+     */
+    unlocked: ReadonlySet<string> = DEFAULT_UNLOCKED_ELEMENTS;
+    /** 切换元素时调用（HUD 图标、音效、提示用）。id 是新元素 */
+    onElementChanged: (id: string) => void = () => { };
+    /** 当前元素（"none" = 无元素），用 cycleElement 切换 */
+    get element(): string { return this._element; }
+    private _element: string = NO_ELEMENT;
 
     /** 这一箭锁定的怪物（按下攻击键时选好，松手时再瞄一次） */
     private atkTarget: Monster | null = null;
     private muzzle = new Laya.Vector3();
     /** 复用的射击参数（fire 只复制字段，不保存这个对象） */
-    private shot: PlayerShot = { charge: 0, perfect: false, pierce: 0, skillMul: 1, crit: false, heavy: false, charged: false };
+    private shot: PlayerShot = {
+        charge: 0, perfect: false, pierce: 0, skillMul: 1, crit: false, heavy: false, charged: false, element: NO_ELEMENT, elementStacks: 1,
+    };
     private unregisterReadout: () => void;
 
     constructor(private player: Player, private monsters: MonsterManager, private arrows: ArrowManager,
@@ -71,7 +92,8 @@ export class PlayerCombat {
             const st = player.stamina;
             return `灵息 ${Math.round(st.value)}/${st.max} 能量 ${Math.round(this.energy.value)}/${this.energy.max}`
                 + ` 蓄力 ${player.chargeTime.toFixed(2)}s${player.invulnerable ? " 无敌" : ""}`
-                + ` 来袭 ${player.incomingCount}${player.nextShotCrit ? " 下一箭必暴" : ""}`;
+                + ` 来袭 ${player.incomingCount}${player.nextShotCrit ? " 下一箭必暴" : ""}`
+                + ` 元素 ${elementDef(this._element)?.name ?? this._element}`;
         });
     }
 
@@ -106,6 +128,23 @@ export class PlayerCombat {
     /** 取消蓄力和普攻，不放箭（打开面板时，2.7b） */
     cancelCharge() {
         this.player.cancelCharge();
+    }
+
+    /** 元素键（Q）：切到下一个已解锁的元素（无 → 风 → 火 → 无），没有冷却。返回新元素 */
+    cycleElement(): string {
+        const next = nextElement(this._element, this.unlocked);
+        if (next !== this._element) {
+            this._element = next;
+            this.onElementChanged(next);
+        }
+        return next;
+    }
+
+    /** 解锁集合换了以后调用：当前元素不再可用时退回无元素 */
+    refreshElement() {
+        if (elementUsable(this._element, this.unlocked)) return;
+        this._element = NO_ELEMENT;
+        this.onElementChanged(NO_ELEMENT);
     }
 
     /** 翻滚键：有移动输入时按移动方向，否则朝面向（规则见 Player.requestDodge） */
@@ -147,7 +186,7 @@ export class PlayerCombat {
         const p = this.player;
         this.faceTarget();
         p.muzzle(this.muzzle);
-        const shot = p.fillShot(this.shot);
+        const shot = shotElement(this._element, p.fillShot(this.shot));
         const t = this.atkTarget && !this.atkTarget.dead ? this.atkTarget : null;
         if (t) this.arrows.fire(this.muzzle, t.pos.x, t.centerY, t.pos.z, t, shot);
         else {

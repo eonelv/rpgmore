@@ -5,7 +5,10 @@
  * - ≥ 1.0 秒（满蓄）：倍率 400%，穿透全部；满蓄后 0.15 秒内松手 = 完美射击（perfect = true）
  * 完美射击的"伤害再 ×1.2、必定暴击"不算进 skillMul，由 1.5 的伤害计算按 perfect 处理（见 docs/进度/1.5.md 集成说明第 1 条），
  * 避免 ×1.2 被算两次。
+ * 3.4：shotElement() 在 shotFromCharge 之后写入这一箭的元素和叠层数（满蓄 3 层、其余 1 层，设计 04 §2.1）。
+ * 不并进 shotFromCharge：它的结果在 player.test.ts 里按字段全等断言，元素是 PlayerCombat 的状态，和蓄力时间无关。
  */
+import { NO_ELEMENT, stacksForShot } from "../../data/Elements";
 import type { ShotInfo } from "../../world/Targets";
 import {
     CHARGE_FULL_MUL, CHARGE_FULL_PIERCE, CHARGE_FULL_TIME, CHARGE_MIN_TIME, CHARGE_MUL_MAX, CHARGE_MUL_MIN, CHARGE_PIERCE,
@@ -54,6 +57,16 @@ export function shotFromCharge<T extends ShotInfo>(charge: number, out: T): T {
         out.heavy = true;      // 满蓄（含完美射击）= 重击（计划修订 #59）
         out.charged = true;
     }
+    return out;
+}
+
+/**
+ * 写入这一箭的元素（3.4）：element 为当前元素（"none" = 无元素），elementStacks 为满蓄（heavy）3 层、其余 1 层。
+ * 要在 shotFromCharge 之后调用（读 out.heavy）。不 new，返回 out
+ */
+export function shotElement<T extends ShotInfo>(element: string, out: T): T {
+    out.element = element || NO_ELEMENT;
+    out.elementStacks = stacksForShot(!!out.heavy);
     return out;
 }
 

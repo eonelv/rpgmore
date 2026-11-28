@@ -6,12 +6,15 @@
  * world/UnitDefs.ts 保留为转发文件（编辑器组件可能被场景和 IDE 缓存引用），新代码直接 import 本文件。
  * 任务 1.1（设计 02 §3.1、§10，设计 09 §3）：新增生命倍数 hpMul、攻击倍数 atkMul、经验倍数 xpMul，
  * 实际数值由 game/combat/Stats.ts 的 monsterStats() 按怪物等级和倍数计算。
+ * 任务 3.4：新增元素抗性 affinity（亲和元素，抗性 50%）、weakness（弱点元素，多受 30%），设计 04 §2.3、设计 09 §3；
+ *   倍数和计算在 data/Elements.ts 的 resistMul()。设计表里写"—"的不填。
  * 任务 1.4：删除旧的整数 hp（生命改由 monsterStats() 计算）；新增攻击方式 attacks（设计 09 §2、§3 的行为分型）。
  * 全怪物通用的战斗数值（前摇、僵直、死亡、追击上限）在 data/Monsters.ts。
  *
- * 只依赖 core/Types（实现计划 §2.1），不依赖 Laya。
+ * 依赖 core/Types，以及同层 data/Elements 的 ElementId 类型（仅类型导入，data 层内部，实现计划 §2.1）；不依赖 Laya。
  */
 import { RGB } from "../core/Types";
+import type { ElementId } from "./Elements";
 
 /**
  * 怪物的攻击方式（设计 01 §7）：
@@ -51,6 +54,10 @@ export interface UnitDef {
     throwRange: number;
     /** 两次扔石头的间隔（秒，实际会上下浮动 20%） */
     throwCd: number;
+    /** 亲和元素：这种元素的伤害 ×0.5（设计 04 §2.3、设计 09 §3"亲和"列，任务 3.4）；没有不填 */
+    affinity?: ElementId;
+    /** 弱点元素：这种元素的伤害 ×1.3（设计 09 §3"弱点"列，任务 3.4）；没有不填 */
+    weakness?: ElementId;
 }
 
 /**
@@ -60,10 +67,10 @@ export interface UnitDef {
  * 史莱姆"分裂"、幽灵"潜伏"的特殊行为不在阶段 1，攻击先用近战扑咬（分裂、隐身在阶段 3 做）。
  */
 export const UNIT_DEFS: Record<string, UnitDef> = {
-    imp: { name: "小恶魔（野外随机）", color: [0.85, 0.25, 0.2], chaseColor: [1, 0.05, 0.6], speed: 4, aggro: 18, leash: 32, size: 1, hpMul: 0.7, atkMul: 0.9, xpMul: 1, attacks: ["throw"], throwRange: 14, throwCd: 2.4 },
-    wolf: { name: "狼", color: [0.55, 0.55, 0.58], chaseColor: [0.85, 0.3, 0.3], speed: 6, aggro: 20, leash: 36, size: 0.8, hpMul: 0.8, atkMul: 1.0, xpMul: 1, attacks: ["bite"], throwRange: 10, throwCd: 2.8 },
-    slime: { name: "史莱姆", color: [0.3, 0.85, 0.4], chaseColor: [0.6, 1, 0.2], speed: 3, aggro: 10, leash: 20, size: 0.9, hpMul: 0.6, atkMul: 0.6, xpMul: 1, attacks: ["bite"], throwRange: 9, throwCd: 3.2 },
-    ghost: { name: "幽灵", color: [0.8, 0.8, 1.0], chaseColor: [0.6, 0.4, 1.0], speed: 5, aggro: 25, leash: 40, size: 1.2, hpMul: 1.0, atkMul: 1.0, xpMul: 1, attacks: ["bite"], throwRange: 16, throwCd: 2 },
+    imp: { name: "小恶魔（野外随机）", color: [0.85, 0.25, 0.2], chaseColor: [1, 0.05, 0.6], speed: 4, aggro: 18, leash: 32, size: 1, hpMul: 0.7, atkMul: 0.9, xpMul: 1, attacks: ["throw"], throwRange: 14, throwCd: 2.4, affinity: "fire", weakness: "ice" },
+    wolf: { name: "狼", color: [0.55, 0.55, 0.58], chaseColor: [0.85, 0.3, 0.3], speed: 6, aggro: 20, leash: 36, size: 0.8, hpMul: 0.8, atkMul: 1.0, xpMul: 1, attacks: ["bite"], throwRange: 10, throwCd: 2.8, weakness: "fire" },
+    slime: { name: "史莱姆", color: [0.3, 0.85, 0.4], chaseColor: [0.6, 1, 0.2], speed: 3, aggro: 10, leash: 20, size: 0.9, hpMul: 0.6, atkMul: 0.6, xpMul: 1, attacks: ["bite"], throwRange: 9, throwCd: 3.2, affinity: "ice", weakness: "thunder" },
+    ghost: { name: "幽灵", color: [0.8, 0.8, 1.0], chaseColor: [0.6, 0.4, 1.0], speed: 5, aggro: 25, leash: 40, size: 1.2, hpMul: 1.0, atkMul: 1.0, xpMul: 1, attacks: ["bite"], throwRange: 16, throwCd: 2, affinity: "ice", weakness: "thunder" },
 };
 
 /**

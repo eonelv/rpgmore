@@ -19,6 +19,7 @@
  * 只依赖 core/、data/、world/ 的结构接口（CameraRig 满足 ShakeSink），不 import 其他 game/ 子目录的具体类（计划修订 #28）。
  */
 import { registerReadout } from "../../core/Debug";
+import { knockbackBonus } from "../../data/Elements";
 import { EventMap, events } from "../../core/GameEvents";
 import { TimeScale } from "../../core/TimeScale";
 import { Vec2 } from "../../core/Types";
@@ -54,6 +55,10 @@ export interface HitExtra {
     id?: number;
     /** 命中方向（水平，箭的飞行方向，不必归一化）：击退沿这个方向；没有时用"主角 → 怪物"的方向 */
     dir?: Vec2;
+    /** 这一击的元素（3.4）：风箭的击退 +1 米，伤害数字按元素取色；没有或 "none" 按无元素 */
+    element?: string;
+    /** 这一击叠几层元素（3.4，HitInfo.elementStacks 原样转过来）：0 = 燃烧跳伤、反应伤害这类附带伤害，不击退 */
+    elementStacks?: number;
 }
 
 /** 命中事件（带可选字段） */
@@ -65,7 +70,7 @@ export type MonsterKilledEvent = EventMap["monsterKilled"] & HitExtra & { dmg?: 
  * 伤害数字通知。key 是合并依据：有怪物编号时为编号，否则为 null（按 kind + 位置合并）。
  * x、z 是怪物位置（米）。回调里不要保存 pos 引用（事件对象由发送方创建，可能复用）。
  */
-export type DamageListener = (x: number, z: number, dmg: number, tier: HitTier, kind: string, key: number | null) => void;
+export type DamageListener = (x: number, z: number, dmg: number, tier: HitTier, kind: string, key: number | null, element?: string) => void;
 
 /** HitFeedback 的依赖 */
 export interface HitFeedbackDeps {
@@ -127,19 +132,22 @@ export class HitFeedback {
         }
 
         if (this.onDamage && typeof e.dmg === "number" && e.dmg > 0) {
-            this.onDamage(e.pos.x, e.pos.z, e.dmg, tier, e.kind, typeof e.id === "number" ? e.id : null);
+            this.onDamage(e.pos.x, e.pos.z, e.dmg, tier, e.kind, typeof e.id === "number" ? e.id : null, e.element);
         }
     }
 
-    /** 击退方向：事件给的命中方向 > 主角指向怪物 > 不击退 */
+    /** 击退方向：事件给的命中方向 > 主角指向怪物 > 不击退。风箭额外击退 +1 米（3.4，设计 04 §2.1） */
     private knockback(reactor: HitReactor, e: MonsterHitEvent | MonsterKilledEvent, dist: number) {
-        if (!(dist > 0)) return;
+        // 附带伤害（燃烧每跳、火旋）不击退，否则燃烧每秒把怪往外推 0.3 米
+        if (e.elementStacks === 0) return;
+        const total = dist + knockbackBonus(e.element);
+        if (!(total > 0)) return;
         let dx = 0, dz = 0;
         if (e.dir) { dx = e.dir.x; dz = e.dir.z; }
         else if (this.playerPos) { dx = e.pos.x - this.playerPos.x; dz = e.pos.z - this.playerPos.z; }
         const len = Math.sqrt(dx * dx + dz * dz);
         if (!(len > 0)) return;
-        reactor.knockback(dx / len, dz / len, dist);
+        reactor.knockback(dx / len, dz / len, total);
     }
 
     /** 主角受击：轻微震屏（屏幕泛红由 ui/HurtFlash 负责，0.3 秒无敌归 1.7，方向指示归 1.8） */

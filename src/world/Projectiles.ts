@@ -1,5 +1,6 @@
 import { Pool } from "../core/Pool";
 import { quality } from "../core/Quality";
+import { NO_ELEMENT, elementDef } from "../data/Elements";
 import { ARROW_FALLBACK_DAMAGE, ARROW_POOL_MAX, arrowFlightTime, hitRadiusOf } from "../data/Projectile";
 import { VelocityTracker, leadAim } from "./Aim";
 import { actorMaterial, arrowMesh } from "./Archer";
@@ -305,6 +306,11 @@ export class ArrowManager {
     private tmpVel: Vec2 = { x: 0, z: 0 };
     private tmpLead: Vec2 = { x: 0, z: 0 };
     private pool: Pool<Arrow>;
+    /**
+     * 有元素的箭用的材质（3.4）：每种元素一份，和 actorMaterial 相同（顶点色 + 角色贴图），albedoColor 乘上元素的 arrowTint。
+     * 第一次射出这种元素的箭时建，之后一直复用（最多 4 份）
+     */
+    private elementMats = new Map<string, Laya.Material>();
 
     /**
      * resolver：伤害公式（计划修订 #53），由 Game.ts 用 game/combat/Damage 实现后注入（构造参数或直接给字段赋值）；
@@ -322,7 +328,7 @@ export class ArrowManager {
                 return {
                     node, pos: new Laya.Vector3(), vx: 0, vy: 0, vz: 0, tLeft: 0,
                     target: null, age: 0, sinceTrail: 0, stuck: 0,
-                    hasShot: false, shot: { charge: 0, perfect: false, pierce: 0, skillMul: 1, heavy: false, charged: false, crit: false }, pierce: 0, hits: [],
+                    hasShot: false, shot: { charge: 0, perfect: false, pierce: 0, skillMul: 1, heavy: false, charged: false, crit: false, element: NO_ELEMENT, elementStacks: 1 }, pierce: 0, hits: [],
                 };
             },
             reset: a => {
@@ -359,8 +365,16 @@ export class ArrowManager {
             a.shot.heavy = !!shot.heavy;
             a.shot.charged = !!shot.charged;
             a.shot.crit = !!shot.crit;
+            // 元素（3.4）：world 层只原样带到 HitInfo，含义在 game/combat
+            a.shot.element = shot.element || NO_ELEMENT;
+            a.shot.elementStacks = shot.elementStacks ?? 1;
             a.pierce = shot.pierce;
-        } else a.pierce = 0;
+        } else {
+            a.pierce = 0;
+            a.shot.element = NO_ELEMENT;
+            a.shot.elementStacks = 1;
+        }
+        a.node.meshRenderer.sharedMaterial = this.arrowMaterial(a.shot.element);
         if (target && !target.dead) {
             const lead = leadAim(from, target.pos, this.vel.velocityOf(target, this.tmpVel), arrowFlightTime, this.tmpLead);
             tx = lead.x;
@@ -485,7 +499,29 @@ export class ArrowManager {
         // 箭当前的水平飞行方向（击退方向，不必归一化）
         h.dir.x = a.vx;
         h.dir.z = a.vz;
+        // 元素（3.4）：从这支箭的 shot 带过来
+        h.element = a.shot.element;
+        h.elementStacks = a.shot.elementStacks;
         this.monsters.damage(m, h.amount, h);
+    }
+
+    /** 这种元素的箭用的材质（3.4）：无元素和没有数据的元素用原来的共享材质 */
+    private arrowMaterial(element: string): Laya.Material {
+        const d = element === NO_ELEMENT ? null : elementDef(element);
+        if (!d) return actorMaterial();
+        let m = this.elementMats.get(element);
+        if (!m) {
+            const base = actorMaterial(), c = d.arrowTint;
+            const mat = new Laya.BlinnPhongMaterial();
+            mat.enableVertexColor = true;
+            mat.albedoColor = new Laya.Color(c[0], c[1], c[2], 1);
+            mat.specularColor = new Laya.Color(0, 0, 0, 1);
+            mat.albedoTexture = base.albedoTexture;
+            mat.lock = true;
+            this.elementMats.set(element, mat);
+            m = mat;
+        }
+        return m;
     }
 
     /** 命中处的闪光、火花和一圈水平散开的光团（和原来一样） */

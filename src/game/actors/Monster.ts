@@ -29,6 +29,7 @@ import {
     THROW_HEIGHT_PAD, THROW_HEIGHT_PER_SIZE, THROW_TELEGRAPH_RADIUS, WANDER_THINK_MIN, WANDER_THINK_RAND, WINDUP_SQUASH,
     WINDUP_SQUASH_PART, WINDUP_STRETCH, WINDUP_WIDTH_K,
 } from "../../data/Monsters";
+import { ELEMENT_STACK_MAX, EYE_BRIGHT_BASE, EYE_BRIGHT_PER_STACK, NO_ELEMENT, elementDef } from "../../data/Elements";
 import { HIT_SHAKE, UnitDef } from "../../data/Units";
 import { Mover } from "../../world/Mover";
 import { NavGrid } from "../../world/NavGrid";
@@ -78,6 +79,8 @@ function monsterAssets() {
 export interface MonsterModel {
     readonly root: Laya.Sprite3D;
     readonly body: Laya.MeshSprite3D;
+    /** 眼睛：元素状态用它变色（3.4），不增加绘制调用 */
+    readonly eye: Laya.MeshSprite3D;
 }
 
 /** 新建一个模型（对象池的 create）：身体 + 眼睛，按体型 size 缩放，挂在场景下，先隐藏 */
@@ -96,7 +99,29 @@ export function createMonsterModel(scene: Laya.Scene3D, kind: string, size: numb
     root.addChild(eye);
     root.active = false;
     scene.addChild(root);
-    return { root, body };
+    return { root, body, eye };
+}
+
+/**
+ * 元素状态的眼睛材质（3.4）：每种元素一份，所有怪物共用（不在变色时 new）。
+ * 用元素的 lookColor 做不受光的纯色，叠层越多越亮（1 层偏暗、3 层满亮）。键是 "element:level"
+ */
+let elementEyeMats: Map<string, Laya.Material> | null = null;
+function elementEyeMat(element: string, level: number): Laya.Material | null {
+    const d = elementDef(element);
+    if (!d || element === NO_ELEMENT || level <= 0) return null;
+    if (!elementEyeMats) elementEyeMats = new Map();
+    const key = element + ":" + level;
+    let m = elementEyeMats.get(key);
+    if (!m) {
+        const c = d.lookColor, k = EYE_BRIGHT_BASE + EYE_BRIGHT_PER_STACK * Math.min(ELEMENT_STACK_MAX, level);
+        const mat = new Laya.UnlitMaterial();
+        mat.albedoColor = new Laya.Color(Math.min(1, c[0] * k), Math.min(1, c[1] * k), Math.min(1, c[2] * k), 1);
+        mat.lock = true;
+        elementEyeMats.set(key, mat);
+        m = mat;
+    }
+    return m;
 }
 
 /** 模型借出后恢复原样（死亡动画改过旋转和缩放）。共用一组向量，不 new（Laya 的 transform 赋值会复制数值） */
@@ -137,6 +162,9 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         this.reach.resolved(r.ok, r.reached, r.partial);
     };
     private body: Laya.MeshSprite3D;
+    private eye: Laya.MeshSprite3D;
+    /** 眼睛原来的材质（恢复元素状态时用） */
+    private eyeMat: Laya.Material;
     private flashMat: Laya.Material;
     /** 受击闪白剩余（秒） */
     private flashLeft = 0;
@@ -178,6 +206,8 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         prepareModel(model, matIdle);
         super(model.root, pos, def.speed, nav);
         this.body = model.body;
+        this.eye = model.eye;
+        this.eyeMat = monsterAssets().eyeMat;
         this.flashMat = monsterAssets().flashMat;
         this.hp = stats.maxHp;
         this.hitRadius = def.size * HIT_RADIUS_PER_SIZE + HIT_RADIUS_PAD;
@@ -221,6 +251,17 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         this.brain.stagger(HIT_STUN);
         // 被推开后原来的路径可能穿墙，丢掉，下次思考时重新寻路（路上被推不算到达最近处；已经在岸边徘徊的照常计时）
         this.dropPath();
+    }
+
+    /**
+     * 显示元素状态（3.4，ElementStatus 的 StatusTarget.showElement 调用）：眼睛换成元素色，叠层越多越亮；
+     * 叠满状态（风蚀 / 焚身）按 3 层显示。element 为 "none" 或 level 为 0 时换回原来的眼睛材质。
+     * 只在状态变化时调用，不在帧循环里 new（材质模块级共用）
+     */
+    showElement(element: string, level: number) {
+        if (this.dead) return;
+        const mat = elementEyeMat(element, level);
+        this.eye.meshRenderer.sharedMaterial = mat ?? this.eyeMat;
     }
 
     // ---------------- 每帧 ----------------
@@ -506,6 +547,8 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         this.slideLeft = 0;
         this.flashLeft = 0;
         this.hitTimer = 0;
+        // 元素眼睛复位，模型还回池后下次复用时不带上一只怪的颜色（3.4）
+        this.eye.meshRenderer.sharedMaterial = this.eyeMat;
         this.node.active = false;
     }
 }
