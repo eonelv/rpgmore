@@ -52,6 +52,22 @@ export interface EventMap {
     cellChanged: { cx: number; cz: number; gx: number; gz: number };
     /** 请求保存存档。reason 说明来源，例如 "timer"、"bossKilled"、"pagehide" */
     saveRequested: { reason: string };
+
+    // ── 阶段 3 批次 B（计划修订 #97）：规划者先加好，3.3、3.6、3.8 基于同一份接口并行实现 ──
+    /** 首领被击杀（3.6 发）。bossId 是 data/Bosses 的 id；first = 本存档第一次击杀（发奖励、首杀保底） */
+    bossKilled: { bossId: string; first: boolean; pos: Vec2 };
+    /** 获得一项世界能力或元素（3.3 / 3.6 发）。ability 是 data/Abilities 的 AbilityId 或元素 id（"wind"、"fire"） */
+    abilityGained: { ability: string };
+    /** 主角到达一个锁点（3.3 发，第一次进入半径时发一次）。spotId 是 LockSpotPoint 的 id */
+    reachSpot: { spotId: string };
+    /** 和 NPC 交谈（组装根在对话打开时发）。npcId 是 data/Npcs 的 id */
+    talk: { npcId: string };
+    /** 格子被玩法改动（3.2 的 CellActions 发，带原因；cellChanged 仍是底层通知，两者并存）。cause 例如 "chop"、"burn"、"freeze"、"smash"、"melt" */
+    terrainChanged: { gx: number; gz: number; from: number; to: number; cause: string };
+    /** 任务进度变化（3.8 发）。step 是当前步骤下标；done = 整个任务完成 */
+    questUpdated: { questId: string; step: number; done: boolean };
+    /** 对话选项触发的动作（组装根把 DialogPanel.onAction 转成事件，3.8 监听）。id 是 data/Dialogs 里选项的 action */
+    dialogAction: { id: string; npcId: string };
 }
 
 /** 一个监听记录 */
