@@ -74,8 +74,10 @@ import { destroyUiLayers } from "./ui/Layers";
 import { Minimap } from "./ui/Minimap";
 import { PlayerBars } from "./ui/PlayerBars";
 import { SkillBarHud } from "./ui/SkillBarHud";
+import { QuestTracker, questToastText } from "./ui/QuestTracker";
+import { BossBar } from "./ui/BossBar";
 import { RenderDebugPanel } from "./ui/RenderDebugPanel";
-import { TouchControls, topRightButtonsBottom } from "./ui/TouchControls";
+import { TouchControls } from "./ui/TouchControls";
 import { UiAssets } from "./ui/kit/Assets";
 import { Toast } from "./ui/kit/Toast";
 import { Panel } from "./ui/kit/Panel";
@@ -171,6 +173,10 @@ export class Game {
     private bosses: BossController;
     /** 任务（3.8，存档键 "quests"）：只听事件推进 */
     private quests: QuestManager;
+    /** 任务追踪栏（3.14）：右侧，最多 3 条，点标题折叠 */
+    private tracker: QuestTracker | null = null;
+    /** 首领血条（3.14）：顶部中间，打首领时出现 */
+    private bossBar: BossBar;
     /** 当前对话的 NPC id（dialogAction 事件用） */
     private dlgNpcId = "";
     private player: Player;
@@ -284,14 +290,11 @@ export class Game {
         this.hitFeedback.findReactor = e => this.monsters.reactorFor(e);
 
         // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标左右键。键位表在 data/Input
-        const blocked = (x: number, y: number) => !!this.debugPanel && this.debugPanel.hitTestPoint(x, y);
+        // 点 DEBUG 面板和任务栏时不寻路、不射击（任务栏创建得晚，闭包运行时才取 this.tracker）
+        const blocked = (x: number, y: number) =>
+            (!!this.debugPanel && this.debugPanel.hitTestPoint(x, y)) || (!!this.tracker && this.tracker.hitTest(x, y));
         if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight());
-        // 手机上事件卡片排到右上按钮（背包、角色）下面；按钮位置随舞台短边变，RESIZE 时跟着调
-        if (this.touch) {
-            const placeToast = () => this.toast.setEventTop(topRightButtonsBottom(Laya.stage.width, Laya.stage.height) + 10);
-            placeToast();
-            Laya.stage.on(Laya.Event.RESIZE, this, placeToast);
-        }
+        // 事件卡片的顶边由任务栏决定（3.14：排在任务栏下面，任务栏自己监听 RESIZE 并回调 onEventTop）
         this.input = new InputMap(INPUT_BINDINGS, this.touch);
         // 触屏笔记本（1.11，规则 A）：第一次手指触摸时提示操作方式
         this.input.onFirstTouch = () => this.toast.event("检测到触屏：轻点地面寻路、点树砍树");
@@ -472,6 +475,17 @@ export class Game {
         this.saves.register(this.lockSpots);
         this.saves.register(this.bosses.records);
         this.saves.register(this.quests);
+        // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
+        const inset = RenderDebugPanel.reservedHeight();
+        this.tracker = new QuestTracker(this.quests, !!this.touch, inset);
+        this.tracker.onEventTop = y => this.toast.setEventTop(y);
+        this.tracker.refresh(true);
+        this.bossBar = new BossBar(this.bosses, !!this.touch, inset);
+        // 任务推进、完成：刷新任务栏并出提示（不每帧刷新）
+        events.on("questUpdated", this, () => {
+            if (!this.tracker) return;
+            for (const c of this.tracker.refresh()) this.toast.event(questToastText(c));
+        });
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
@@ -490,6 +504,8 @@ export class Game {
         this.life.refresh();
         // 读档恢复了能力但不发 abilityGained：元素解锁按读档后的状态重算
         syncElements();
+        // 读档恢复了任务但不发 questUpdated：任务栏按读档后的状态重画（不出提示）
+        this.tracker.refresh(true);
         // 读档前块预热刷出的、存档里还在复活计时的怪，立即收回（2.6）
         this.monsters.purgeAfterLoad();
 
@@ -521,7 +537,7 @@ export class Game {
      * 15. 横幅、提示（2.7a）、任务（3.8）            AreaBanner、Toast、QuestManager  dt
      * 15b. NPC（3.7，转身用真实 dt）、对话提示、手机砍树按钮改"交谈"  NpcManager、DialogPanel
      * 16. 天气                                          Weather
-     * 17. HUD、状态条、受击方向（1.8）                 Hud、PlayerBars、HitDirection   dt
+     * 17. HUD、状态条、受击方向（1.8）、技能栏、首领血条（3.14）  Hud、PlayerBars、HitDirection、SkillBarHud、BossBar   dt
      * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）；存档计时 AutoSave.tick（2.4）、刷怪点和首领复活计时   dt
      * 1.3 新增：帧开头 TimeScale.tick；伤害数字放在镜头之后（投影要用这一帧镜头的最终位置，含震动）。
      * dt 分工（实现计划 §3.1 第 11 条）：gdt = 玩法（只受顿帧）、edt = 敌人（顿帧 + 子弹时间）、dt = 真实时间
@@ -567,6 +583,7 @@ export class Game {
         this.playerBars.update(dt);
         this.hitDir.update(dt);
         this.skillBar.update(dt);
+        this.bossBar.update(dt);
         this.clock.advance(dt);
         // 跳过时间：现实 1 秒再推进游戏 60 秒（1 分钟）。只动游戏时钟，玩法 dt 不变
         if (this.skipTimeOn()) this.clock.advance(60 * dt);
@@ -601,6 +618,8 @@ export class Game {
         this.loot?.destroy();
         this.lootView?.destroy();
         this.skillBar?.destroy();
+        this.tracker?.destroy();
+        this.bossBar?.destroy();
         this.combat?.destroy();
         this.bosses?.destroy();   // 要在 monsters 之前：先注销外部目标
         this.monsters?.destroy();

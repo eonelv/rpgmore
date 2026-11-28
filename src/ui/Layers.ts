@@ -10,7 +10,9 @@
  *   20  hurtFlash  受伤闪红（全屏）
  *   25  hitDir     受击方向指示（屏幕边缘的弧）
  *   30  bars       左上的生命/灵息/经验/金币/药瓶
+ *   32  bossBar    首领血条（3.14，ui/BossBar：顶部居中或横幅下方），盖住条，不接收鼠标
  *   40  debugText  DEBUG 文字（Hud：FPS、位置、操作说明）
+ *   45  questTracker 任务追踪栏（3.14，ui/QuestTracker：右侧，标题栏可点击折叠；根节点直接加到舞台才点得到），大地图打开时被盖住
  *   50  minimap    小地图 / 大地图（大地图打开时盖住条和 DEBUG 文字）
  *   55  toast      提示组件（2.7a，ui/kit/Toast：右上"事件"卡片、左侧"拾取"列表），盖住小地图，不盖触屏按钮
  *   60  touch      触屏摇杆和按钮
@@ -30,7 +32,9 @@ export const UI_Z = {
     hurtFlash: 20,
     hitDir: 25,
     bars: 30,
+    bossBar: 32,
     debugText: 40,
+    questTracker: 45,
     minimap: 50,
     toast: 55,
     touch: 60,
