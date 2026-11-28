@@ -63,6 +63,7 @@ import { HurtFlash } from "./ui/HurtFlash";
 import { destroyUiLayers } from "./ui/Layers";
 import { Minimap } from "./ui/Minimap";
 import { PlayerBars } from "./ui/PlayerBars";
+import { SkillBarHud } from "./ui/SkillBarHud";
 import { RenderDebugPanel } from "./ui/RenderDebugPanel";
 import { TouchControls, topRightButtonsBottom } from "./ui/TouchControls";
 import { UiAssets } from "./ui/kit/Assets";
@@ -118,6 +119,8 @@ export class Game {
     /** 状态条、受击方向（1.8） */
     private playerBars: PlayerBars;
     private hitDir: HitDirection;
+    /** 技能栏（3.5）：冷却扇形、锁。技能系统本身由 PlayerCombat 创建（combat.skills） */
+    private skillBar: SkillBarHud;
     private loot: Loot;
     private lootView: LootBeams;
     private hitFeedback: HitFeedback;
@@ -274,6 +277,14 @@ export class Game {
         this.combat.onAttack = () => this.chop.cancel();
         // 子弹时间（1.2 的极限闪避）
         this.combat.time = this.timeScale;
+        // 技能（3.5）：槽位按等级开放，冷却受冷却缩减影响，两者都在用的时候现读。冷却在 combat.update(gdt) 里推进
+        this.combat.level = () => this.progression.level;
+        this.combat.cdr = () => this.playerStatsNow().cdr;
+        this.input.bind("skill1", this, () => this.combat.castSkill(0));
+        this.input.bind("skill2", this, () => this.combat.castSkill(1));
+        this.input.bind("skill3", this, () => this.combat.castSkill(2));
+        // 散射一次射 5 支，音效按释放算一次，不接每支箭的 onArrowFired
+        this.combat.skills.onCast = () => this.audio.play("arrowRelease");
         // 主角倒地时追击的怪全部放弃（1.10a）
         this.monsters.playerState = this.player;
         // 战斗规则（批次 B）：箭伤 resolver、扑咬和石头的无敌判断、怪物前摇提醒主角、升级后更新怪物看到的主角属性
@@ -364,6 +375,8 @@ export class Game {
             player: this.player, progress: this.progression, wallet: this.wallet, energy: this.combat.energy, life: this.life,
         });
         this.hitDir = new HitDirection(this.player, this.cameraRig);
+        // 技能栏（3.5）：手机上叠在技能按钮上，要在 TouchControls 之后创建
+        this.skillBar = new SkillBarHud(this.combat.skills, !!this.touch, RenderDebugPanel.reservedHeight());
         // 格子改动：NavGrid.onCellChanged → cellChanged 事件 → 重建画面、小地图、重新寻路
         this.cellEdits = new CellEdits(this.nav, this.chunks, this.minimap, this.navigator, this.monsters);
         // 世界改动存档和过期长回（2.5）：要在 CellEdits 之后创建（CellEdits 先把 nav.onCellChanged 转成事件）
@@ -467,6 +480,7 @@ export class Game {
         this.hud.update(dt);
         this.playerBars.update(dt);
         this.hitDir.update(dt);
+        this.skillBar.update(dt);
         this.clock.advance(dt);
         // 跳过时间：现实 1 秒再推进游戏 60 秒（1 分钟）。只动游戏时钟，玩法 dt 不变
         if (this.skipTimeOn()) this.clock.advance(60 * dt);
@@ -499,6 +513,7 @@ export class Game {
         this.status?.destroy();
         this.loot?.destroy();
         this.lootView?.destroy();
+        this.skillBar?.destroy();
         this.combat?.destroy();
         this.monsters?.destroy();
         this.damageText?.destroy();
