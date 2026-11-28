@@ -16,6 +16,11 @@
  *   由组装根在接线时改成按存档（首领首杀，任务 3.6）给出；集合变了以后调用 cycleElement 会自动跳过，
  *   当前元素被收回时 refreshElement() 退回无元素
  * - 放箭时 shotElement() 把元素和叠层数写进 shot（满蓄 3 层、其余 1 层）
+ *
+ * 3.5 加入技能栏（设计 04 §3.1、§3.2）：skills（同目录的 SkillSystem）由这里创建，主角、箭、怪物、当前元素直接用这里的。
+ * - castSkill(slot)：技能键（1 2 3 / 手机技1~技3）。能放时先取消蓄力和普攻（技能瞬发），再交给 skills.cast
+ * - level、cdr：等级和冷却缩减的注入点（现读），组装根接到 Progression.level 和 Stats.cdr
+ * - update(dt) 里推进技能冷却（gdt）
  */
 // 自动瞄准距离 ATTACK_RANGE 是玩法数值，0.4 移到 data/Player.ts
 import { registerReadout } from "../../core/Debug";
@@ -30,6 +35,7 @@ import { Player } from "../actors/Player";
 import { PlayerNavigator } from "../actors/PlayerNavigator";
 import { ArrowManager } from "../../world/Projectiles";
 import { groundY } from "../../world/WorldGen";
+import { CastBlock, SkillSystem } from "./Skills";
 import { UltimateEnergy } from "./UltimateEnergy";
 
 /** 子弹时间的请求接口（core/TimeScale 满足它） */
@@ -63,6 +69,12 @@ export class PlayerCombat {
     unlocked: ReadonlySet<string> = DEFAULT_UNLOCKED_ELEMENTS;
     /** 切换元素时调用（HUD 图标、音效、提示用）。id 是新元素 */
     onElementChanged: (id: string) => void = () => { };
+    /** 主角等级（3.5 技能槽开放用，现读）。组装根设成 () => progression.level；默认 1 级 */
+    level: () => number = () => 1;
+    /** 冷却缩减（比例，3.5，现读）。组装根设成 () => 当前属性.cdr；默认 0 */
+    cdr: () => number = () => 0;
+    /** 技能栏（3.5）：HUD 读它（ui/SkillBarHud 的 SkillBarView）；回调 onCast、onArrowFired 由组装根接 */
+    readonly skills: SkillSystem;
     /** 当前元素（"none" = 无元素），用 cycleElement 切换 */
     get element(): string { return this._element; }
     private _element: string = NO_ELEMENT;
@@ -87,6 +99,10 @@ export class PlayerCombat {
             this.energy.perfectDodge();
             this.onPerfectDodge();
         };
+        this.skills = new SkillSystem({
+            actor: player, arrows, targets: monsters, element: this,
+            level: () => this.level(), cdr: () => this.cdr(),
+        });
         // DEBUG 读数：灵息、大招能量、蓄力、无敌、即将命中的攻击数、下一箭必暴击
         this.unregisterReadout = registerReadout("主角动作", () => {
             const st = player.stamina;
@@ -147,6 +163,19 @@ export class PlayerCombat {
         this.onElementChanged(NO_ELEMENT);
     }
 
+    /**
+     * 技能键（3.5）：slot 从 0 开始（1 键 = 0）。不能放时什么都不做，返回原因（没开放、空槽、没解锁、冷却中、翻滚中、倒地）。
+     * 能放时先取消蓄力和普攻（不放箭）、调 onAttack（取消砍树），再释放
+     */
+    castSkill(slot: number): CastBlock {
+        const r = this.skills.check(slot);
+        if (r !== "ok") return r;
+        this.onAttack();
+        this.player.cancelCharge();
+        this.atkTarget = null;
+        return this.skills.cast(slot);
+    }
+
     /** 翻滚键：有移动输入时按移动方向，否则朝面向（规则见 Player.requestDodge） */
     dodge() {
         this.player.requestDodge();
@@ -154,11 +183,13 @@ export class PlayerCombat {
 
     /** 每帧推进主角的动作；这一帧松手时放箭。蓄力时一直面向目标（可以边慢走边瞄） */
     update(dt: number) {
+        this.skills.update(dt);
         if (this.player.charging) this.faceTarget();
         if (this.player.animate(dt)) this.releaseArrow();
     }
 
     destroy() {
+        this.skills.destroy();
         this.energy.destroy();
         this.unregisterReadout();
     }

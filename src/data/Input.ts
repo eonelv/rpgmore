@@ -10,7 +10,8 @@
 import type { InputAction, InputBindings } from "../core/InputMap";
 
 /** 触屏按钮 id：右下角操作区（TOUCH_BUTTONS）和右上角小地图下方（TOP_RIGHT_BUTTONS）两组（位置和外观在 ui/TouchControls） */
-export type TouchButtonId = "attack" | "chop" | "far" | "peak" | "dodge" | "potion" | "bag" | "character";
+export type TouchButtonId = "attack" | "chop" | "far" | "peak" | "dodge" | "potion" | "bag" | "character"
+    | "skill1" | "skill2" | "skill3";
 
 /** 一个触屏按钮：按下触发的动作、按钮 id、按钮上的文字 */
 export interface TouchButtonDef {
@@ -40,6 +41,12 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     // 喝药（1.7）：放在去山顶键和去远方键上方。按上面的位置逐个算过：和所有按钮的间隔 ≥ 0.31R（最近的是去远方 0.31R、去山顶 0.33R），
     // 向上离攻击键中心 3.55R，竖屏和横屏都在屏幕内（攻击键中心离下边 1.5R，屏幕短边 = 10R）
     { action: "potion", id: "potion", label: "药", dx: -1.2, dy: -3.0, r: 0.55 },
+    // 技能键（3.5，设计 19 §2.2 草图：技1 在上、技2 居中、技3 在左下）。攻击键周围已经排满，三个键放在现有按钮外圈的空位，半径 0.45R。
+    // 用 tools/test/touchlayout.test.ts 的同一套检查逐格搜过：三种屏幕、DEBUG 底部 0 / 54 像素下，命中圆（1.15r）和所有按钮至少隔 4 像素，
+    // 不压小地图和状态区，都在屏幕内，而且在摇杆区（屏幕左 45%）之外。冷却遮罩由 ui/SkillBarHud 画在这三个键上
+    { action: "skill1", id: "skill1", label: "技1", dx: -2.5, dy: -3.1, r: 0.45 },
+    { action: "skill2", id: "skill2", label: "技2", dx: -3.1, dy: -2.1, r: 0.45 },
+    { action: "skill3", id: "skill3", label: "技3", dx: -3.3, dy: 0.9, r: 0.45 },
 ];
 
 /**
@@ -71,6 +78,9 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "sprint", keys: ["SHIFT"] },        // 按住冲刺，消耗灵息（1.2）
         { action: "interact", keys: ["E"] },          // 按住砍面前的树；靠近 NPC 时优先交谈（3.7，批次 A 接线，见 PlayerInput）
         { action: "element", keys: ["Q"] },           // 切换元素：无 → 风 → 火 → 无（3.4）
+        { action: "skill1", keys: ["NUMBER_1"] },     // 技能槽 1~3（3.5，设计 19 §2.1）
+        { action: "skill2", keys: ["NUMBER_2"] },
+        { action: "skill3", keys: ["NUMBER_3"] },
         { action: "potion", keys: ["F"] },            // 喝药（1.7）
         { action: "map", keys: ["M"] },
         { action: "bag", keys: ["I"] },               // 背包面板（2.7a，设计 19 §2.1）
@@ -78,13 +88,16 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "menu", keys: ["ESCAPE"] },         // 菜单（设计 19 §2.1）。阶段 2 没有菜单：先关最上层的面板（2.7b，计划修订 #92 ②）
         { action: "debugFar", keys: ["G"] },
         { action: "debugPeak", keys: ["H"] },
-        { action: "debugLayer1", keys: ["NUMBER_1"] },
-        { action: "debugLayer2", keys: ["NUMBER_2"] },
-        { action: "debugLayer3", keys: ["NUMBER_3"] },
-        { action: "debugLayer4", keys: ["NUMBER_4"] },
-        { action: "debugLayer5", keys: ["NUMBER_5"] },
-        { action: "debugLayer6", keys: ["NUMBER_6"] },
-        { action: "debugMsaa", keys: ["NUMBER_0"] },
+        // DEBUG 渲染层开关（3.5 从数字键 1~6、0 挪到小键盘，计划修订 #95 ①）：InputMap 不支持组合键（每个键码单独触发动作，
+        // 不看修饰键），所以不能用 Shift+数字；F5~F11 也不行，Laya 的键盘监听不阻止浏览器默认行为，F5 会刷新页面、F11 会切全屏。
+        // 小键盘要开着 NumLock；没有小键盘的电脑点左下角 DEBUG 面板的按钮
+        { action: "debugLayer1", keys: ["NUMPAD_1"] },
+        { action: "debugLayer2", keys: ["NUMPAD_2"] },
+        { action: "debugLayer3", keys: ["NUMPAD_3"] },
+        { action: "debugLayer4", keys: ["NUMPAD_4"] },
+        { action: "debugLayer5", keys: ["NUMPAD_5"] },
+        { action: "debugLayer6", keys: ["NUMPAD_6"] },
+        { action: "debugMsaa", keys: ["NUMPAD_0"] },
     ],
     move: { up: ["W", "UP"], down: ["S", "DOWN"], left: ["A", "LEFT"], right: ["D", "RIGHT"] },
     touch: [...TOUCH_BUTTONS, ...TOP_RIGHT_BUTTONS],

@@ -3,7 +3,8 @@
  *
  * 1.2 加入蓄力（ChargeTimer）、翻滚和极限闪避（DodgeControl）、灵息（Stamina）。规则在同目录的纯逻辑类里，这里只做状态切换和动作姿势。
  * 动作状态：普攻（atkT：拉弓 → 放箭 → 后摇）、蓄力（charge：举弓拉满并保持，可以慢走）、翻滚（dodge.motion），三者互斥。
- * - 翻滚可以取消普攻后摇和蓄力；拉弓（放箭之前）按翻滚先缓冲，放箭后马上翻（设计 01 §5"可以取消普攻后摇"）。设计里"不能取消技能"一条要等技能系统（任务 3.5）上线后再加。
+ * - 翻滚可以取消普攻后摇和蓄力；拉弓（放箭之前）按翻滚先缓冲，放箭后马上翻（设计 01 §5"可以取消普攻后摇"）。
+ *   3.5：技能都是瞬发的，只有后跃射击有持续的动作（后跃复用翻滚的时间轴，见 requestLeap），后跃中按翻滚返回 busy，所以翻滚取消不了技能。
  * - 时间：animate、dodgeStep 用玩法 dt（gdt）；即将命中的敌方攻击按敌人的时间倒计时（tickIncoming(edt)；组装根没接时退回 gdt）
  *
  * 1.7：生命扣到 0 时死亡（不再保底 1 点）。死亡中所有动作锁定：不能移动（moveFree、advance 不动）、射击、蓄力、翻滚，
@@ -91,9 +92,11 @@ export class Player extends Mover {
     get charging() { return this.charge.active; }
     /** 已经蓄了多久（秒；没在蓄力时为 0） */
     get chargeTime() { return this.charge.active ? this.charge.t : 0; }
-    /** 正在翻滚 */
+    /** 正在翻滚（含 3.5 的后跃） */
     get dodging() { return this.dodge.motion.active; }
-    /** 无敌（翻滚的前 0.25 秒）。1.4 的怪物伤害、1.7 的受伤处理读它，为 true 时不扣血 */
+    /** 正在后跃（3.5 后跃射击） */
+    get leaping() { return this.dodge.motion.backward; }
+    /** 无敌（翻滚的前 0.25 秒；3.5 后跃射击整个后跃过程）。1.4 的怪物伤害、1.7 的受伤处理读它，为 true 时不扣血 */
     get invulnerable() { return this.dodge.motion.invulnerable; }
     /** 极限闪避后的下一箭必定暴击（还没射出） */
     get nextShotCrit() { return this.nextCrit; }
@@ -239,6 +242,23 @@ export class Player extends Mover {
     }
 
     /**
+     * 后跃（3.5 后跃射击）：朝 (dx, dz) 位移 dist 米、用时 time 秒，前 invuln 秒无敌；不扣灵息，不判极限闪避。
+     * 复用翻滚的时间轴（DodgeMotion.startCustom）：位移由 PlayerMovement 照常调 dodgeStep，撞墙停下；无敌走 invulnerable。
+     * 位移期间保持现在的面向（面朝目标往后跳）。开始时取消蓄力和普攻、调 onDodgeStart（取消寻路）。
+     * 死亡或已经在翻滚 / 后跃时返回 false
+     */
+    requestLeap(dx: number, dz: number, dist: number, time: number, invuln: number): boolean {
+        if (this._dead) return false;
+        if (!this.dodge.tryLeap(dx, dz, dist, time, invuln)) return false;
+        this.charge.stop();
+        this.atkT = -1;
+        this.fireNow = false;
+        this.shotChargeT = 0;
+        this.onDodgeStart();
+        return true;
+    }
+
+    /**
      * 敌人的攻击将在 timeToHit 秒（敌人的时间）后命中主角。1.4 的怪物在攻击前摇开始时调用（近战扑咬、投石都可以）。
      * 没人调用时不会触发极限闪避，翻滚的其他效果照常
      */
@@ -258,11 +278,14 @@ export class Player extends Mover {
      */
     dodgeStep(dt: number) {
         const m = this.dodge.motion;
+        const back = m.backward;
         const d = m.step(dt);
         if (d <= 0) return;
         const dx = m.dirX * d, dz = m.dirZ * d;
-        const x0 = this.pos.x, z0 = this.pos.z;
+        const x0 = this.pos.x, z0 = this.pos.z, h0 = this.heading;
         this.moveFree(dx, dz);
+        // 后跃（3.5）：moveFree 会把面向转到位移方向，改回原来的面向（面朝目标往后跳）
+        if (back) { this.heading = h0; this.syncNode(); }
         if (Math.abs(this.pos.x - x0 - dx) > 1e-6 || Math.abs(this.pos.z - z0 - dz) > 1e-6) m.stop();
     }
 
@@ -288,7 +311,9 @@ export class Player extends Mover {
         if (this.dodge.buffered && !this.drawing && !this.fireNow) this.requestDodge();
 
         if (this.dodge.motion.active) {
-            this.model.poseRoll(dt, this.dodge.motion.progress);
+            // 后跃（3.5）：举着弓往后滑（占位姿势，没有专门的动画）；翻滚照旧
+            if (this.dodge.motion.backward) this.model.pose(dt, false, 1, 0, false);
+            else this.model.poseRoll(dt, this.dodge.motion.progress);
             return false;
         }
         if (this.charge.active) {

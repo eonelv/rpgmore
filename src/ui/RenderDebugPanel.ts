@@ -1,6 +1,6 @@
 /**
  * 排查帧率用的 DEBUG 面板：屏幕左下角一排开关按钮（亮绿 = 正在画，灰 = 已关闭）。
- * 手机上点按钮，电脑上也可以按数字键 1~6（渲染层）、0（MSAA）。
+ * 手机上点按钮，电脑上也可以按小键盘 1~6（渲染层）、小键盘 0（MSAA）。3.5 起数字键 1~3 给了技能，键位见 data/Input.ts。
  * 由 0.3 从 Main.ts 拆出（createDebugPanel、refreshDebugPanel、debugRenderKey、DEBUG_LAYERS），外观和顺序不变。
  *
  * 和原来的区别只在数据来源：按钮改为读 core/Debug 的开关注册表（toggles()）。
@@ -16,7 +16,7 @@ import { TerrainLayer } from "../world/ChunkRenderer";
 import { Weather } from "../world/Weather";
 import { UI_Z } from "./Layers";
 
-/** 是否显示面板、响应数字键。改成 false 去掉 */
+/** 是否显示面板、响应 DEBUG 快捷键（小键盘）。改成 false 去掉 */
 export const DEBUG_RENDER_KEYS = true;
 
 /** 6 个渲染层开关：快捷键动作、对应的地形层、按钮文字 */
