@@ -21,3 +21,5 @@
 | `gen/icons/equip/*.png` | 任务 2.8 程序生成占位：同上。序号文字用系统字体 Microsoft YaHei 渲染成位图（未分发字体文件） | 项目自有 | 2026-11-27 |
 | `gen/icons/mat/*.png` | 任务 2.8 程序生成占位：同上。汉字用系统字体 Microsoft YaHei 渲染成位图（未分发字体文件） | 项目自有 | 2026-11-27 |
 | `gen/icons/icons_*.png`、`gen/icons/icons_*.json` | 任务 2.8 由 `tools/gen/ui_placeholder.py` 从上面的单图合成的图集和坐标 | 项目自有（随单图来源） | 2026-11-27 |
+| `gen/portraits/*.png` | 任务 3.12 程序生成占位：`tools/gen/s3_placeholder.py`（Python 3.12 + Pillow 12.3），圆形底色 + 名字首字，非最终美术。汉字用系统字体 Microsoft YaHei 渲染成位图（未分发字体文件）；正式素材见 `docs/素材需求/S3-第一章.md` §3、§4，替换后改本行 | 项目自有 | 2026-11-28 |
+| `gen/banners/*.png` | 任务 3.12 程序生成占位：同上，渐变底 + 区域名；正式素材见 `docs/素材需求/S3-第一章.md` §5，替换后改本行 | 项目自有 | 2026-11-28 |
