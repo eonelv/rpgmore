@@ -53,10 +53,13 @@ export class LockSpots implements Persistent<LockSpotsSave> {
     /**
      * 每帧调用：主角位置 pos（米）。进入还没到过的锁点半径时发 reachSpot（保存由监听 reachSpot 的任务系统或定时保存负责）。
      * 同一帧进入几个锁点时按列表顺序各发一次。
+     * mask（计划修订 #102）：主角当前的能力。缺少锁点要求的能力时走到也不算到达（例如灵视锁点没有印章，地形上走得到）。
+     * 不传时不检查能力（旧调用方、测试）。灵息门槛不在这里判断，由地形保证
      */
-    update(pos: Vec2) {
+    update(pos: Vec2, mask?: number) {
         for (const s of this.spots) {
             if (this.reached.has(s.id)) continue;
+            if (mask !== undefined && (s.needsMask & ~mask) !== 0) continue;
             const dx = pos.x - s.x, dz = pos.z - s.z;
             if (dx * dx + dz * dz > this.r2) continue;
             this.reached.add(s.id);

@@ -26,6 +26,7 @@ import { PathService } from "../../src/world/PathFinder.ts";
 import { SpawnRegistry } from "../../src/world/Spawns.ts";
 import { ChunkData } from "../../src/world/WorldGen.ts";
 import { Cell } from "../../src/world/WorldConfig.ts";
+import { LockSpots } from "../../src/game/world/LockSpots.ts";
 
 const SWIM = 4;
 
@@ -224,3 +225,27 @@ test("首领战：巢穴半径 30，走到 39 米还在打，走到 41 米算失
         assert.deepEqual(lair, [true, false]);
     } finally { bc.destroy(); mm.destroy(); clearDebug(); }
 }));
+
+// ───────── 锁点：能力不够时走到不算到达（计划修订 #102） ─────────
+
+test("LockSpots.update 带 mask：缺灵视时站在灵视锁点上不发 reachSpot，获得后再来才发；不传 mask 时照旧", () => {
+    const SIGHT = 32;
+    const owner = {};
+    const got: string[] = [];
+    events.on("reachSpot", owner, e => got.push(e.spotId));
+    try {
+        const well = { id: "well", x: 0, z: 0, needsMask: SIGHT, stamina: 0 };
+        const open = { id: "open", x: 20, z: 0, needsMask: 0, stamina: 0 };
+        const ls = new LockSpots([well, open]);
+        ls.update({ x: 0, z: 0 }, 0);
+        assert.deepEqual(got, []);
+        assert.equal(ls.hasReached("well"), false);
+        ls.update({ x: 20, z: 0 }, 0);
+        assert.deepEqual(got, ["open"], "不要能力的锁点照常到达");
+        ls.update({ x: 0, z: 0 }, SIGHT | 4);
+        assert.deepEqual(got, ["open", "well"]);
+        const legacy = new LockSpots([well]);
+        legacy.update({ x: 0, z: 0 });
+        assert.deepEqual(got, ["open", "well", "well"], "不传 mask 不检查能力");
+    } finally { events.offAll(owner); }
+});

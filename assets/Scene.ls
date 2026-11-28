@@ -116,6 +116,673 @@
           ]
         },
         {
+          "_$id": "efa1033b6f",
+          "_$type": "Sprite3D",
+          "name": "Towns",
+          "_$child": [
+            {
+              "_$id": "856d08e672",
+              "_$type": "Sprite3D",
+              "name": "town_shili",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 180,
+                  "y": 0,
+                  "z": -430
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "e0d55a5c-97a8-44de-b8bb-11afc530d3ff",
+                  "scriptPath": "../src/editor/TownArea.ts",
+                  "townId": "shili",
+                  "radius": 30,
+                  "paved": false
+                }
+              ]
+            },
+            {
+              "_$id": "9e1b61d6aa",
+              "_$type": "Sprite3D",
+              "name": "town_fenglin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -437,
+                  "y": 0,
+                  "z": 1052
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "e0d55a5c-97a8-44de-b8bb-11afc530d3ff",
+                  "scriptPath": "../src/editor/TownArea.ts",
+                  "townId": "fenglin",
+                  "radius": 30,
+                  "paved": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_$id": "4711ede437",
+          "_$type": "Sprite3D",
+          "name": "Npcs",
+          "_$child": [
+            {
+              "_$id": "df2b998cfb",
+              "_$type": "Sprite3D",
+              "name": "npc_postmaster",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 180,
+                  "y": 0,
+                  "z": -440
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "postmaster"
+                }
+              ]
+            },
+            {
+              "_$id": "77cd22f1b8",
+              "_$type": "Sprite3D",
+              "name": "npc_smith",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 190,
+                  "y": 0,
+                  "z": -433
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "smith"
+                }
+              ]
+            },
+            {
+              "_$id": "6c5b2a4fc1",
+              "_$type": "Sprite3D",
+              "name": "npc_rancher",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 180,
+                  "y": 0,
+                  "z": -420
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "rancher"
+                }
+              ]
+            },
+            {
+              "_$id": "1a9022dc7b",
+              "_$type": "Sprite3D",
+              "name": "npc_herbalist",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 170,
+                  "y": 0,
+                  "z": -427
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "herbalist"
+                }
+              ]
+            },
+            {
+              "_$id": "a287f1fb59",
+              "_$type": "Sprite3D",
+              "name": "npc_grocerShili",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 170,
+                  "y": 0,
+                  "z": -433
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "grocerShili"
+                }
+              ]
+            },
+            {
+              "_$id": "c4a6360ebc",
+              "_$type": "Sprite3D",
+              "name": "npc_hunter",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -437,
+                  "y": 0,
+                  "z": 1042
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "hunter"
+                }
+              ]
+            },
+            {
+              "_$id": "e99b8da818",
+              "_$type": "Sprite3D",
+              "name": "npc_bowyer",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -427,
+                  "y": 0,
+                  "z": 1049
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "bowyer"
+                }
+              ]
+            },
+            {
+              "_$id": "bb30ea4925",
+              "_$type": "Sprite3D",
+              "name": "npc_ranger",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -437,
+                  "y": 0,
+                  "z": 1062
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "ranger"
+                }
+              ]
+            },
+            {
+              "_$id": "d05e0d3389",
+              "_$type": "Sprite3D",
+              "name": "npc_mapleElder",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -447,
+                  "y": 0,
+                  "z": 1055
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "mapleElder"
+                }
+              ]
+            },
+            {
+              "_$id": "c2c6fa0f6a",
+              "_$type": "Sprite3D",
+              "name": "npc_grocerFenglin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -447,
+                  "y": 0,
+                  "z": 1049
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "grocerFenglin"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_$id": "a36fb35d4a",
+          "_$type": "Sprite3D",
+          "name": "Bosses",
+          "_$child": [
+            {
+              "_$id": "ae0f1807c0",
+              "_$type": "Sprite3D",
+              "name": "lair_galeWolfKing",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 390,
+                  "y": 0,
+                  "z": 455
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "f4341128-b242-4204-b129-8a617e076481",
+                  "scriptPath": "../src/editor/BossLair.ts",
+                  "bossId": "galeWolfKing",
+                  "radius": 30
+                }
+              ]
+            },
+            {
+              "_$id": "378ebea01b",
+              "_$type": "Sprite3D",
+              "name": "lair_mapleBurner",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 264,
+                  "y": 0,
+                  "z": 1742
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "f4341128-b242-4204-b129-8a617e076481",
+                  "scriptPath": "../src/editor/BossLair.ts",
+                  "bossId": "mapleBurner",
+                  "radius": 30
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_$id": "63c4fcd2ce",
+          "_$type": "Sprite3D",
+          "name": "LockSpots",
+          "_$child": [
+            {
+              "_$id": "71d7d89d6a",
+              "_$type": "Sprite3D",
+              "name": "changfeng_windmillTop",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 445,
+                  "y": 0,
+                  "z": 415
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "changfeng_windmillTop",
+                  "needs": [
+                    "wind"
+                  ],
+                  "kind": "chest",
+                  "reward": "tutorialBlueTrinket",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "e36563d5ec",
+              "_$type": "Sprite3D",
+              "name": "changfeng_bushHollow",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -154,
+                  "y": 0,
+                  "z": -274
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "changfeng_bushHollow",
+                  "needs": [
+                    "fire"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "bush",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "ad14c8bf2f",
+              "_$type": "Sprite3D",
+              "name": "changfeng_riverIsle",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 171,
+                  "y": 0,
+                  "z": -144
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "changfeng_riverIsle",
+                  "needs": [
+                    "swim"
+                  ],
+                  "kind": "chest",
+                  "reward": "lockChest",
+                  "stamp": "moat",
+                  "inner": 5
+                }
+              ]
+            },
+            {
+              "_$id": "724e4fcae5",
+              "_$type": "Sprite3D",
+              "name": "changfeng_mugeWell",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -250,
+                  "y": 0,
+                  "z": 380
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "changfeng_mugeWell",
+                  "needs": [
+                    "spiritSight"
+                  ],
+                  "kind": "lore",
+                  "reward": "lore_stationTale1",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "101f754b7f",
+              "_$type": "Sprite3D",
+              "name": "changfeng_floatStone",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 470,
+                  "y": 0,
+                  "z": 480
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "changfeng_floatStone",
+                  "needs": [
+                    "glide"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "6d8ac4646f",
+              "_$type": "Sprite3D",
+              "name": "changfeng_crackedRock",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -304,
+                  "y": 0,
+                  "z": -604
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "changfeng_crackedRock",
+                  "needs": [
+                    "breakRock"
+                  ],
+                  "kind": "chest",
+                  "reward": "legendaryAffixRecipe",
+                  "stamp": "crackedRock",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "f92db21f64",
+              "_$type": "Sprite3D",
+              "name": "changfeng_cellar",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 234,
+                  "y": 0,
+                  "z": -434
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "changfeng_cellar",
+                  "needs": [
+                    "fire",
+                    "spiritSight"
+                  ],
+                  "kind": "chest",
+                  "reward": "purpleGear",
+                  "stamp": "vineWall",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "1d139b4424",
+              "_$type": "Sprite3D",
+              "name": "chifeng_bushMaze",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 416,
+                  "y": 0,
+                  "z": 1380
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "chifeng_bushMaze",
+                  "needs": [
+                    "fire"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "bush",
+                  "inner": 5,
+                  "thickness": 5
+                }
+              ]
+            },
+            {
+              "_$id": "76fa73b76c",
+              "_$type": "Sprite3D",
+              "name": "chifeng_waterCave",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -488,
+                  "y": 0,
+                  "z": 1176
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "chifeng_waterCave",
+                  "needs": [
+                    "swim"
+                  ],
+                  "kind": "chest",
+                  "reward": "lockChest",
+                  "stamp": "moat",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "343c6e3a19",
+              "_$type": "Sprite3D",
+              "name": "chifeng_cliffCave",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -654,
+                  "y": 0,
+                  "z": 1756
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "chifeng_cliffCave",
+                  "needs": [
+                    "climb"
+                  ],
+                  "kind": "chest",
+                  "reward": "skillRune",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "88f4cd303b",
+              "_$type": "Sprite3D",
+              "name": "chifeng_wanfengScroll",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 300,
+                  "y": 0,
+                  "z": 1700
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "chifeng_wanfengScroll",
+                  "needs": [
+                    "spiritSight"
+                  ],
+                  "kind": "lore",
+                  "reward": "lore_mapleBurnerOrigin",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "8896ca3d6c",
+              "_$type": "Sprite3D",
+              "name": "chifeng_glideLanding",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 100,
+                  "y": 0,
+                  "z": 1500
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "chifeng_glideLanding",
+                  "needs": [
+                    "glide"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "01922fa09e",
+              "_$type": "Sprite3D",
+              "name": "chifeng_rootRock",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 556,
+                  "y": 0,
+                  "z": 1240
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "chifeng_rootRock",
+                  "needs": [
+                    "breakRock"
+                  ],
+                  "kind": "chest",
+                  "reward": "purpleGear",
+                  "stamp": "crackedRock",
+                  "inner": 4
+                }
+              ]
+            }
+          ]
+        },
+        {
           "_$id": "623abd5a66",
           "_$type": "Sprite3D",
           "name": "Spawns",
@@ -137,7 +804,7 @@
                   "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
                   "scriptPath": "../src/editor/SpawnPoint.ts",
                   "kind": "wolf",
-                  "count": 4,
+                  "count": 2,
                   "radius": 10,
                   "clearRandom": true
                 }
@@ -146,22 +813,137 @@
             {
               "_$id": "3167b0409e",
               "_$type": "Sprite3D",
-              "name": "slime_pond",
+              "name": "imp_trail",
               "transform": {
                 "localPosition": {
                   "_$type": "Vector3",
-                  "x": 20,
+                  "x": 30,
                   "y": 0,
-                  "z": 110
+                  "z": -120
                 }
               },
               "_$comp": [
                 {
                   "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
                   "scriptPath": "../src/editor/SpawnPoint.ts",
-                  "kind": "slime",
-                  "count": 5,
+                  "kind": "imp",
+                  "count": 2,
                   "radius": 8,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "528d717dea",
+              "_$type": "Sprite3D",
+              "name": "muge_wolves_a",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -170,
+                  "y": 0,
+                  "z": 270
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "wolf",
+                  "count": 4,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "585404887a",
+              "_$type": "Sprite3D",
+              "name": "muge_wolves_b",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -230,
+                  "y": 0,
+                  "z": 330
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "wolf",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "f46a7b7303",
+              "_$type": "Sprite3D",
+              "name": "windmill_wolves",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 300,
+                  "y": 0,
+                  "z": 520
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "wolf",
+                  "count": 4,
+                  "radius": 12,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "5ef7fee15a",
+              "_$type": "Sprite3D",
+              "name": "shili_imps",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 300,
+                  "y": 0,
+                  "z": -250
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "imp",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "c19b2e7ee0",
+              "_$type": "Sprite3D",
+              "name": "wangxiang_imps",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -300,
+                  "y": 0,
+                  "z": -400
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "imp",
+                  "count": 3,
+                  "radius": 10,
                   "clearRandom": true
                 }
               ]

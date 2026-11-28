@@ -538,7 +538,7 @@ export class Game {
         this.chop.update(gdt);
         this.playerInput.update();
         this.paths.update();
-        this.lockSpots.update(p.pos);
+        this.lockSpots.update(p.pos, this.abilities.mask());   // 能力不够时走到也不算到达（#102）
         this.monsters.update(edt, p.pos);
         this.bosses.update(edt);
         p.tickIncoming(edt);

@@ -1,0 +1,253 @@
+/**
+ * 任务 3.11 的关卡摆放表：长风原、赤枫丘的聚落、NPC、首领巢穴、锁点、刷怪点（设计 08 §4、§5，11 §4–§5，21 §3）。
+ *
+ * 用法：cd tools && npx tsx scene/layout311.ts            只打印将要写入的节点，不改文件
+ *       npx tsx scene/layout311.ts --write                    把表写进 assets/Scene.ls（Towns、Npcs、Bosses、LockSpots 四组整组替换，
+ *                                                            Spawns 组按节点名更新或追加，组里不在表中的节点保留不动）
+ *
+ * 坐标的来历、每个点为什么放在这里见 docs/进度/3.11.md。位置都经过 tools/levelCheck.ts 和 tools/lockAudit.ts 检查。
+ * 每一项的 place 是这个点应该落在的小地名（world/Areas 的 placeAt），levelCheck 按它核对。
+ *
+ * _$id 由节点名哈希得到（10 位十六进制），同名节点每次生成的 id 一样；和场景里已有的 id 冲突时顺延。
+ * 写文件时保持 Scene.ls 原来的格式：2 空格缩进、CRLF 换行、末尾没有换行。
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+/** 组件 _$type（脚本 .meta 里的 uuid）和 scriptPath */
+export const COMP = {
+    spawn: { uuid: "cbe41eb3-2e76-4b98-9959-1944b4f401a4", path: "../src/editor/SpawnPoint.ts" },
+    npc: { uuid: "cbc66b89-1859-496f-84b3-5226fc24c4a6", path: "../src/editor/NpcPoint.ts" },
+    town: { uuid: "e0d55a5c-97a8-44de-b8bb-11afc530d3ff", path: "../src/editor/TownArea.ts" },
+    lair: { uuid: "f4341128-b242-4204-b129-8a617e076481", path: "../src/editor/BossLair.ts" },
+    lock: { uuid: "23820524-e152-4fe7-bbf5-eda18eecd4b6", path: "../src/editor/LockSpotPoint.ts" },
+} as const;
+
+/** 一个摆放项：节点名、位置、应在的小地名、组件属性 */
+export interface LayoutEntry {
+    name: string;
+    x: number;
+    z: number;
+    /** 应在的小地名（placeAt 的 placeName） */
+    place: string;
+    props: Record<string, unknown>;
+}
+
+// ───────────────────────── 聚落 ─────────────────────────
+
+/** 聚落中心和半径（NPC 站位按它算） */
+export const TOWN_LAYOUT: readonly LayoutEntry[] = [
+    // 十里亭西南角，主干道从聚落北半边斜穿过去（驿站在路边）；离出生点 504 米
+    { name: "town_shili", x: 180, z: -430, place: "十里亭", props: { townId: "shili", radius: 30, paved: false } },
+    // 红叶坡北部，南半边压着一段道路；圈内没有水和山
+    { name: "town_fenglin", x: -437, z: 1052, place: "红叶坡", props: { townId: "fenglin", radius: 30, paved: false } },
+];
+
+// ───────────────────────── NPC ─────────────────────────
+
+/** NPC 站位：聚落中心外 10 米的圆上，按角度（度，0 = 正东 +x，90 = 正南 +z）排开，相邻两人最近约 6.2 米（相差 36°） */
+const NPC_RING = 10;
+const NPC_ANGLES: Readonly<Record<string, readonly [string, number][]>> = {
+    // 牧场主站在南边（朝牧歌坪），驿丞站在北边路口
+    town_shili: [["postmaster", 270], ["smith", 342], ["rancher", 90], ["herbalist", 162], ["grocerShili", 198]],
+    // 猎户站在北边进村的方向，巡山人站在南边（报山火的人，离斜阳岭近）
+    town_fenglin: [["hunter", 270], ["bowyer", 342], ["ranger", 90], ["mapleElder", 162], ["grocerFenglin", 198]],
+};
+
+function ringPoint(cx: number, cz: number, deg: number, r: number): { x: number; z: number } {
+    const t = deg * Math.PI / 180;
+    return { x: Math.round(cx + Math.cos(t) * r), z: Math.round(cz + Math.sin(t) * r) };
+}
+
+export const NPC_LAYOUT: readonly LayoutEntry[] = TOWN_LAYOUT.flatMap(t =>
+    (NPC_ANGLES[t.name] ?? []).map(([npcId, deg]) => {
+        const p = ringPoint(t.x, t.z, deg, NPC_RING);
+        return { name: "npc_" + npcId, x: p.x, z: p.z, place: t.place, props: { npcId } };
+    }));
+
+// ───────────────────────── 首领巢穴 ─────────────────────────
+
+export const LAIR_LAYOUT: readonly LayoutEntry[] = [
+    // 风车岗中部偏东南，半径 30 米内 94% 可走、没有水和路
+    { name: "lair_galeWolfKing", x: 390, z: 455, place: "风车岗", props: { bossId: "galeWolfKing", radius: 30 } },
+    // 晚枫亭中部偏西北，半径 30 米内 98.7% 可走
+    { name: "lair_mapleBurner", x: 264, z: 1742, place: "晚枫亭", props: { bossId: "mapleBurner", radius: 30 } },
+];
+
+// ───────────────────────── 锁点 ─────────────────────────
+
+/**
+ * 锁点（设计 08 §4、§5 的锁点表）。reward 是奖励表编号：阶段 3 只登记不发，data/Drops 里只有 lockChest 这一张锁点表，
+ * 其余编号按设计表的奖励起名，留给以后的奖励系统（见 docs/进度/3.11.md）。
+ */
+export const LOCK_LAYOUT: readonly LayoutEntry[] = [
+    // ── 长风原（7 个）──
+    { name: "changfeng_windmillTop", x: 445, z: 415, place: "风车岗",
+        props: { spotId: "changfeng_windmillTop", needs: ["wind"], kind: "chest", reward: "tutorialBlueTrinket", stamp: "none", inner: 3 } },
+    { name: "changfeng_bushHollow", x: -154, z: -274, place: "望乡坡",
+        props: { spotId: "changfeng_bushHollow", needs: ["fire"], kind: "shrine", reward: "shrine", stamp: "bush", inner: 4 } },
+    { name: "changfeng_riverIsle", x: 171, z: -144, place: "十里亭",
+        props: { spotId: "changfeng_riverIsle", needs: ["swim"], kind: "chest", reward: "lockChest", stamp: "moat", inner: 5 } },
+    { name: "changfeng_mugeWell", x: -250, z: 380, place: "牧歌坪",
+        props: { spotId: "changfeng_mugeWell", needs: ["spiritSight"], kind: "lore", reward: "lore_stationTale1", stamp: "none", inner: 3 } },
+    { name: "changfeng_floatStone", x: 470, z: 480, place: "风车岗",
+        props: { spotId: "changfeng_floatStone", needs: ["glide"], kind: "shrine", reward: "shrine", stamp: "none", inner: 3 } },
+    { name: "changfeng_crackedRock", x: -304, z: -604, place: "望乡坡",
+        props: { spotId: "changfeng_crackedRock", needs: ["breakRock"], kind: "chest", reward: "legendaryAffixRecipe", stamp: "crackedRock", inner: 4 } },
+    { name: "changfeng_cellar", x: 234, z: -434, place: "十里亭",
+        props: { spotId: "changfeng_cellar", needs: ["fire", "spiritSight"], kind: "chest", reward: "purpleGear", stamp: "vineWall", inner: 3 } },
+    // ── 赤枫丘（6 个）──
+    { name: "chifeng_bushMaze", x: 416, z: 1380, place: "金叶岗",
+        props: { spotId: "chifeng_bushMaze", needs: ["fire"], kind: "shrine", reward: "shrine", stamp: "bush", inner: 5, thickness: 5 } },
+    { name: "chifeng_waterCave", x: -488, z: 1176, place: "红叶坡",
+        props: { spotId: "chifeng_waterCave", needs: ["swim"], kind: "chest", reward: "lockChest", stamp: "moat", inner: 4 } },
+    { name: "chifeng_cliffCave", x: -654, z: 1756, place: "斜阳岭",
+        props: { spotId: "chifeng_cliffCave", needs: ["climb"], kind: "chest", reward: "skillRune", stamp: "none", inner: 3 } },
+    { name: "chifeng_wanfengScroll", x: 300, z: 1700, place: "晚枫亭",
+        props: { spotId: "chifeng_wanfengScroll", needs: ["spiritSight"], kind: "lore", reward: "lore_mapleBurnerOrigin", stamp: "none", inner: 3 } },
+    { name: "chifeng_glideLanding", x: 100, z: 1500, place: "金叶岗",
+        props: { spotId: "chifeng_glideLanding", needs: ["glide"], kind: "shrine", reward: "shrine", stamp: "none", inner: 3 } },
+    { name: "chifeng_rootRock", x: 556, z: 1240, place: "金叶岗",
+        props: { spotId: "chifeng_rootRock", needs: ["breakRock"], kind: "chest", reward: "purpleGear", stamp: "crackedRock", inner: 4 } },
+];
+
+// ───────────────────────── 刷怪点 ─────────────────────────
+
+/**
+ * 刷怪点。data/Units 只有 imp、wolf、slime、ghost：设计 08 的野猪、林猴、枫叶精都没有，不摆；赤枫丘因此没有刷怪点。
+ * SpawnPoint 没有精英属性，精英营地不摆。
+ * wolf_den、slime_pond 是场景里原有的节点：wolf_den 保留名字和 id（复活计时按节点名存档），按设计 21 §3 "望乡坡下 2 只落单的狼"
+ * 改成 2 只；slime_pond 改成 imp_trail（设计 21 §3 "小路上小恶魔扔石头"，长风原没有史莱姆）。
+ */
+export const SPAWN_LAYOUT: readonly LayoutEntry[] = [
+    { name: "wolf_den", x: 90, z: 40, place: "风车岗", props: { kind: "wolf", count: 2, radius: 10, clearRandom: true } },
+    { name: "imp_trail", x: 30, z: -120, place: "望乡坡", props: { kind: "imp", count: 2, radius: 8, clearRandom: true } },
+    // 主线 main1 第 4 步"赶走骚扰牧场的狼群"：两群共 7 只（要 6 只）
+    { name: "muge_wolves_a", x: -170, z: 270, place: "牧歌坪", props: { kind: "wolf", count: 4, radius: 10, clearRandom: true } },
+    { name: "muge_wolves_b", x: -230, z: 330, place: "牧歌坪", props: { kind: "wolf", count: 3, radius: 10, clearRandom: true } },
+    // 去风车岗路上的狼（离巢穴中心 111 米，在巢穴圈外）
+    { name: "windmill_wolves", x: 300, z: 520, place: "风车岗", props: { kind: "wolf", count: 4, radius: 12, clearRandom: true } },
+    // 小恶魔：十里亭南边、望乡坡西边
+    { name: "shili_imps", x: 300, z: -250, place: "十里亭", props: { kind: "imp", count: 3, radius: 10, clearRandom: true } },
+    { name: "wangxiang_imps", x: -300, z: -400, place: "望乡坡", props: { kind: "imp", count: 3, radius: 10, clearRandom: true } },
+];
+
+/** 原来叫 slime_pond 的节点改名为 imp_trail（保留 _$id） */
+export const RENAMES: Readonly<Record<string, string>> = { slime_pond: "imp_trail" };
+
+// ───────────────────────── 写场景 ─────────────────────────
+
+interface Node {
+    _$id?: string;
+    _$type?: string;
+    name?: string;
+    transform?: { localPosition?: { _$type?: string; x?: number; y?: number; z?: number } };
+    _$comp?: Record<string, unknown>[];
+    _$child?: Node[];
+    [k: string]: unknown;
+}
+
+/** 节点名 → 10 位十六进制 id（FNV-1a 两轮），和 used 冲突时顺延 */
+export function idFor(name: string, used: Set<string>): string {
+    let salt = 0;
+    for (;;) {
+        let h1 = 0x811c9dc5, h2 = 0x01000193 ^ salt;
+        const s = "3.11/" + name + "/" + salt;
+        for (let i = 0; i < s.length; i++) {
+            h1 = Math.imul(h1 ^ s.charCodeAt(i), 0x01000193) >>> 0;
+            h2 = Math.imul(h2 ^ s.charCodeAt(i), 0x5bd1e995) >>> 0;
+        }
+        const id = (h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0")).slice(0, 10);
+        if (!used.has(id)) { used.add(id); return id; }
+        salt++;
+    }
+}
+
+function collectIds(n: Node, out: Set<string>) {
+    if (typeof n._$id === "string") out.add(n._$id);
+    for (const c of n._$child ?? []) collectIds(c, out);
+}
+
+function makeNode(e: LayoutEntry, comp: { uuid: string; path: string }, id: string): Node {
+    return {
+        _$id: id,
+        _$type: "Sprite3D",
+        name: e.name,
+        transform: { localPosition: { _$type: "Vector3", x: e.x, y: 0, z: e.z } },
+        _$comp: [{ _$type: comp.uuid, scriptPath: comp.path, ...e.props }],
+    };
+}
+
+/** 把摆放表写进场景 JSON（原地修改并返回）。找不到 Scene3D 时抛错 */
+export function applyLayout(root: Node): Node {
+    const s3d = (root._$child ?? []).find(c => c._$type === "Scene3D");
+    if (!s3d) throw new Error("场景里没有 Scene3D 节点");
+    s3d._$child ??= [];
+    const used = new Set<string>();
+    collectIds(root, used);
+
+    const group = (name: string): Node => {
+        let g = s3d._$child!.find(c => c.name === name && c._$type === "Sprite3D");
+        if (!g) {
+            g = { _$id: idFor("group/" + name, used), _$type: "Sprite3D", name, _$child: [] };
+            s3d._$child!.push(g);
+        }
+        g._$child ??= [];
+        return g;
+    };
+    // 整组替换：旧节点的 id 让出来（同名节点重新生成时拿回同一个 id）
+    const replace = (name: string, list: readonly LayoutEntry[], comp: { uuid: string; path: string }) => {
+        const g = group(name);
+        const old = new Map<string, string>();
+        for (const c of g._$child!) if (c.name && c._$id) { old.set(c.name, c._$id); used.delete(c._$id); }
+        g._$child = list.map(e => {
+            const prev = old.get(e.name);
+            const id = prev && !used.has(prev) ? (used.add(prev), prev) : idFor(e.name, used);
+            return makeNode(e, comp, id);
+        });
+    };
+    replace("Towns", TOWN_LAYOUT, COMP.town);
+    replace("Npcs", NPC_LAYOUT, COMP.npc);
+    replace("Bosses", LAIR_LAYOUT, COMP.lair);
+    replace("LockSpots", LOCK_LAYOUT, COMP.lock);
+
+    // 刷怪点：按名字更新（保留 id），没有的追加
+    const sg = group("Spawns");
+    for (const c of sg._$child!) if (c.name && RENAMES[c.name]) c.name = RENAMES[c.name];
+    for (const e of SPAWN_LAYOUT) {
+        const cur = sg._$child!.find(c => c.name === e.name);
+        if (cur) {
+            const n = makeNode(e, COMP.spawn, cur._$id ?? idFor(e.name, used));
+            cur.transform = n.transform;
+            cur._$comp = n._$comp;
+        } else {
+            sg._$child!.push(makeNode(e, COMP.spawn, idFor(e.name, used)));
+        }
+    }
+    // 组的顺序：Towns、Npcs、Bosses、LockSpots、Spawns 放在 Scene3D 的末尾（相机、灯光、WorldPreview 在前）
+    const order = ["Towns", "Npcs", "Bosses", "LockSpots", "Spawns"];
+    const rest = s3d._$child!.filter(c => order.indexOf(c.name ?? "") < 0);
+    s3d._$child = [...rest, ...order.map(n => s3d._$child!.find(c => c.name === n)!)];
+    return root;
+}
+
+/** 按 Scene.ls 的格式序列化：2 空格缩进、CRLF、末尾没有换行 */
+export function formatScene(root: unknown): string {
+    return JSON.stringify(root, null, 2).replace(/\n/g, "\r\n");
+}
+
+export const SCENE_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "assets", "Scene.ls");
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+    const root = JSON.parse(readFileSync(SCENE_PATH, "utf8")) as Node;
+    applyLayout(root);
+    const all = [...TOWN_LAYOUT, ...NPC_LAYOUT, ...LAIR_LAYOUT, ...LOCK_LAYOUT, ...SPAWN_LAYOUT];
+    for (const e of all) console.log(`${e.name.padEnd(24)} (${e.x}, ${e.z})  ${e.place}`);
+    if (process.argv.indexOf("--write") >= 0) {
+        writeFileSync(SCENE_PATH, formatScene(root), "utf8");
+        console.log(`\n已写入 ${SCENE_PATH}（${all.length} 个摆放项）。IDE 开着时请在 IDE 里重新打开场景，不要用旧场景覆盖保存`);
+    } else {
+        console.log("\n只预览，没有写文件；加 --write 写入 assets/Scene.ls");
+    }
+}
