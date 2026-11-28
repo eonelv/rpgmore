@@ -69,7 +69,8 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "charge", keys: ["K"] },            // 按住蓄力，松开发射（1.2）
         { action: "dodge", keys: ["SPACE"] },         // 翻滚（1.2）
         { action: "sprint", keys: ["SHIFT"] },        // 按住冲刺，消耗灵息（1.2）
-        { action: "interact", keys: ["E"] },          // 按住砍面前的树
+        { action: "interact", keys: ["E"] },          // 按住砍面前的树；靠近 NPC 时优先交谈（3.7，批次 A 接线，见 PlayerInput）
+        { action: "element", keys: ["Q"] },           // 切换元素：无 → 风 → 火 → 无（3.4）
         { action: "potion", keys: ["F"] },            // 喝药（1.7）
         { action: "map", keys: ["M"] },
         { action: "bag", keys: ["I"] },               // 背包面板（2.7a，设计 19 §2.1）

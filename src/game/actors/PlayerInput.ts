@@ -38,6 +38,11 @@ export class PlayerInput {
     private shooting = false;
     /** 喝药（1.7）：组装根设为 PlayerLife（`playerInput.potions = life`）；为 null 时按 F 什么都不做 */
     potions: PotionDrinker | null = null;
+    /**
+     * 交谈（3.7，批次 A 接线）：按住 interact 时先问它。返回 true 表示这一帧用于交谈（对话开着或刚打开），
+     * 不砍树。为 null 时 interact 只砍树，和原来一样
+     */
+    talk: (() => boolean) | null = null;
     /** 鼠标左键按下过、还没射出这一箭（计划修订 #42） */
     private clickPending = false;
     /** 蓄力键按下过（KEY_DOWN / 按钮按下的一瞬间）：这一帧即使已经松开也先开始蓄力，保证点按也能射出 */
@@ -64,7 +69,8 @@ export class PlayerInput {
 
     /** 每帧轮询按住的动作（顺序和原来一样：先砍树，后射箭；1.2 的蓄力放在射箭之后） */
     update() {
-        if (this.input.held("interact")) this.chop.chopNearby();   // 按住 E / 砍树按钮 连续砍
+        // 靠近 NPC 时 interact 用于交谈，不砍树（3.7）；对话开着时 talk 也返回 true，避免面板暂停前那一帧砍下去
+        if (this.input.held("interact") && !(this.talk && this.talk())) this.chop.chopNearby();
         if (!this.input.primaryHeld) this.shooting = false;
         // 按住 J / 鼠标左键（在 3D 世界里按下的）连续射箭；左键点一下至少射一箭
         if (this.input.held("attack") || this.shooting || this.clickPending) {

@@ -30,9 +30,14 @@ export interface EventMap {
      * level 怪物等级、elite 是否精英、dmg 最后一击的伤害、crit 暴击、heavy 满蓄、id 怪物唯一编号、dir 命中方向（水平，不必归一化）
      */
     monsterKilled: { kind: string; spawnId: string | null; pos: Vec2;
-        level?: number; elite?: boolean; dmg?: number; crit?: boolean; heavy?: boolean; charged?: boolean; id?: number; dir?: Vec2 };
+        level?: number; elite?: boolean; dmg?: number; crit?: boolean; heavy?: boolean; charged?: boolean; id?: number; dir?: Vec2;
+        /** 这一击的元素（3.4，HitInfo 原样转过来）：风击退、伤害数字颜色、音效用。燃烧跳伤和反应伤害也带 */
+        element?: string;
+        /** 这一击叠几层元素：0 = 燃烧跳伤、反应伤害这类附带伤害，命中反馈据此不击退（3.4） */
+        elementStacks?: number };
     /** 怪物被命中（未死）。pos 是命中时怪物的位置（米）。可选字段含义同 monsterKilled */
-    monsterHit: { kind: string; pos: Vec2; dmg: number; crit?: boolean; heavy?: boolean; charged?: boolean; id?: number; dir?: Vec2 };
+    monsterHit: { kind: string; pos: Vec2; dmg: number; crit?: boolean; heavy?: boolean; charged?: boolean; id?: number; dir?: Vec2;
+        element?: string; elementStacks?: number };
     /** 主角升级。level 是升级后的等级（一次获得大量经验可能连升，只发一次，带最终等级） */
     levelUp: { level: number };
     /** 放出一箭（1.2）。charge 是蓄力秒数（0 = 普攻），perfect 是完美射击 */

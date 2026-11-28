@@ -4,7 +4,8 @@
  *
  * 操作（键位表见 data/Input，鼠标分工见 game/actors/PlayerInput；0.6 按设计 19 §2.1 迁移）：
  *   鼠标右键点击地面 → 主角自动寻路；右键点击树 → 走过去砍掉；左键或右键点击小地图/大地图 → 寻路到地图上对应的位置；
- *   左键点 3D 世界 / J 射箭（按住连射，自动瞄准附近最近的怪物）；K 蓄力；按住 E 砍面前的树；空格翻滚；Shift 冲刺；F 喝药；
+ *   左键点 3D 世界 / J 射箭（按住连射，自动瞄准附近最近的怪物）；K 蓄力；按住 E 砍面前的树（靠近 NPC 时改为交谈，3.7）；
+ *   空格翻滚；Shift 冲刺；F 喝药；Q 切换元素（无 → 风 → 火 → 无，3.4）；
  *   WASD 直接移动；滚轮缩放；
  *   G 键自动前往 1~2 公里外的随机地点（测试长距离分段寻路和流式加载）；H 键沿山路去最近的山顶（在山顶再按去下一座）；
  *   M 键切换小地图/大地图。
@@ -12,7 +13,7 @@
  * 刷怪点：在场景里任意位置放挂了 SpawnPoint 组件的节点，启动时自动收集。
  */
 import { AudioSystem } from "./core/Audio";
-import { registerReadout } from "./core/Debug";
+import { registerReadout, registerToggle } from "./core/Debug";
 import { GameClock } from "./core/GameClock";
 import { events } from "./core/GameEvents";
 import { InputMap } from "./core/InputMap";
@@ -20,18 +21,22 @@ import { quality } from "./core/Quality";
 import { TimeScale } from "./core/TimeScale";
 import { SFX_LIST } from "./data/Audio";
 import { INPUT_BINDINGS } from "./data/Input";
+import { DIALOGS } from "./data/Dialogs";
 import { materialDef } from "./data/Materials";
 import { createSaveBackend } from "./core/MiniGameBackend";
 import { SaveManager } from "./core/Save";
 import { SpawnCollector } from "./editor/SpawnCollector";
+import { TownCollector } from "./editor/TownCollector";
 import { DeathMarkerView } from "./game/actors/DeathMarker";
 import { MonsterManager } from "./game/actors/MonsterManager";
+import { NpcManager } from "./game/actors/NpcManager";
 import { Player } from "./game/actors/Player";
 import { PlayerInput } from "./game/actors/PlayerInput";
 import { PlayerLife } from "./game/actors/PlayerLife";
 import { PlayerMovement } from "./game/actors/PlayerMovement";
 import { PlayerNavigator } from "./game/actors/PlayerNavigator";
 import { CombatRules } from "./game/combat/CombatRules";
+import { ElementStatus } from "./game/combat/Status";
 import { HitFeedback } from "./game/combat/HitFeedback";
 import { PlayerCombat } from "./game/combat/PlayerCombat";
 import { Progression } from "./game/combat/Progression";
@@ -44,7 +49,9 @@ import { Wallet } from "./game/items/Wallet";
 import { AutoSave } from "./game/AutoSave";
 import { SaveNotices } from "./game/SaveNotices";
 import { SfxRouter } from "./game/SfxRouter";
+import { SeenDialogs } from "./game/quest/SeenDialogs";
 import { CellEdits } from "./game/world/CellEdits";
+import { areaLevelAt, describeAreaLevel } from "./game/world/AreaLevel";
 import { ChopController } from "./game/world/ChopController";
 import { WorldEdits } from "./game/world/WorldEdits";
 import { DebugTravel } from "./game/world/DebugTravel";
@@ -62,6 +69,7 @@ import { UiAssets } from "./ui/kit/Assets";
 import { Toast } from "./ui/kit/Toast";
 import { Panel } from "./ui/kit/Panel";
 import { CharacterPanel } from "./ui/panels/CharacterPanel";
+import { DialogPanel } from "./ui/panels/DialogPanel";
 import { InventoryPanel } from "./ui/panels/InventoryPanel";
 import { ItemRules } from "./ui/panels/PanelData";
 import { CameraRig } from "./world/CameraRig";
@@ -74,7 +82,8 @@ import { SpawnRegistry } from "./world/Spawns";
 import { loadWaterShader } from "./world/WaterShader";
 import { Weather } from "./world/Weather";
 import { SEED } from "./world/WorldConfig";
-import { spawnWorldPoint } from "./world/WorldGen";
+import { setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
+import { TownRegistry } from "./world/Towns";
 
 /** 每帧 dt 的上限（秒）：卡顿或切后台回来时不让单位一步跨太远 */
 const MAX_DT = 0.05;
@@ -123,6 +132,8 @@ export class Game {
     private particles: ParticlePool;
     private arrows: ArrowManager;
     private rocks: RockManager;
+    /** 元素状态（3.4）：风蚀、燃烧。箭命中叠层，每帧按玩法时间结算 */
+    private status: ElementStatus;
     private minimap: Minimap;
     private banner: AreaBanner;
     /** 提示（2.7a）：右上"事件"卡片、左侧"拾取"列表；替换了 AreaBanner.hint */
@@ -132,6 +143,12 @@ export class Game {
     /** 背包面板、角色面板（2.7b）。打开时暂停玩法、屏蔽游戏输入 */
     private bagPanel: InventoryPanel;
     private charPanel: CharacterPanel;
+    /** 对话面板（3.7）：靠近 NPC 按 E 打开，打开时暂停玩法 */
+    private dlg: DialogPanel;
+    /** 看过的对话（3.7，存档键 "dialogs"） */
+    private seenDialogs = new SeenDialogs();
+    /** NPC（3.7）：场景里 NpcPoint 摆的 */
+    private npcs: NpcManager;
     private player: Player;
     private pathDraw: PathDebugDraw;
     private navigator: PlayerNavigator;
@@ -148,6 +165,10 @@ export class Game {
     private playerInput: PlayerInput;
     private cellEdits: CellEdits;
     private unregisterTime: () => void = () => { };
+    private unregisterSkip: () => void = () => { };
+    private unregisterArea: () => void = () => { };
+    /** 跳过时间开关是否开着（计划修订 #93 ④） */
+    private skipTimeOn: () => boolean = () => false;
     private unregisterQuality: () => void = () => { };
     /** start 完成前为 false（还在等 shader 加载） */
     private ready = false;
@@ -179,11 +200,18 @@ export class Game {
 
         const worldRoot = new Laya.Sprite3D("World");
         scene.addChild(worldRoot);
+        // 聚落印章（3.7）：要在生成任何块之前注入。钩子只读 registry，之后不要再改它，否则同一块两次生成结果会不同
+        const towns = new TownRegistry();
+        TownCollector.collectTowns(scene, towns);
+        setChunkStamp(towns.stamp);
         this.chunks = new ChunkManager(worldRoot, this.nav);
         SpawnCollector.collect(scene, this.spawns);
-        this.monsters = new MonsterManager(scene, this.nav, this.paths, this.spawns);
+        // 怪物等级按刷怪点所在区域（3.1）；精英不加等级，掉落读到的 level 就是区域等级
+        this.monsters = new MonsterManager(scene, this.nav, this.paths, this.spawns, undefined, areaLevelAt);
         this.particles = new ParticlePool(scene, camera);
-        this.arrows = new ArrowManager(scene, this.nav, this.monsters, this.particles);
+        // 元素状态（3.4）：箭命中时叠层。用 wrap 包一层，扣血仍由 MonsterManager 做，不要在 damage 里再调 onHit（会叠两次）
+        this.status = new ElementStatus(this.monsters);
+        this.arrows = new ArrowManager(scene, this.nav, this.status.wrap(this.monsters), this.particles);
         this.rocks = new RockManager(scene, this.nav, this.particles);
         // 怪物扔石头（1.4）：伤害和落点预警圈交给石头
         this.monsters.rocks = this.rocks;
@@ -250,6 +278,9 @@ export class Game {
         this.monsters.playerState = this.player;
         // 战斗规则（批次 B）：箭伤 resolver、扑咬和石头的无敌判断、怪物前摇提醒主角、升级后更新怪物看到的主角属性
         this.rules = new CombatRules(this.player, this.monsters, this.combat, this.playerStatsNow);
+        // 元素（3.4）：燃烧和火旋的伤害走同一套公式；风蚀的增伤算进箭伤
+        this.status.resolver = this.rules.resolveElemental;
+        this.rules.status = this.status;
         this.arrows.resolver = this.rules.resolveArrow;
         this.monsters.onWindup = t => this.rules.warnIncoming(t);
         // 掉落物（1.6）
@@ -295,6 +326,24 @@ export class Game {
         this.input.bind("menu", this, () => { Panel.closeTop(); });   // Esc：关最上层面板；没有面板时什么都不做
         this.input.bind("map", this, () => { Panel.closeAll(); });    // M：先关面板，PlayerInput 照常开关地图
         if (this.touch) this.touch.panelHit = (x, y) => Panel.hitBody(x, y);
+        // 对话（3.7）：打开时和背包面板一样取消动作、暂停、屏蔽输入。面板自己用 panel.onClose 结束对话，这里用 onPanelClose 恢复
+        this.dlg = new DialogPanel({ assets: this.uiAssets, dialogs: DIALOGS, touch: !!this.touch });
+        this.dlg.panel.onOpen = () => {
+            this.combat.cancelCharge();
+            this.navigator.cancel();
+            this.chop.cancel();
+            this.playerInput.reset();
+            this.timeScale.pause(this.dlg.panel.key);
+            syncPanels();
+        };
+        this.dlg.onPanelClose = () => { this.timeScale.resume(this.dlg.panel.key); syncPanels(); };
+        this.dlg.onSeen = id => this.seenDialogs.mark(id);
+        // 元素切换（3.4）：Q 键，无 → 风 → 火 → 无。面板开着时 InputMap 已屏蔽
+        this.input.bind("element", this, () => this.combat.cycleElement());
+        this.combat.onElementChanged = id => this.toast.event(id === "none" ? "无元素" : `${id === "wind" ? "风" : "火"}元素`);
+        // NPC（3.7）：场景里摆的。interact 靠近 NPC 时交谈，否则砍树（PlayerInput 每帧问 talk）
+        this.npcs = new NpcManager(scene, TownCollector.collectNpcs(scene));
+        this.playerInput.talk = () => this.npcs.tryTalk(this.dlg);
         // 换装后重算属性（2.2）并刷新面板
         this.inventory.onEquipChanged = () => { this.rules.refresh(); this.life.refresh(); this.bagPanel.refresh(); this.charPanel.refresh(); };
         this.playerInput.potions = this.life;
@@ -329,9 +378,15 @@ export class Game {
         this.saves.register(this.loot);
         this.saves.register(this.worldEdits);
         this.saves.register(this.monsters.timers);
+        this.saves.register(this.seenDialogs);
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
+        this.unregisterArea = registerReadout("区域等级", () => describeAreaLevel(this.player.pos.x, this.player.pos.z));
+        // 跳过时间（计划修订 #93 ④）：开着时每帧再推进 60 倍真实 dt，现实 1 秒 = 游戏 1 分钟。只影响游戏时钟，不影响玩法 dt
+        let skipTime = false;
+        this.unregisterSkip = registerToggle("跳过时间", () => skipTime, v => { skipTime = v; });
+        this.skipTimeOn = () => skipTime;
         // 后端：浏览器 / IDE 用 localStorage，微信、抖音小游戏用平台存储（2.4）
         this.autoSave = new AutoSave(this.saves, createSaveBackend());
         this.saveNotices = new SaveNotices(this.autoSave, text => this.toast.event(text));
@@ -357,6 +412,7 @@ export class Game {
      *  5. 怪物                                          MonsterManager               edt
      *  6. 主角动作 / 放箭                               PlayerCombat（Player.animate） gdt
      *  7. 箭                                            ArrowManager                 gdt
+     *  7b. 元素状态（3.4，燃烧结算；这一帧命中的箭已经叠层） ElementStatus             gdt
      *  8. 石头 / 受伤（→ playerHurt → HurtFlash 闪红）  RockManager → CombatRules.takeHit（翻滚无敌时不扣血）  edt
      *  8b. 回血、倒地、复活、遗落标记（1.7）            PlayerLife（同一帧的致命伤先结算）           gdt
      *  9. 粒子                                          ParticlePool                 gdt
@@ -367,6 +423,7 @@ export class Game {
      * 13. 寻路线                                        PathDebugDraw
      * 14. 小地图                                        Minimap
      * 15. 横幅、提示（2.7a）                          AreaBanner、Toast              dt
+     * 15b. NPC（3.7，转身用真实 dt）、对话提示、手机砍树按钮改"交谈"  NpcManager、DialogPanel
      * 16. 天气                                          Weather
      * 17. HUD、状态条、受击方向（1.8）                 Hud、PlayerBars、HitDirection   dt
      * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）；存档计时 AutoSave.tick（2.4）   dt
@@ -389,6 +446,7 @@ export class Game {
         p.tickIncoming(edt);
         this.combat.update(gdt);
         this.arrows.update(gdt);
+        this.status.update(gdt);
         this.rules.takeHit(this.rocks.update(edt, p.pos.x, p.centerY, p.pos.z), this.rocks.lastHitFrom);
         this.life.update(gdt);
         this.particles.update(gdt);
@@ -402,11 +460,16 @@ export class Game {
         this.banner.update(dt, p.pos.x, p.pos.z);
         this.toast.update(dt);
         this.bagPanel.update(dt);   // 长按对比计时（真实 dt，面板关着时直接返回）
+        this.npcs.update(dt, p.pos);
+        this.dlg.setPrompt(this.npcs.nearest ? (this.touch ? "交谈" : "按 E 交谈") : "");
+        if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : "砍树");
         this.weather.update(dt, p.pos.x, p.pos.z);
         this.hud.update(dt);
         this.playerBars.update(dt);
         this.hitDir.update(dt);
         this.clock.advance(dt);
+        // 跳过时间：现实 1 秒再推进游戏 60 秒（1 分钟）。只动游戏时钟，玩法 dt 不变
+        if (this.skipTimeOn()) this.clock.advance(60 * dt);
         this.worldEdits.update(dt);
         // 这一帧的阻挡通知（砍树后格子不会变成阻挡，长回树会）合并成一次（#88 ①）
         this.cellEdits.flush();
@@ -424,6 +487,8 @@ export class Game {
         this.saveNotices?.destroy();
         this.autoSave?.destroy();
         this.unregisterTime();
+        this.unregisterSkip();
+        this.unregisterArea();
         this.unregisterQuality();
         this.xpRewards?.destroy();
         this.sfx?.destroy();
@@ -431,6 +496,7 @@ export class Game {
         this.life?.destroy();
         this.deathMarkerView?.destroy();
         this.rules?.destroy();
+        this.status?.destroy();
         this.loot?.destroy();
         this.lootView?.destroy();
         this.combat?.destroy();
@@ -450,6 +516,8 @@ export class Game {
         this.toast?.destroy();
         this.bagPanel?.destroy();
         this.charPanel?.destroy();
+        this.dlg?.destroy();
+        this.npcs?.destroy();
         this.uiAssets?.destroy();
         Laya.stage.offAllCaller(this);
         this.debugPanel?.destroy();

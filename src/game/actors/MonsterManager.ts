@@ -140,9 +140,12 @@ export class MonsterManager implements TargetSource {
     /**
      * @param timers 刷怪点复活计时（2.6）。组装根要把它注册进 SaveManager、每帧调用 tick(dt)（真实 dt）；
      *   默认按 spawns.all 新建（spawns 要在这之前收集完）
+     * @param levelAt 怪物等级（3.1，批次 A 接线）：按刷怪点 home 取区域等级。不传时用 STAGE1_MONSTER_LEVEL，
+     *   测试里的假世界不用管区域。精英不加等级：monsterKilled 带出的 level 就是区域等级，掉落按它算
      */
     constructor(private scene: Laya.Scene3D, private nav: NavGrid, private paths: PathService,
-        private spawns: SpawnRegistry, readonly timers: SpawnTimers = new SpawnTimers(spawns.all)) {
+        private spawns: SpawnRegistry, readonly timers: SpawnTimers = new SpawnTimers(spawns.all),
+        private levelAt: (x: number, z: number) => number = () => STAGE1_MONSTER_LEVEL) {
         this.seenLoads = timers.loads;
         this.director = new ChaseDirector((x, z) => nav.walkableWorld(x, z));
         this.telegraphs = new TelegraphPool(scene);
@@ -182,7 +185,7 @@ export class MonsterManager implements TargetSource {
         const kind = p.kind;
         const m = this.matsFor(kind);
         const def = unitDef(kind);
-        const stats = monsterStats(def, STAGE1_MONSTER_LEVEL);
+        const stats = monsterStats(def, this.levelAt(p.home.x, p.home.z));
         const model = this.modelPool(kind).get();
         this.monsters.push(new Monster(model, p.pos, this.nav, kind, def, m.idle, m.chase, p.home, p.wander, originKey,
             this.nextId++, stats, this.telegraphs, p.spawnId, p.slot));
@@ -344,8 +347,10 @@ export class MonsterManager implements TargetSource {
         if (m.dead) return;
         const crit = hit ? hit.crit : false, heavy = hit ? hit.heavy : false, charged = hit ? hit.charged : false;
         const dir = hit && hit.dir ? { x: hit.dir.x, z: hit.dir.z } : undefined;
+        // 元素字段（3.4，批次 A 接线）：HitInfo 原样转进事件，给命中反馈的风击退和伤害数字颜色
+        const element = hit ? hit.element : undefined, elementStacks = hit ? hit.elementStacks : undefined;
         if (!m.hurt(amount)) {
-            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: amount, crit, heavy, charged, id: m.id, dir });
+            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: amount, crit, heavy, charged, id: m.id, dir, element, elementStacks });
             return;
         }
         const i = this.monsters.indexOf(m);
@@ -357,7 +362,7 @@ export class MonsterManager implements TargetSource {
         this.timers.killed(m.spawnId, m.spawnSlot);
         events.emit("monsterKilled", {
             kind: m.kind, spawnId: m.spawnId, pos: { x: m.pos.x, z: m.pos.z },
-            level: m.stats.level, elite: STAGE1_ELITE, dmg: amount, crit, heavy, charged, id: m.id, dir,
+            level: m.stats.level, elite: STAGE1_ELITE, dmg: amount, crit, heavy, charged, id: m.id, dir, element, elementStacks,
         });
     }
 
