@@ -7,8 +7,11 @@
  * 时间单位：都是 GameClock.seconds 的秒（现实秒，游戏 1 小时 = 60 秒，1 天 = 1440 秒，见 core/GameClock）。
  * 过期用游戏时间判断，不用 Date.now（计划修订 #83）。休息跳过时间（GameClock.skipTo）也会让树长回来。
  *
- * 不依赖 Laya；只 import core/（实现计划 §2.1）。
+ * 任务 3.3 加锁点和锁点印章的参数（设计 05 §5）。
+ *
+ * 不依赖 Laya；只 import core/ 和 data/（实现计划 §2.1）。
  */
+import { AbilityId } from "./Abilities";
 
 /** 游戏 1 天对应的 GameClock 秒数（= core/GameClock 的 REAL_SECONDS_PER_DAY，这里写字面量方便读表） */
 const DAY = 1440;
@@ -80,7 +83,7 @@ export interface CellActionResult {
 /**
  * 动作 → 结果表：外层键是动作，内层键是**改动前的格子类型**（Cell 编号），查不到 = 这个动作对这种格子无效。
  * 编号写字面量（Cell 在 world/，data/ 不能反向依赖 world/，实现计划 §2.1）：
- * 4 = Water 水，6 = Tree 树，7 = Bush 灌木，10 = Ice 冰面，12 = CrackedRock 可破岩石，13 = VineWall 藤蔓墙；
+ * 4 = Water 水，6 = Tree 树，7 = Bush 灌木，10 = Ice 冰面，12 = CrackedRock 可破岩石，13 = VineWall 藤蔓墙，14 = Thicket 密灌木（3.3）；
  * 结果：0 = Grass 草地，8 = Stump 树桩，10 = Ice 冰面，11 = Rubble 碎石。
  *
  * 设计 05 §4.8 的"枯木"、"冰墙"现在没有对应的格子类型（世界生成不产生，也没有人用），不在表里；
@@ -93,19 +96,18 @@ export const CELL_ACTIONS: Readonly<Record<CellAction, Readonly<Record<number, C
         7: { to: 0, temp: false },
     },
     /**
-     * 烧：灌木 → 草地（和砍一样，1 个游戏日长回，见 EDIT_EXPIRE_SECONDS 的注释）；藤蔓墙 → 草地。
+     * 烧：灌木 → 草地（和砍一样，1 个游戏日长回，见 EDIT_EXPIRE_SECONDS 的注释）；藤蔓墙 → 草地，永久。
      *
-     * 已知限制（设计 05 §4.8"藤蔓墙不会"重新长出来）：烧掉的藤蔓墙按本表变成草地，而草地（0）在
-     * EDIT_EXPIRE_SECONDS 里是 1 个游戏日长回——过期表按**改动后的类型**查（2.5 定、已随 2.5 的测试锁死），
-     * 和烧灌木变的草地区分不开，所以目前烧掉的藤蔓墙会像灌木一样 1 个游戏日后长回，还不是永久。
-     * 这不影响 3.2 的交付：世界生成不产生藤蔓墙，要到 3.3 的锁点印章才有藤蔓墙格子。
-     * 让它永久的做法（二选一，由 3.3 定）见 docs/进度/3.2.md"集成说明"：
-     *   (a) 烧掉的藤蔓墙改成一种不会过期的结果格子（例如专门的"烧痕地"），或
-     *   (b) 给 WorldEdits 加按格子的"永久"标记并存档。
+     * 藤蔓墙不长回（设计 05 §4.8，3.2 已知问题 1，任务 3.3 选方案 b）：过期表按改动后的类型查，烧掉的藤蔓墙和
+     * 烧掉的灌木都是草地，区分不开，所以 game/world/CellActions 烧藤蔓墙后调 WorldEdits.markPermanent，
+     * 给这个格子加永久标记（写进存档），过期检查跳过它。哪些"改动前的类型"要加永久标记见 PERMANENT_FROM。
+     * 不选方案 a（新的"烧痕地"格子类型）的理由见 docs/进度/3.3.md。
+     * 密灌木（14，3.3 的灌木圈印章）烧掉也是草地，和灌木一样 30 分钟长回（CellActions 补 extendLife），不能砍。
      */
     burn: {
         7: { to: 0, temp: false },
         13: { to: 0, temp: false },
+        14: { to: 0, temp: false },
     },
     /** 冻：水 → 冰面，临时（设计 05 §7"冻水是临时改动，不存档"） */
     freeze: {
@@ -119,6 +121,29 @@ export const CELL_ACTIONS: Readonly<Record<CellAction, Readonly<Record<number, C
     melt: {
         10: { to: 4, temp: false },
     },
+};
+
+/**
+ * 永久改动的来源（任务 3.3）：动作 → 改动前的格子类型列表。这些格子被这个动作改了以后永久保留，
+ * 不按 EDIT_EXPIRE_SECONDS 长回（WorldEdits.markPermanent，写进存档）。
+ * 13 = VineWall 藤蔓墙：设计 05 §4.8"被烧掉的灌木会……重新长出来（藤蔓墙不会）"。
+ * 破岩（12 → 11 碎石）不用列：碎石本来就不在过期表里，是永久的。
+ */
+export const PERMANENT_FROM: Readonly<Partial<Record<CellAction, readonly number[]>>> = {
+    burn: [13],
+};
+
+/**
+ * 每个动作要哪项能力才能做（任务 3.3，tools/lockAudit 判断"带着这些能力能不能打开这个格子"用）。
+ * null = 不要能力，谁都能做：砍（树、灌木）、融（冰面自己会化）。
+ * 烧 = 火箭（设计 05 §4.8），冻 = 冰箭（§4.1），破 = 破岩（§4.5）。
+ */
+export const CELL_ACTION_NEEDS: Readonly<Record<CellAction, AbilityId | null>> = {
+    chop: null,
+    burn: "fire",
+    freeze: "ice",
+    smash: "breakRock",
+    melt: null,
 };
 
 /**
@@ -138,3 +163,90 @@ export const ICE_SECONDS = 20;
  * WorldEdits.extendLife 按格子记在内存里，不写存档：读档后按 1440 秒算，最多早 6 分钟长回。
  */
 export const BURN_REGROW_SECONDS = 1800;
+
+// ───────── 锁点和锁点印章（任务 3.3，设计 05 §5） ─────────
+
+/** 锁点种类（设计 05 §5.1 的 kind） */
+export type LockSpotKind = "chest" | "shrine" | "lore" | "rare" | "boss" | "portal";
+
+/** 锁点种类和显示名（编辑器下拉、configCheck 用），顺序同设计 05 §5.1 */
+export const LOCK_SPOT_KINDS: readonly { readonly id: LockSpotKind; readonly name: string }[] = [
+    { id: "chest", name: "宝箱" },
+    { id: "shrine", name: "神龛" },
+    { id: "lore", name: "剧情碎片" },
+    { id: "rare", name: "稀有素材" },
+    { id: "boss", name: "首领" },
+    { id: "portal", name: "传送门" },
+];
+
+/**
+ * 锁点印章的类型（设计 05 §5.2）。none = 天然的锁（湖心岛、山顶台地），不改地形。
+ * 山体台地（"高出周围 ≥ 8 米，四周坡度不可行走"）要改地形高度，阶段 3 不做，见 docs/进度/3.3.md。
+ */
+export type LockStampKind = "none" | "moat" | "bush" | "crackedRock" | "vineWall";
+/** 会改地形的印章类型 */
+export type LockStampShape = Exclude<LockStampKind, "none">;
+
+/** 印章类型和显示名（编辑器下拉用） */
+export const LOCK_STAMP_KINDS: readonly { readonly id: LockStampKind; readonly name: string }[] = [
+    { id: "none", name: "无（天然的锁）" },
+    { id: "moat", name: "水（护城河）" },
+    { id: "bush", name: "灌木圈" },
+    { id: "crackedRock", name: "裂岩墙" },
+    { id: "vineWall", name: "藤蔓墙" },
+];
+
+/**
+ * 印章环的最小厚度（格子数，1 格 = 2 米），设计 05 §5.2 的表：
+ * - 水（护城河）宽 ≥ 5 格（10 米）：翻滚 6 米、灵鹿跳 4 米
+ * - 灌木圈厚 ≥ 3 格（6 米）：灵鹿能跳 1 格灌木
+ * - 裂岩墙厚 ≥ 2 格
+ * - 藤蔓墙：表里没有，按"墙"和裂岩墙一样取 2 格（3.3 定，见 docs/进度/3.3.md）
+ * 编辑器里填的厚度小于这个值时按这个值算（world/LockStamps 的 stampThickness）。
+ */
+export const LOCK_STAMP_MIN_CELLS: Readonly<Record<LockStampShape, number>> = {
+    moat: 5,
+    bush: 3,
+    crackedRock: 2,
+    vineWall: 2,
+};
+
+/**
+ * 印章环铺的格子类型（Cell 编号写字面量，理由同 CELL_ACTIONS）：
+ * 4 = Water 水，14 = Thicket 密灌木，12 = CrackedRock 可破岩石，13 = VineWall 藤蔓墙。
+ * 灌木圈用密灌木而不是普通灌木（7）：普通灌木不要能力就能砍掉，锁不住（见 WorldConfig 的 Cell.Thicket）。
+ */
+export const LOCK_STAMP_CELL: Readonly<Record<LockStampShape, number>> = {
+    moat: 4,
+    bush: 14,
+    crackedRock: 12,
+    vineWall: 13,
+};
+
+/**
+ * 每种印章由哪项能力打开（设计 05 §4）：水 → 游泳；灌木、藤蔓墙 → 火箭（烧）；裂岩 → 破岩。
+ * configCheck 和 tools/lockAudit 用来检查锁点的 needs 和印章是否对得上。
+ */
+export const LOCK_STAMP_OPENS: Readonly<Record<LockStampShape, AbilityId>> = {
+    moat: "swim",
+    bush: "fire",
+    crackedRock: "breakRock",
+    vineWall: "fire",
+};
+
+/** 锁点内圈（锁点所在的空地）默认半径（米）。内圈里的树、灌木、岩石、树桩清成草地 */
+export const LOCK_INNER_DEFAULT = 6;
+/** 内圈半径的范围（米） */
+export const LOCK_INNER_MIN = 2;
+export const LOCK_INNER_MAX = 40;
+/** 印章环厚度的上限（格子数），防止误填一个巨大的环 */
+export const LOCK_THICKNESS_MAX = 20;
+
+/** 主角进入锁点这个半径（米，水平距离）算"到达"，发 reachSpot（设计 11 的任务目标用） */
+export const LOCK_REACH_RADIUS = 3;
+
+/**
+ * tools/lockAudit 连通检查的搜索范围（米）：以锁点为中心、边长 2 倍这个值的正方形。
+ * 找最近的道路、走得到走不到都只在这个范围里算，范围外当作走不通。400 米约 13×13 块，生成约 0.5 秒。
+ */
+export const LOCK_AUDIT_RADIUS = 400;

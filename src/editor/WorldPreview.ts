@@ -4,6 +4,8 @@ import { groundY, setChunkStamp, spawnPoint } from "../world/WorldGen";
 import { NavGrid } from "../world/NavGrid";
 import { TownRegistry } from "../world/Towns";
 import { TownCollector } from "./TownCollector";
+import { LockStampRegistry } from "../world/LockStamps";
+import { LockSpotCollector } from "./LockSpotCollector";
 
 const { regClass, property, runInEditor } = Laya;
 
@@ -21,6 +23,7 @@ const BUDGET_MS = 12;
  * - 黄色竖线是玩家出生点
  * - 聚落（任务 3.7）：重建预览时收集场景里的 TownArea，注入 generateChunk 的印章钩子，
  *   所以预览里聚落半径内没有树和岩石、地面换成聚落地面，和游戏里一致
+ * - 锁点（任务 3.3）：同时收集 LockSpotPoint，钩子串成 [聚落, 锁点]（和游戏里同一个顺序），预览能看到护城河、灌木圈等印章
  */
 @regClass()
 @runInEditor
@@ -86,11 +89,14 @@ export class WorldPreview extends Laya.Script {
         if (!scene) return;
         if (!this.mats) this.mats = createWorldMaterials();
 
-        // 收集场景里的聚落，注入印章钩子，再用全新的 NavGrid 生成（不吃旧缓存），这样预览能看到聚落清地和换地面。
+        // 收集场景里的聚落和锁点，按 [聚落, 锁点] 的顺序注入印章钩子，再用全新的 NavGrid 生成（不吃旧缓存），
+        // 这样预览能看到聚落清地、换地面和锁点印章。
         // 钩子在这一批块全部生成完（onUpdate 里队列清空）或预览关闭（clear）时撤掉，不影响运行时。
         const registry = new TownRegistry();
         TownCollector.collectTowns(scene, registry);
-        setChunkStamp(registry.stamp);
+        const locks = new LockStampRegistry();
+        LockSpotCollector.collect(scene, locks);
+        setChunkStamp([registry.stamp, locks.stamp]);
         this.nav = new NavGrid();
 
         const root = new Laya.Sprite3D("WorldPreview(临时)");

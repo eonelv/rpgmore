@@ -784,16 +784,27 @@ const POCKET_MAX = 40;
 
 /**
  * 印章钩子（任务 3.7）：地形生成完以后对块数据做覆盖，例如聚落清掉树和岩石（world/Towns.ts 的 TownRegistry.stamp）。
- * - 由组装根在生成任何块之前注入（setChunkStamp），编辑器由 editor/TownArea 注入；没注入时 generateChunk 和原来完全一样。
+ * - 由组装根在生成任何块之前注入（setChunkStamp），编辑器由 editor/WorldPreview 注入；没注入时 generateChunk 和原来完全一样。
  * - 钩子必须是确定性的（只读注入时就固定的数据），并且不能改不在印章范围内的块，否则同一块两次生成的结果会不同。
  * - NavGrid、WorldEdits（长回时的原始类型）都经过 generateChunk，所以都能看到印章后的结果。
+ * - 可以串多个（任务 3.3）：传数组时按数组顺序依次调用。约定先聚落后锁点：
+ *   setChunkStamp([towns.stamp, locks.stamp])，锁点的环盖在聚落地面之上。
  */
 export type ChunkStamp = (data: ChunkData) => void;
-let chunkStamp: ChunkStamp | null = null;
+/** 当前的钩子链，按顺序调用；空数组 = 没有钩子 */
+let chunkStamps: readonly ChunkStamp[] = [];
 
-/** 注入（或用 null 取消）印章钩子。已经缓存的块不会重新生成，所以要在生成块之前调用 */
-export function setChunkStamp(fn: ChunkStamp | null) {
-    chunkStamp = fn;
+/**
+ * 注入（或用 null 取消）印章钩子。已经缓存的块不会重新生成，所以要在生成块之前调用。
+ * - 传一个函数：只挂这一个（3.7 的写法，仍然可用）
+ * - 传数组：按数组顺序串起来（3.3），数组会被复制，之后改原数组不影响
+ * - 传 null 或空数组：撤掉全部钩子
+ * 每次调用都整体替换之前挂的钩子。
+ */
+export function setChunkStamp(fn: ChunkStamp | readonly ChunkStamp[] | null) {
+    if (!fn) chunkStamps = [];
+    else if (typeof fn === "function") chunkStamps = [fn];
+    else chunkStamps = fn.filter(f => typeof f === "function");
 }
 
 export function generateChunk(cx: number, cz: number): ChunkData {
@@ -867,7 +878,7 @@ export function generateChunk(cx: number, cz: number): ChunkData {
             if (comp[j] < 0 && isWalkableKind(k[j])) { comp[j] = s; queue[tail++] = j; }
         }
     }
-    // 3. 印章（3.7）：聚落等覆盖
-    if (chunkStamp) chunkStamp(data);
+    // 3. 印章（3.7 聚落、3.3 锁点）：按挂的顺序覆盖；没有钩子时是空循环
+    for (let i = 0; i < chunkStamps.length; i++) chunkStamps[i](data);
     return data;
 }

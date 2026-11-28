@@ -9,10 +9,15 @@
  * - 临时动作（冻）：nav.setCellTemp，不进 edits、不存档；本类记"还剩多少秒、融化后恢复成什么"，update(dt) 按帧 dt 累计，
  *   到时恢复。不用 Laya.timer、不用 Date.now（实现计划 §3.1）。
  * - 融：把冰面立刻恢复（取消计时）。
+ * - 永久标记（任务 3.3）：data/World 的 PERMANENT_FROM 里列的"动作 + 改动前类型"（烧藤蔓墙）改完后调
+ *   WorldEdits.markPermanent，烧掉的藤蔓墙不会长回（设计 05 §4.8，3.2 已知问题 1 的方案 b）。不传 edits 时不标。
+ * - terrainChanged（任务 3.3，计划修订 #97）：apply 成功改了格子时发 {gx, gz, from, to, cause}，cause 是动作名。
+ *   到期自动融化（update）不是动作，不发；cellChanged 仍由 NavGrid 发，两者并存。
  *
  * 不依赖 Laya，可在 Node 里测试。
  */
-import { BURN_REGROW_SECONDS, CELL_ACTIONS, CellAction, EDIT_EXPIRE_SECONDS, ICE_SECONDS } from "../../data/World";
+import { events } from "../../core/GameEvents";
+import { BURN_REGROW_SECONDS, CELL_ACTIONS, CellAction, EDIT_EXPIRE_SECONDS, ICE_SECONDS, PERMANENT_FROM } from "../../data/World";
 import { NavGrid } from "../../world/NavGrid";
 import { CHUNK_CELLS, Cell } from "../../world/WorldConfig";
 import { WorldEdits } from "./WorldEdits";
@@ -71,20 +76,31 @@ export class CellActions {
             // 冰面融化：取消计时，恢复成冻之前的类型（没记录就按表）
             const t = this.temps.get(k);
             this.temps.delete(k);
-            this.nav.setCellTemp(gx, gz, t ? t.before : r.to);
+            const to = t ? t.before : r.to;
+            this.nav.setCellTemp(gx, gz, to);
             this.melted++;
+            this.changed(gx, gz, from, to, action);
             return true;
         }
         if (r.temp) {
             this.temps.set(k, { gx, gz, before: from, left: this.iceSeconds });
             this.nav.setCellTemp(gx, gz, r.to);
+            this.changed(gx, gz, from, r.to, action);
             return true;
         }
         this.nav.setCell(gx, gz, r.to);
-        if (action === "burn" && from === Cell.Bush && this.edits) {
+        if (action === "burn" && (from === Cell.Bush || from === Cell.Thicket) && this.edits) {
             this.edits.extendLife(gx, gz, BURN_REGROW_SECONDS - EDIT_EXPIRE_SECONDS[r.to]);
         }
+        const perm = PERMANENT_FROM[action];
+        if (perm && perm.indexOf(from) >= 0 && this.edits) this.edits.markPermanent(gx, gz);
+        this.changed(gx, gz, from, r.to, action);
         return true;
+    }
+
+    /** 发 terrainChanged（任务 3.3） */
+    private changed(gx: number, gz: number, from: number, to: number, cause: CellAction) {
+        events.emit("terrainChanged", { gx, gz, from, to, cause });
     }
 
     /** 每帧调用，dt 是真实秒。临时冰面到时融化 */

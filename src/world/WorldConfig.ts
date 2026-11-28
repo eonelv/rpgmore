@@ -46,7 +46,7 @@ export const Cell = {
     Mountain: 9,
     /**
      * 临时冰面：冰箭把水面冻成的冰（设计 05 §4.1、§7），可以通行。
-     * 临时改动，不写进存档，读档、刷新后消失（game/world/CellActions 的 tempEdits 按帧计时，到期融化回水）。
+     * 临时改动，不写进存档，读档、刷新后消失（game/world/CellActions 的 temps 按帧计时，到期融化回水）。
      * 画面：ChunkRenderer 不在本任务范围，暂时按 Grass 画（地面网格的缺省分支）；建议见 docs/进度/3.2.md 集成说明。
      */
     Ice: 10,
@@ -66,20 +66,27 @@ export const Cell = {
      * 藤蔓墙：火箭烧掉后变成草地（设计 05 §4.8），不可通行。
      * 现在就加：格子改动的动作表（data/World 的 CELL_ACTIONS）要引用它，而格子编号一旦定下不能改
      * （data/World 的 EDIT_EXPIRE_SECONDS、存档里的格子类型都按编号存）。世界生成目前不产生这种格子，
-     * 由 3.3 的锁点印章生成。烧掉的藤蔓墙不会长回来（设计 05 §4.8）。
+     * 由 3.3 的锁点印章生成。烧掉的藤蔓墙不会长回来（设计 05 §4.8；3.3 用 WorldEdits 的永久标记实现，见 CellActions）。
      * 画面：暂时按 Bush 画（地面网格把它当草地贴图）。
      */
     VineWall: 13,
+    /**
+     * 密灌木（任务 3.3）：锁点印章"灌木圈"用的灌木，不可通行。和 Bush 的区别是**不能砍、只能用火箭烧**：
+     * 普通灌木砍掉就能过（ChopController，不要能力），印章要是用普通灌木，没有火箭也能砍出一条路，锁点就锁不住。
+     * 烧掉后变成草地，和烧灌木一样 30 分钟长回（长回的是生成时的类型，即密灌木）。
+     * 画面：ChunkRenderer 不在 3.3 的范围，暂时走缺省分支，建议按 Bush 画得更密，见 docs/进度/3.3.md。
+     */
+    Thicket: 14,
 } as const;
 
 /**
  * 没有能力时能不能走：下标 = Cell 编号。
- * Ice、Rubble 可以走（冰面可以行走、碎石地可以通行）；CrackedRock、VineWall 不可以。
+ * Ice、Rubble 可以走（冰面可以行走、碎石地可以通行）；CrackedRock、VineWall、Thicket 不可以。
  * 新增格子类型时这里要加一项，否则 isWalkableKind 对它返回 false（当成不可走）。
  */
 const WALKABLE = [
     true, true, true, true, false, false, false, false, true, false,
-    true, true, false, false,
+    true, true, false, false, false,
 ];
 
 export function isWalkableKind(kind: number): boolean {

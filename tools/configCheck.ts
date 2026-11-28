@@ -18,6 +18,12 @@ import { ENHANCE_MAX, ITEM_TEMPLATES, MAIN_OPTIONS, QUALITIES, QUALITY_ORDER, SL
 import { AFFIX_STATS, PLAY_AFFIXES, STAT_AFFIXES, playAffixPool, statAffixPool } from "../src/data/Affixes.ts";
 import { NPCS, NPC_ROLES, TOWNS, TOWN_NPC_MAX, TOWN_NPC_MIN } from "../src/data/Npcs.ts";
 import { DIALOGS, MAX_CHOICES, MAX_LINES_PER_DIALOG, SPEAKER_NARRATOR, SPEAKER_PLAYER, isValidSpeaker } from "../src/data/Dialogs.ts";
+import { ABILITY_BITS } from "../src/data/Abilities.ts";
+import {
+  CELL_ACTIONS, CELL_ACTION_NEEDS, CellAction, EDIT_EXPIRE_SECONDS, LOCK_STAMP_CELL, LOCK_STAMP_KINDS, LOCK_STAMP_MIN_CELLS, LOCK_STAMP_OPENS,
+  LockStampShape, PERMANENT_FROM,
+} from "../src/data/World.ts";
+import { isWalkableFor } from "../src/world/WorldConfig.ts";
 import { AREA_STORY_STEPS_MAX, AREA_STORY_STEPS_MIN, QUESTS } from "../src/data/Quests.ts";
 
 /** 一个检查项 */
@@ -274,6 +280,43 @@ register("任务表 QUESTS", () => {
           errs.push(`${at}：未知的目标类型 "${(g as { type: string }).type}"`);
       }
     });
+  }
+  return errs;
+});
+
+// 锁点印章（data/World.ts，任务 3.3，设计 05 §5.2）：每种印章都有最小尺寸、格子类型和打开它的能力；
+// 印章格子不带能力不可走，而且只有它对应的能力能打开（砍这种不要能力的动作打不开，否则锁不住）；
+// 永久标记的来源格子确实能被那个动作改动
+register("锁点印章 LOCK_STAMP_*", () => {
+  const errs: string[] = [];
+  const shapes = LOCK_STAMP_KINDS.map((k) => k.id).filter((id) => id !== "none") as LockStampShape[];
+  for (const sh of shapes) {
+    const min = LOCK_STAMP_MIN_CELLS[sh], cell = LOCK_STAMP_CELL[sh], opens = LOCK_STAMP_OPENS[sh];
+    if (!(Number.isInteger(min) && min >= 1)) errs.push(`印章 ${sh}：最小尺寸应为正整数`);
+    if (cell === undefined) { errs.push(`印章 ${sh}：没有格子类型`); continue; }
+    if (!opens || ABILITY_BITS[opens] === undefined) { errs.push(`印章 ${sh}：打开它的能力 "${opens}" 不在能力表里`); continue; }
+    if (isWalkableFor(cell, 0)) errs.push(`印章 ${sh}：格子 ${cell} 不带能力就能走`);
+    let openedBy = isWalkableFor(cell, ABILITY_BITS[opens]) ? "walk" : "";
+    for (const a of Object.keys(CELL_ACTIONS) as CellAction[]) {
+      const r = CELL_ACTIONS[a][cell];
+      if (!r || !isWalkableFor(r.to, 0)) continue;
+      const need = CELL_ACTION_NEEDS[a];
+      if (need === null) errs.push(`印章 ${sh}：格子 ${cell} 用"${a}"不要能力就能打开，锁不住`);
+      else if (need === opens) openedBy = a;
+    }
+    if (!openedBy) errs.push(`印章 ${sh}：带上 ${opens} 也打不开格子 ${cell}`);
+  }
+  for (const a of Object.keys(CELL_ACTION_NEEDS) as CellAction[]) {
+    const need = CELL_ACTION_NEEDS[a];
+    if (need !== null && ABILITY_BITS[need] === undefined) errs.push(`动作 ${a}：需要的能力 "${need}" 不在能力表里`);
+  }
+  for (const [a, froms] of Object.entries(PERMANENT_FROM)) {
+    for (const k of froms ?? []) {
+      const r = CELL_ACTIONS[a as CellAction][k];
+      if (!r) errs.push(`永久标记：动作 ${a} 对格子 ${k} 无效`);
+      else if (r.temp) errs.push(`永久标记：动作 ${a} 对格子 ${k} 是临时改动`);
+      else if (EDIT_EXPIRE_SECONDS[r.to] === undefined) errs.push(`永久标记：动作 ${a} 把格子 ${k} 改成 ${r.to}，本来就不过期，不用标`);
+    }
   }
   return errs;
 });
