@@ -21,11 +21,18 @@ import { quality } from "./core/Quality";
 import { TimeScale } from "./core/TimeScale";
 import { SFX_LIST } from "./data/Audio";
 import { INPUT_BINDINGS } from "./data/Input";
+import { ABILITIES } from "./data/Abilities";
+import { BOSSES } from "./data/Bosses";
+import { GOLD_ID } from "./data/Drops";
+import { QUEST_ITEM_SOURCE } from "./data/Quests";
 import { DIALOGS } from "./data/Dialogs";
 import { materialDef } from "./data/Materials";
 import { createSaveBackend } from "./core/MiniGameBackend";
 import { SaveManager } from "./core/Save";
 import { SpawnCollector } from "./editor/SpawnCollector";
+import { BossCollector } from "./editor/BossCollector";
+import { LockSpotCollector } from "./editor/LockSpotCollector";
+import { BossController } from "./game/actors/BossController";
 import { TownCollector } from "./editor/TownCollector";
 import { DeathMarkerView } from "./game/actors/DeathMarker";
 import { MonsterManager } from "./game/actors/MonsterManager";
@@ -50,8 +57,11 @@ import { AutoSave } from "./game/AutoSave";
 import { SaveNotices } from "./game/SaveNotices";
 import { SfxRouter } from "./game/SfxRouter";
 import { SeenDialogs } from "./game/quest/SeenDialogs";
+import { QuestManager } from "./game/quest/QuestManager";
+import { Abilities } from "./game/world/Abilities";
+import { LockSpots } from "./game/world/LockSpots";
 import { CellEdits } from "./game/world/CellEdits";
-import { areaLevelAt, describeAreaLevel } from "./game/world/AreaLevel";
+import { areaLevelAt, clearBossLairs, describeAreaLevel, setBossLair } from "./game/world/AreaLevel";
 import { ChopController } from "./game/world/ChopController";
 import { WorldEdits } from "./game/world/WorldEdits";
 import { DebugTravel } from "./game/world/DebugTravel";
@@ -85,6 +95,7 @@ import { Weather } from "./world/Weather";
 import { SEED } from "./world/WorldConfig";
 import { setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
 import { TownRegistry } from "./world/Towns";
+import { LockStampRegistry } from "./world/LockStamps";
 
 /** 每帧 dt 的上限（秒）：卡顿或切后台回来时不让单位一步跨太远 */
 const MAX_DT = 0.05;
@@ -152,6 +163,16 @@ export class Game {
     private seenDialogs = new SeenDialogs();
     /** NPC（3.7）：场景里 NpcPoint 摆的 */
     private npcs: NpcManager;
+    /** 世界能力和元素（3.3，存档键 "abilities"）：首领首杀授予；主角的移动、寻路、元素切换用的时候现读 */
+    private abilities: Abilities;
+    /** 锁点（3.3，存档键 "lockSpots"）：第一次走到时发 reachSpot */
+    private lockSpots: LockSpots;
+    /** 首领（3.6，存档键 "bosses"）：巢穴、阶段、技能、首杀和复活计时 */
+    private bosses: BossController;
+    /** 任务（3.8，存档键 "quests"）：只听事件推进 */
+    private quests: QuestManager;
+    /** 当前对话的 NPC id（dialogAction 事件用） */
+    private dlgNpcId = "";
     private player: Player;
     private pathDraw: PathDebugDraw;
     private navigator: PlayerNavigator;
@@ -206,9 +227,18 @@ export class Game {
         // 聚落印章（3.7）：要在生成任何块之前注入。钩子只读 registry，之后不要再改它，否则同一块两次生成结果会不同
         const towns = new TownRegistry();
         TownCollector.collectTowns(scene, towns);
-        setChunkStamp(towns.stamp);
+        // 锁点印章（3.3）：先聚落后锁点，同样要在生成任何块之前注入
+        const locks = new LockStampRegistry();
+        LockSpotCollector.collect(scene, locks);
+        setChunkStamp([towns.stamp, locks.stamp]);
         this.chunks = new ChunkManager(worldRoot, this.nav);
         SpawnCollector.collect(scene, this.spawns);
+        // 首领巢穴（3.6）：巢穴附近的怪物等级取区域上限，要在创建 MonsterManager 和块预热之前登记
+        const lairs = BossCollector.collect(scene);
+        for (const l of lairs) setBossLair(l.x, l.z);
+        // 能力（3.3）：要在第一次发 bossKilled 之前创建。首杀奖励查 data/Bosses
+        this.abilities = new Abilities(bossId => BOSSES[bossId]?.reward ?? null);
+        this.lockSpots = new LockSpots(locks.all);
         // 怪物等级按刷怪点所在区域（3.1）；精英不加等级，掉落读到的 level 就是区域等级
         this.monsters = new MonsterManager(scene, this.nav, this.paths, this.spawns, undefined, areaLevelAt);
         this.particles = new ParticlePool(scene, camera);
@@ -229,6 +259,8 @@ export class Game {
         // 出生在大区 (0,0) 的主干道交汇处
         const spawn = spawnWorldPoint();
         this.player = new Player(scene, { x: spawn.x, z: spawn.z }, this.nav);
+        // 主角的 WASD 移动和寻路带能力（游泳等，计划修订 #98 ③）；怪物不带
+        this.player.abilities = () => this.abilities.mask();
         this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
         // 先按出生点的地貌设好雾和环境光（不做时间过渡）
         this.weather.update(0, this.player.pos.x, this.player.pos.z);
@@ -294,6 +326,21 @@ export class Game {
         this.rules.status = this.status;
         this.arrows.resolver = this.rules.resolveArrow;
         this.monsters.onWindup = t => this.rules.warnIncoming(t);
+        // 首领（3.6）：本体和召唤物通过 registerTarget 进 monsters.targets，箭、元素、命中反馈不用另接
+        this.bosses = new BossController({
+            scene, nav: this.nav, paths: this.paths, host: this.monsters, player: this.player, lairs,
+            defender: () => this.monsters.defender,
+        });
+        this.bosses.hurtPlayer = (dmg, from) => this.rules.takeHit(dmg, from);   // 翻滚无敌时不扣血
+        this.bosses.onWindup = t => this.rules.warnIncoming(t);                  // 极限闪避
+        // 元素解锁按能力存档（设计 05：风箭、火箭由首领首杀授予）。获得能力时和读档后各刷新一次
+        const syncElements = () => { this.combat.unlocked = new Set<string>(this.abilities.list()); this.combat.refreshElement(); };
+        syncElements();
+        events.on("abilityGained", this, e => {
+            syncElements();
+            const def = ABILITIES.find(a => a.id === e.ability);
+            this.toast.event(`获得能力：${def ? def.name : e.ability}`);
+        });
         // 掉落物（1.6）
         this.lootView = new LootBeams(scene);
         // 掉落（2.3）：金币进钱包，素材和装备进背包；背包满时装备留在地上并提示（Loot 已节流）
@@ -304,11 +351,14 @@ export class Game {
         this.loot.onPickup = (id, count, source) => events.emit("itemGained", { id, count, source });
         this.loot.onInventoryFull = () => this.toast.pickupText("背包已满，装备留在地上");
         this.loot.onMaterialFull = id => this.toast.pickupText(`${materialDef(id)?.name ?? id}已满（上限 999），多出的已丢弃`);
+        // 首领掉落（计划修订 #99）：控制器掷好结果，Loot 只负责生成掉落物
+        this.bosses.onDrop = (_id, r, x, z) => { this.loot.dropResult(r, x, z); };
         // 生存循环（1.7）：死亡时取消寻路和砍树目标；复活在出生点，先同步建好周围的块（复活点可能离死亡地点很远）
         this.deathMarkerView = new DeathMarkerView(scene);
         this.life = new PlayerLife({ player: this.player, wallet: this.wallet, spawn, view: this.deathMarkerView, stats: this.playerStatsNow });
         // 换装后重算属性（2.2）：攻击、怪物看到的防御、生命上限（按比例保留当前生命）
         // 背包、角色面板（2.7b）：ui 只认结构接口，物品规则和属性计算从这里注入
+        const abilities = this.abilities;
         const itemRules: ItemRules = {
             mainStat: it => itemMainStat(it as ItemInstance),
             affixValue: a => affixEffectiveValue(a),
@@ -317,7 +367,9 @@ export class Game {
         this.bagPanel = new InventoryPanel({ assets: this.uiAssets, inv: this.inventory, rules: itemRules, gold: this.wallet, touch: !!this.touch });
         this.charPanel = new CharacterPanel({
             assets: this.uiAssets, inv: this.inventory, rules: itemRules, stats: this.playerStatsNow,
-            level: () => this.progression.level, abilities: null,
+            level: () => this.progression.level,
+            // 能力墙（3.3）：每次刷新时现读
+            abilities: { get entries() { return ABILITIES.map(a => ({ id: a.id, name: a.name, obtained: abilities.has(a.id), where: a.where })); } },
         });
         // 打开时：取消蓄力（不放箭）、寻路、砍树目标和点击缓冲，再暂停玩法、屏蔽游戏输入；关闭时恢复（同一时间只开一个面板）
         const syncPanels = () => { this.input.blocked = Panel.anyOpen; if (this.touch) this.touch.suspended = Panel.anyOpen; };
@@ -354,7 +406,31 @@ export class Game {
         this.combat.onElementChanged = id => this.toast.event(id === "none" ? "无元素" : `${id === "wind" ? "风" : "火"}元素`);
         // NPC（3.7）：场景里摆的。interact 靠近 NPC 时交谈，否则砍树（PlayerInput 每帧问 talk）
         this.npcs = new NpcManager(scene, TownCollector.collectNpcs(scene));
-        this.playerInput.talk = () => this.npcs.tryTalk(this.dlg);
+        // 交谈（3.8 集成说明第 4 条）：先读任务对话再发 talk，否则这一步已经完成，dialogFor 会返回下一步的对话
+        this.playerInput.talk = () => {
+            const n = this.npcs.nearest;
+            if (!n || this.dlg.open) return false;
+            const override = this.quests.dialogFor(n.def.id);
+            this.dlgNpcId = n.def.id;
+            this.dlg.openWith(override ? { ...n.def, dialog: override } : n.def);
+            if (this.dlg.open) events.emit("talk", { npcId: n.def.id });
+            return true;
+        };
+        this.dlg.onAction = id => events.emit("dialogAction", { id, npcId: this.dlgNpcId });
+        // 任务（3.8）：经验和物品奖励。读档（deserialize）时新存档自动接主线第 1 章
+        this.quests = new QuestManager({
+            rewards: {
+                xp: n => {
+                    const r = this.progression.gain(n);
+                    if (r.levelsGained > 0) events.emit("levelUp", { level: this.progression.level });
+                },
+                item: (id, n) => {
+                    if (id === GOLD_ID) this.wallet.addGold(n);
+                    else this.inventory.addMaterial(id, n);
+                    events.emit("itemGained", { id, count: n, source: QUEST_ITEM_SOURCE });
+                },
+            },
+        });
         // 换装后重算属性（2.2）并刷新面板
         this.inventory.onEquipChanged = () => { this.rules.refresh(); this.life.refresh(); this.bagPanel.refresh(); this.charPanel.refresh(); };
         this.playerInput.potions = this.life;
@@ -392,6 +468,10 @@ export class Game {
         this.saves.register(this.worldEdits);
         this.saves.register(this.monsters.timers);
         this.saves.register(this.seenDialogs);
+        this.saves.register(this.abilities);
+        this.saves.register(this.lockSpots);
+        this.saves.register(this.bosses.records);
+        this.saves.register(this.quests);
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
@@ -408,6 +488,8 @@ export class Game {
         // 读档恢复了等级和装备，但不会发 levelUp：按读档后的状态重算属性（§3.1 第 12 条）
         this.rules.refresh();
         this.life.refresh();
+        // 读档恢复了能力但不发 abilityGained：元素解锁按读档后的状态重算
+        syncElements();
         // 读档前块预热刷出的、存档里还在复活计时的怪，立即收回（2.6）
         this.monsters.purgeAfterLoad();
 
@@ -422,7 +504,8 @@ export class Game {
      *  2. 砍树（冷却、走到树旁边后砍）                  ChopController               gdt
      *  3. 按键轮询（按住砍树、按住射箭 / 左键连射）      PlayerInput                  —（只读按键）
      *  4. 寻路队列                                      PathService                  —（按毫秒预算）
-     *  5. 怪物                                          MonsterManager               edt
+ *  4b. 锁点（3.3，第一次走到发 reachSpot）          LockSpots                    —（只看位置）
+ *  5. 怪物、首领（3.6）                            MonsterManager、BossController  edt
      *  6. 主角动作 / 放箭                               PlayerCombat（Player.animate） gdt
      *  7. 箭                                            ArrowManager                 gdt
      *  7b. 元素状态（3.4，燃烧结算；这一帧命中的箭已经叠层） ElementStatus             gdt
@@ -435,11 +518,11 @@ export class Game {
      * 12b. 伤害数字（1.3，要在镜头之后）                DamageText                   dt
      * 13. 寻路线                                        PathDebugDraw
      * 14. 小地图                                        Minimap
-     * 15. 横幅、提示（2.7a）                          AreaBanner、Toast              dt
+     * 15. 横幅、提示（2.7a）、任务（3.8）            AreaBanner、Toast、QuestManager  dt
      * 15b. NPC（3.7，转身用真实 dt）、对话提示、手机砍树按钮改"交谈"  NpcManager、DialogPanel
      * 16. 天气                                          Weather
      * 17. HUD、状态条、受击方向（1.8）                 Hud、PlayerBars、HitDirection   dt
-     * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）；存档计时 AutoSave.tick（2.4）   dt
+     * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）；存档计时 AutoSave.tick（2.4）、刷怪点和首领复活计时   dt
      * 1.3 新增：帧开头 TimeScale.tick；伤害数字放在镜头之后（投影要用这一帧镜头的最终位置，含震动）。
      * dt 分工（实现计划 §3.1 第 11 条）：gdt = 玩法（只受顿帧）、edt = 敌人（顿帧 + 子弹时间）、dt = 真实时间
      */
@@ -455,7 +538,9 @@ export class Game {
         this.chop.update(gdt);
         this.playerInput.update();
         this.paths.update();
+        this.lockSpots.update(p.pos);
         this.monsters.update(edt, p.pos);
+        this.bosses.update(edt);
         p.tickIncoming(edt);
         this.combat.update(gdt);
         this.arrows.update(gdt);
@@ -472,6 +557,7 @@ export class Game {
         this.minimap.update(p.pos, p.heading, this.monsters.monsters, this.navigator.markerTarget);
         this.banner.update(dt, p.pos.x, p.pos.z);
         this.toast.update(dt);
+        this.quests.update(dt, p.pos);
         this.bagPanel.update(dt);   // 长按对比计时（真实 dt，面板关着时直接返回）
         this.npcs.update(dt, p.pos);
         this.dlg.setPrompt(this.npcs.nearest ? (this.touch ? "交谈" : "按 E 交谈") : "");
@@ -492,6 +578,7 @@ export class Game {
         this.autoSave.tick(dt);
         // 刷怪点复活计时（2.6），真实 dt
         this.monsters.timers.tick(dt);
+        this.bosses.records.tick(dt);   // 首领复活计时（3.6），真实 dt
     }
 
     /** 依次销毁各系统（start 没完成时部分系统还没创建，所以都用 ?.） */
@@ -515,6 +602,7 @@ export class Game {
         this.lootView?.destroy();
         this.skillBar?.destroy();
         this.combat?.destroy();
+        this.bosses?.destroy();   // 要在 monsters 之前：先注销外部目标
         this.monsters?.destroy();
         this.damageText?.destroy();
         this.hitFeedback?.destroy();
@@ -533,6 +621,11 @@ export class Game {
         this.charPanel?.destroy();
         this.dlg?.destroy();
         this.npcs?.destroy();
+        this.quests?.destroy();
+        this.abilities?.destroy();
+        events.offAll(this);
+        setChunkStamp(null);
+        clearBossLairs();
         this.uiAssets?.destroy();
         Laya.stage.offAllCaller(this);
         this.debugPanel?.destroy();

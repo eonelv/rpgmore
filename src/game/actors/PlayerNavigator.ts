@@ -66,6 +66,6 @@ export class PlayerNavigator {
             p.path = r.ok ? r.points : [];
             p.partial = r.ok && r.partial;
             if (!r.ok) { p.finalTarget = null; this.marker.active = false; }
-        });
+        }, p.abilities ? p.abilities() : 0);   // 主角的能力（游泳、攀爬…）现读，读档后不用刷新
     }
 }

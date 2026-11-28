@@ -271,10 +271,19 @@ export class Loot implements Persistent<LootSave> {
         ctx.playerLevel = this.playerLevel ? this.playerLevel() : level;
         ctx.pity = this._pity;
         const r = rollDrop(kind, level, elite, keyA, keyB, SEED + LOOT_SALT, this.roll, ctx);
+        // 没有装备接收方时计数器不变（装备部分在 dropResult 里丢弃）
+        if (this.itemSink) this._pity = r.pity;
+        return this.dropResult(r, x, z);
+    }
+
+    /**
+     * 按已经掷好的结果生成掉落物（批次 B 接线，计划修订 #99：首领的掉落由 BossController 用自己的来源和种子掷骰）。
+     * 不改防脸黑计数器、不改击杀序号。返回生成的掉落物数量
+     */
+    dropResult(r: Readonly<DropResult>, x: number, z: number): number {
         let gold = r.gold;
-        // 没有装备接收方：装备部分丢弃（等级差换来的金币也去掉，和"不掉装备"一致），计数器不变
+        // 没有装备接收方：装备部分丢弃（等级差换来的金币也去掉，和"不掉装备"一致）
         if (!this.itemSink) gold -= r.convertedGold;
-        else this._pity = r.pity;
         let n = 0;
         if (gold > 0) { this.spawn("gold", GOLD_ID, gold, null, x, z); n++; }
         for (let i = 0; i < r.matCount; i++) { this.spawn("mat", r.mats[i].id, r.mats[i].count, null, x, z); n++; }

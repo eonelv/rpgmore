@@ -21,6 +21,11 @@ export class Mover {
     private tmp = new Laya.Vector3();
     /** 朝向（弧度），0 = +Z 方向 */
     heading = 0;
+    /**
+     * 自由移动时带的能力位掩码（批次 B 接线，计划修订 #98 ③）：主角由组装根注入 Abilities.mask，用的时候现读；
+     * 怪物不设（null = 不带能力，设计 05 §7）
+     */
+    abilities: (() => number) | null = null;
 
     constructor(node: Laya.Sprite3D, pos: Vec2, speed: number, protected nav: NavGrid) {
         this.node = node;
@@ -63,9 +68,9 @@ export class Mover {
     }
 
     private canStand(x: number, z: number): boolean {
-        const n = this.nav;
-        return n.walkableWorld(x - RADIUS, z - RADIUS) && n.walkableWorld(x + RADIUS, z - RADIUS) &&
-            n.walkableWorld(x - RADIUS, z + RADIUS) && n.walkableWorld(x + RADIUS, z + RADIUS);
+        const n = this.nav, a = this.abilities ? this.abilities() : 0;
+        return n.walkableWorld(x - RADIUS, z - RADIUS, a) && n.walkableWorld(x + RADIUS, z - RADIUS, a) &&
+            n.walkableWorld(x - RADIUS, z + RADIUS, a) && n.walkableWorld(x + RADIUS, z + RADIUS, a);
     }
 
     syncNode() {

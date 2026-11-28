@@ -1,0 +1,226 @@
+/**
+ * 阶段 3 批次 B 接线的测试（规划者，计划修订 #98 ③、#99、#100 ①）：
+ * - Loot.dropResult：按已掷好的结果生成掉落物（首领掉落），不改防脸黑计数器和击杀序号
+ * - 首领经验（XpRewards 监听 bossKilled）：首杀 = 升级所需(首领等级) × 1.5，再次 × 0.2（设计 02 §6.2）
+ * - Mover.abilities：主角带游泳时 WASD 能进水，不带时和原来一样
+ * - 首领战：主角离开巢穴边缘 10 米算失败（3.6 复核建议 1）
+ * 设计数值用字面量断言（计划修订 #51）。
+ */
+import { test, assert, near } from "./run.ts";
+import { events } from "../../src/core/GameEvents.ts";
+import { quality } from "../../src/core/Quality.ts";
+import { clearDebug } from "../../src/core/Debug.ts";
+import { GOLD_ID, newDropResult } from "../../src/data/Drops.ts";
+import { BOSSES } from "../../src/data/Bosses.ts";
+import { bossXp, totalXp, xpToNext } from "../../src/data/Balance.ts";
+import { Loot, LootKind, LootView } from "../../src/game/items/Loot.ts";
+import { ItemInstance } from "../../src/game/items/Item.ts";
+import { Progression } from "../../src/game/combat/Progression.ts";
+import { XpRewards } from "../../src/game/combat/XpRewards.ts";
+import { BossController } from "../../src/game/actors/BossController.ts";
+import { MonsterManager } from "../../src/game/actors/MonsterManager.ts";
+import { playerStats } from "../../src/game/combat/Stats.ts";
+import { Mover } from "../../src/world/Mover.ts";
+import { NavGrid } from "../../src/world/NavGrid.ts";
+import { PathService } from "../../src/world/PathFinder.ts";
+import { SpawnRegistry } from "../../src/world/Spawns.ts";
+import { ChunkData } from "../../src/world/WorldGen.ts";
+import { Cell } from "../../src/world/WorldConfig.ts";
+
+const SWIM = 4;
+
+// ───────── Loot.dropResult ─────────
+
+function mkLoot(noItems = false) {
+    const bag = {
+        gold: 0, mats: {} as Record<string, number>, items: [] as ItemInstance[],
+        addGold(n: number) { bag.gold += n; return bag.gold; },
+        addMaterial(id: string, n: number) { bag.mats[id] = (bag.mats[id] || 0) + n; return 0; },
+        addItem(it: ItemInstance) { bag.items.push(it); return true; },
+    };
+    const kinds: string[] = [];
+    const view: LootView = {
+        create() {
+            return {
+                setKind(kind: LootKind) { kinds.push(kind); },
+                place() { }, setVisible() { }, dispose() { },
+            };
+        },
+    };
+    let uid = 1;
+    const loot = new Loot({
+        player: { pos: { x: 0, z: 0 } }, gold: bag, mats: bag, items: noItems ? null : bag, allocUid: () => uid++,
+        view, ground: () => 0, noEvents: true,
+    });
+    return { loot, bag, kinds };
+}
+
+test("Loot.dropResult：金币和 2 件装备各生成一个掉落物，走过去全部拾取；防脸黑计数器不变", () => {
+    const { loot, bag, kinds } = mkLoot();
+    const r = newDropResult();
+    r.gold = 120;
+    r.itemCount = 2;
+    r.items[0] = { level: 6, quality: "purple", seed: 11 };
+    r.items[1] = { level: 6, quality: "blue", seed: 12 };
+    r.pity = 7;
+    const pityBefore = loot.pity;
+    assert.equal(loot.dropResult(r, 0, 0), 3);
+    assert.deepEqual(kinds.slice().sort(), ["gold", "item", "item"]);
+    assert.equal(loot.pity, pityBefore);
+    for (let i = 0; i < 300; i++) loot.update(1 / 60);
+    assert.equal(bag.gold, 120);
+    assert.equal(bag.items.length, 2);
+    assert.deepEqual(bag.items.map(i => i.quality).sort(), ["blue", "purple"]);
+    loot.destroy();
+});
+
+test("Loot.dropResult：没有装备接收方时装备丢弃，等级差换来的金币也扣掉（150 − 40 = 110）", () => {
+    const { loot, bag, kinds } = mkLoot(true);
+    const r = newDropResult();
+    r.gold = 150;
+    r.convertedCount = 2;
+    r.convertedGold = 40;
+    r.itemCount = 1;
+    r.items[0] = { level: 6, quality: "blue", seed: 3 };
+    assert.equal(loot.dropResult(r, 0, 0), 1);
+    assert.deepEqual(kinds, ["gold"]);
+    for (let i = 0; i < 300; i++) loot.update(1 / 60);
+    assert.equal(bag.gold, 110);
+    loot.destroy();
+});
+
+test("Loot.drop 改走 dropResult 后行为不变：同样的 kind / 等级 / 键两次结果相同", () => {
+    const a = mkLoot(), b = mkLoot();
+    assert.equal(a.loot.drop("wolf", 10, true, 42, 0, 0), b.loot.drop("wolf", 10, true, 42, 0, 0));
+    assert.deepEqual(a.kinds, b.kinds);
+    assert.equal(a.loot.pity, b.loot.pity);
+    a.loot.destroy(); b.loot.destroy();
+});
+
+// ───────── 首领经验 ─────────
+
+test("首领经验公式：首杀 = 升级所需 × 1.5，再次 = 首杀 × 0.2", () => {
+    near(bossXp(6, true), xpToNext(6) * 1.5, 1e-9);
+    near(bossXp(6, false), xpToNext(6) * 1.5 * 0.2, 1e-9);
+    near(bossXp(12, true), xpToNext(12) * 1.5, 1e-9);
+});
+
+test("XpRewards：bossKilled 首杀狼王给 升级所需(6) × 1.5，再次 × 0.3；不认识的首领不给", () => {
+    const p = new Progression();
+    const xr = new XpRewards(p);
+    try {
+        const total = () => totalXp(1, p.level) + p.xp;
+        const t0 = total();
+        events.emit("bossKilled", { bossId: "galeWolfKing", first: true, pos: { x: 0, z: 0 } });
+        near(total() - t0, xpToNext(6) * 1.5, 1e-6);
+        const t1 = total();
+        events.emit("bossKilled", { bossId: "galeWolfKing", first: false, pos: { x: 0, z: 0 } });
+        near(total() - t1, xpToNext(6) * 0.3, 1e-6);
+        const t2 = total();
+        events.emit("bossKilled", { bossId: "nope", first: true, pos: { x: 0, z: 0 } });
+        assert.equal(total(), t2);
+        assert.equal(BOSSES.galeWolfKing.level, 6);
+    } finally { xr.destroy(); clearDebug(); }
+});
+
+test("XpRewards：首领经验让 1 级主角连升时只发一次 levelUp", () => {
+    const p = new Progression();
+    const xr = new XpRewards(p);
+    const ups: number[] = [];
+    const owner = {};
+    events.on("levelUp", owner, e => ups.push(e.level));
+    try {
+        events.emit("bossKilled", { bossId: "mapleBurner", first: true, pos: { x: 0, z: 0 } });
+        assert.equal(ups.length, 1);
+        assert.ok(ups[0] > 2, `1 级拿 12 级首杀经验应连升多级，实际 ${ups[0]}`);
+    } finally { xr.destroy(); events.offAll(owner); clearDebug(); }
+});
+
+// ───────── Mover 带能力 ─────────
+
+/** gx 5~7 是水（世界 x 10~16 米），其余草地 */
+class River extends NavGrid {
+    isCached() { return true; }
+    private fake = new Map<number, ChunkData>();
+    getChunk(cx: number, cz: number): ChunkData {
+        const key = (cx + 1000) * 100000 + cz + 1000;
+        let c = this.fake.get(key);
+        if (!c) {
+            c = new ChunkData(cx, cz);
+            for (let lz = 0; lz < 32; lz++) for (let lx = 0; lx < 32; lx++) {
+                const gx = cx * 32 + lx;
+                c.kinds[lz * 32 + lx] = gx >= 5 && gx <= 7 ? Cell.Water : Cell.Grass;
+            }
+            this.fake.set(key, c);
+        }
+        return c;
+    }
+}
+
+const LAYA_STUB: any = new Proxy(function () { }, {
+    get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : LAYA_STUB),
+    apply: () => LAYA_STUB, construct: () => LAYA_STUB, set: () => true,
+});
+
+function withFakeLaya(fn: () => void) {
+    const g = globalThis as any;
+    const old = g.Laya;
+    g.Laya = LAYA_STUB;
+    quality.set("high");
+    try { fn(); } finally {
+        if (old === undefined) delete g.Laya; else g.Laya = old;
+        quality.reset();
+    }
+}
+
+test("Mover：不带能力走不进水；abilities 返回游泳时能走进水里；返回 0 时和不设一样", () => withFakeLaya(() => {
+    const nav = new River();
+    const walk = (ab: (() => number) | null) => {
+        const m = new Mover(LAYA_STUB, { x: 8, z: 20 }, 14, nav);
+        m.abilities = ab;
+        for (let i = 0; i < 60; i++) m.moveFree(0.1, 0);
+        return m.pos.x;
+    };
+    const plain = walk(null);
+    assert.ok(plain < 10, `不带能力应停在岸边，实际 x=${plain}`);
+    assert.equal(walk(() => 0), plain);
+    assert.ok(walk(() => SWIM) > 12, "游泳能进水");
+}));
+
+// ───────── 首领战：离开巢穴 10 米算失败 ─────────
+
+class Field extends NavGrid {
+    walkable(_gx: number, _gz: number) { return true; }
+    kind(_gx: number, _gz: number) { return 0; }
+}
+
+test("首领战：巢穴半径 30，走到 39 米还在打，走到 41 米算失败（回满血、开出口）", () => withFakeLaya(() => {
+    const nav = new Field();
+    const paths = new PathService(nav, 1000);
+    const mm = new MonsterManager(LAYA_STUB, nav, paths, new SpawnRegistry());
+    const player = { pos: { x: 0, z: 20 }, dead: false };
+    const bc = new BossController({
+        scene: LAYA_STUB, nav, paths, host: mm, player, lairs: [{ bossId: "galeWolfKing", x: 0, z: 0, radius: 30 }],
+        defender: () => playerStats(6),
+    });
+    const lair: boolean[] = [];
+    bc.onLair = (_id, closed) => lair.push(closed);
+    bc.hurtPlayer = () => { };
+    const step = (n: number) => { for (let i = 0; i < n; i++) { paths.update(); mm.update(1 / 60, player.pos); bc.update(1 / 60); } };
+    try {
+        step(2);
+        const brain = bc.brainOf("galeWolfKing")!;
+        assert.equal(brain.state, "fight");
+        const b = mm.targets.find(t => t.kind.startsWith("boss_") && !t.dead)!;
+        mm.damage(b, 1000);
+        assert.equal(brain.hp, 5535);
+        player.pos.z = 39;
+        step(1);
+        assert.equal(brain.state, "fight", "边缘外 9 米还在打");
+        player.pos.z = 41;
+        step(1);
+        assert.equal(brain.state, "idle", "边缘外 11 米算失败");
+        assert.equal(brain.hp, 6535);
+        assert.deepEqual(lair, [true, false]);
+    } finally { bc.destroy(); mm.destroy(); clearDebug(); }
+}));

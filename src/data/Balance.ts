@@ -264,6 +264,15 @@ export function totalXp(from: number, to: number): number {
     for (let l = from; l < to; l++) s += xpToNext(l);
     return s;
 }
+/** 区域首领首杀经验 = 升级所需(首领等级) × 1.5（比例），设计 02 §6.2 */
+export const BOSS_FIRST_XP_MUL = 1.5;
+/** 再次击杀首领的经验 = 首杀 × 0.2（比例），设计 02 §6.2 */
+export const BOSS_REPEAT_XP_MUL = 0.2;
+/** 区域首领经验（设计 02 §6.2）：level 为首领等级，first = 本存档第一次击杀。不做等级差递减（设计只对普通怪写了递减） */
+export function bossXp(level: number, first: boolean): number {
+    const x = xpToNext(level) * BOSS_FIRST_XP_MUL;
+    return first ? x : x * BOSS_REPEAT_XP_MUL;
+}
 /** 普通怪经验（设计 02 §6.2），L 为怪物等级；不含档次倍数和递减 */
 export function monsterXp(level: number): number {
     return MONSTER_XP_BASE * Math.pow(XP_GROWTH, level - 1);
