@@ -1,4 +1,4 @@
-import { CELL, CHUNK_CELLS, NAV_KEEP_RADIUS, chunkKey } from "./WorldConfig";
+import { CELL, CHUNK_CELLS, NAV_KEEP_RADIUS, chunkKey, isWalkableFor } from "./WorldConfig";
 
 /** 一个块的改动（exportEdits / importEdits 用）：cells 是 [块内格子索引, 新类型]，索引 = lz * CHUNK_CELLS + lx */
 export interface EditChunk {
@@ -53,6 +53,23 @@ export class NavGrid {
         let e = this.edits.get(key);
         if (!e) { e = new Map(); this.edits.set(key, e); }
         e.set(i, kind);
+        this.version++;
+        this.onCellChanged(cx, cz, gx, gz);
+    }
+
+    /**
+     * 临时修改一个格子，不记进 edits（任务 3.2：冻水成冰面）。立即对寻路生效、触发 onCellChanged，
+     * 但因为不进 edits：① 不会被 exportEdits 导出，所以不存档；② 块被回收重新生成时不会再叠加，
+     * 读档、刷新后自然消失（符合设计 05 §7"冻水是临时改动，不存档"）。
+     * 过期恢复（融化）由 game/world/CellActions 按帧计时后调用 setCellTemp 改回原类型。
+     * 注意：这个格子上如果本来有永久改动（edits 里有记录），临时改动盖在上面，改回时要传回原来的类型。
+     */
+    setCellTemp(gx: number, gz: number, kind: number) {
+        const cx = Math.floor(gx / CHUNK_CELLS), cz = Math.floor(gz / CHUNK_CELLS);
+        const c = this.getChunk(cx, cz);
+        const i = (gz - cz * CHUNK_CELLS) * CHUNK_CELLS + (gx - cx * CHUNK_CELLS);
+        if (c.kinds[i] === kind) return;
+        c.kinds[i] = kind;
         this.version++;
         this.onCellChanged(cx, cz, gx, gz);
     }
@@ -158,14 +175,19 @@ export class NavGrid {
         return n;
     }
 
-    /** 全局格子坐标是否可走 */
-    walkable(gx: number, gz: number): boolean {
+    /**
+     * 全局格子坐标是否可走。
+     * abilities 是能力位掩码（data/Abilities，任务 3.2 加的可选参数）：不传或传 0 时和原来完全一样
+     * （怪物、普通寻路都不传）；带游泳时水可走、带攀爬时山可走（isWalkableFor）。
+     */
+    walkable(gx: number, gz: number, abilities = 0): boolean {
         const cx = Math.floor(gx / CHUNK_CELLS), cz = Math.floor(gz / CHUNK_CELLS);
-        return this.getChunk(cx, cz).walkableLocal(gx - cx * CHUNK_CELLS, gz - cz * CHUNK_CELLS);
+        const kind = this.getChunk(cx, cz).kindLocal(gx - cx * CHUNK_CELLS, gz - cz * CHUNK_CELLS);
+        return isWalkableFor(kind, abilities);
     }
 
-    walkableWorld(wx: number, wz: number): boolean {
-        return this.walkable(Math.floor(wx / CELL), Math.floor(wz / CELL));
+    walkableWorld(wx: number, wz: number, abilities = 0): boolean {
+        return this.walkable(Math.floor(wx / CELL), Math.floor(wz / CELL), abilities);
     }
 
     /** 回收离玩家太远的寻路数据 */
@@ -179,15 +201,15 @@ export class NavGrid {
 
     get cachedCount() { return this.chunks.size; }
 
-    /** 在 (gx,gz) 周围 radius 格内找最近的可走格子 */
-    nearestWalkable(gx: number, gz: number, radius = 4): { gx: number; gz: number } | null {
-        if (this.walkable(gx, gz)) return { gx, gz };
+    /** 在 (gx,gz) 周围 radius 格内找最近的可走格子。abilities 同 walkable，不传时和原来一样 */
+    nearestWalkable(gx: number, gz: number, radius = 4, abilities = 0): { gx: number; gz: number } | null {
+        if (this.walkable(gx, gz, abilities)) return { gx, gz };
         for (let r = 1; r <= radius; r++) {
             let best: { gx: number; gz: number } | null = null, bestD = Infinity;
             for (let dz = -r; dz <= r; dz++) {
                 for (let dx = -r; dx <= r; dx++) {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-                    if (this.walkable(gx + dx, gz + dz)) {
+                    if (this.walkable(gx + dx, gz + dz, abilities)) {
                         const d = dx * dx + dz * dz;
                         if (d < bestD) { bestD = d; best = { gx: gx + dx, gz: gz + dz }; }
                     }
@@ -198,16 +220,16 @@ export class NavGrid {
         return null;
     }
 
-    /** 格子直线是否无阻挡（用于路径平滑）。沿线段采样，检查角色半径覆盖到的格子 */
-    lineClear(ax: number, az: number, bx: number, bz: number, radius = 0.45): boolean {
+    /** 格子直线是否无阻挡（用于路径平滑）。沿线段采样，检查角色半径覆盖到的格子。abilities 同 walkable */
+    lineClear(ax: number, az: number, bx: number, bz: number, radius = 0.45, abilities = 0): boolean {
         const dx = bx - ax, dz = bz - az;
         const dist = Math.sqrt(dx * dx + dz * dz);
         const steps = Math.ceil(dist / (CELL * 0.25));
         for (let i = 0; i <= steps; i++) {
             const t = steps === 0 ? 0 : i / steps;
             const x = ax + dx * t, z = az + dz * t;
-            if (!this.walkableWorld(x - radius, z - radius) || !this.walkableWorld(x + radius, z - radius) ||
-                !this.walkableWorld(x - radius, z + radius) || !this.walkableWorld(x + radius, z + radius)) {
+            if (!this.walkableWorld(x - radius, z - radius, abilities) || !this.walkableWorld(x + radius, z - radius, abilities) ||
+                !this.walkableWorld(x - radius, z + radius, abilities) || !this.walkableWorld(x + radius, z + radius, abilities)) {
                 return false;
             }
         }

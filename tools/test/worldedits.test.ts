@@ -449,3 +449,18 @@ function walkableKind(nav: NavGrid): number {
     for (let gx = 0; gx < 4000; gx++) if (nav.walkable(gx, 9)) return nav.kind(gx, 9);
     throw new Error("找不到可走格子");
 }
+
+// ───────── 任务 3.2 追加：烧掉的灌木的额外存活时间（extendLife） ─────────
+
+test("extendLife：烧掉的灌木 1800 秒后才长回（表里的草地是 1440 秒）；没有记录的格子什么都不做", () => withRigs(make => {
+    const r = make(0);
+    r.nav.setCell(B1.gx, B1.gz, GRASS);
+    r.we.extendLife(B1.gx, B1.gz, 360);
+    advance(r, 1500);
+    assert.equal(r.nav.kind(B1.gx, B1.gz), GRASS, "1500 秒时还没长回");
+    advance(r, 310);
+    assert.equal(r.nav.kind(B1.gx, B1.gz), BUSH, "1810 秒时长回");
+    assert.equal(r.we.count, 0);
+    r.we.extendLife(T1.gx, T1.gz, 100);
+    assert.equal(r.we.count, 0);
+}));

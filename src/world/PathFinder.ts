@@ -90,12 +90,19 @@ export class PathRequest {
     private expanded = 0;
     private startWorld: Vec2;
 
-    constructor(private nav: NavGrid, from: Vec2, to: Vec2, private onDone: (r: PathResult) => void) {
+    /**
+     * abilities 是能力位掩码（data/Abilities，任务 3.2 加的可选参数，设计 05 §7"寻路接受能力集合"）。
+     * 不传或传 0 时和原来完全一样；带游泳时能穿过水、带攀爬时能翻山。
+     * 怪物寻路不传（空集合）：怪物不游泳不攀爬，这是玩家脱战的手段。
+     * 为什么要改 PathFinder：可走判断分散在选起点终点（nearestWalkable）、展开节点（passable → walkable）、
+     * 路径平滑（lineClear）三处，只改 NavGrid 的话寻路仍然按空能力算。这里只加参数、不改寻路算法。
+     */
+    constructor(private nav: NavGrid, from: Vec2, to: Vec2, private onDone: (r: PathResult) => void, private abilities = 0) {
         this.startWorld = from;
         let sgx = Math.floor(from.x / CELL), sgz = Math.floor(from.z / CELL);
         let tgx = Math.floor(to.x / CELL), tgz = Math.floor(to.z / CELL);
 
-        const s = nav.nearestWalkable(sgx, sgz, 3);
+        const s = nav.nearestWalkable(sgx, sgz, 3, abilities);
         if (!s) { this.finish(false, []); return; }
         sgx = s.gx; sgz = s.gz;
 
@@ -108,11 +115,11 @@ export class PathRequest {
             tcx = scx + Math.round(dx * k);
             tcz = scz + Math.round(dz * k);
             tgx = tcx * CHUNK_CELLS + (CHUNK_CELLS >> 1); tgz = tcz * CHUNK_CELLS + (CHUNK_CELLS >> 1);
-            const t = nav.nearestWalkable(tgx, tgz, 12);
+            const t = nav.nearestWalkable(tgx, tgz, 12, abilities);
             if (t) { tgx = t.gx; tgz = t.gz; }
             this.partial = true;
         } else {
-            const t = nav.nearestWalkable(tgx, tgz, 6);
+            const t = nav.nearestWalkable(tgx, tgz, 6, abilities);
             if (t) { tgx = t.gx; tgz = t.gz; }   // 附近没有可走格子时仍以原点为目标，走到最近处
         }
 
@@ -145,7 +152,7 @@ export class PathRequest {
         const i = z * this.w + x;
         if (this.state[i] === 3) return false;
         if (this.state[i] !== 0) return true;
-        if (!this.nav.walkable(x + this.ox, z + this.oz)) { this.state[i] = 3; return false; }
+        if (!this.nav.walkable(x + this.ox, z + this.oz, this.abilities)) { this.state[i] = 3; return false; }
         return true;
     }
 
@@ -207,7 +214,7 @@ export class PathRequest {
         let i = 0;
         while (i < cells.length - 1) {
             let j = cells.length - 1;
-            while (j > i + 1 && !this.nav.lineClear(anchor.x, anchor.z, cells[j].x, cells[j].z)) j--;
+            while (j > i + 1 && !this.nav.lineClear(anchor.x, anchor.z, cells[j].x, cells[j].z, 0.45, this.abilities)) j--;
             out.push(cells[j]);
             anchor = cells[j];
             i = j;
@@ -231,8 +238,8 @@ export class PathService {
 
     constructor(private nav: NavGrid, private budgetMs = 3) { }
 
-    request(from: Vec2, to: Vec2, onDone: (r: PathResult) => void): PathRequest {
-        const req = new PathRequest(this.nav, from, to, r => { this.totalSolved++; onDone(r); });
+    request(from: Vec2, to: Vec2, onDone: (r: PathResult) => void, abilities = 0): PathRequest {
+        const req = new PathRequest(this.nav, from, to, r => { this.totalSolved++; onDone(r); }, abilities);
         if (!req.done) this.queue.push(req);
         return req;
     }

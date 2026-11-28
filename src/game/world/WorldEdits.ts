@@ -10,6 +10,7 @@
  * 为什么不写在 CellEdits 里：CellEdits 依赖 ChunkManager、小地图（Laya），本类只依赖 NavGrid 和事件，可以在 Node 里测试。
  *
  * 规则（数值在 data/World.ts）：
+ * - 烧掉的灌木 30 分钟长回：extendLife 给个别格子加额外时间（只在内存里，任务 3.2）。
  * - 过期按"改动后的类型"查表：树桩 3 个游戏日、草地（砍掉的灌木）1 个游戏日；表里没有的类型永久保留。
  * - 时间用游戏时间（GameClock.seconds，存档里有；休息跳过时间也算），不用 Date.now（计划修订 #83）。
  * - 过期的格子上有单位（主角或怪物，中心到格子边的方形距离不到 REGROW_CLEARANCE 米）时这次不长，下次检查再试，不会把单位卡在树里。
@@ -94,6 +95,8 @@ export class WorldEdits implements Persistent<WorldEditsSave> {
     readonly saveKey = "worldEdits";
     /** 每条改动的时间（GameClock.seconds）：chunkKey → (块内索引 → 时间)。和 NavGrid 的 edits 一一对应 */
     private times = new Map<number, Map<number, number>>();
+    /** 个别格子的额外存活时间（秒）：chunkKey → (块内索引 → 秒)。只在内存里，不存档（见 extendLife） */
+    private extra = new Map<number, Map<number, number>>();
     /** 生成时的原始块数据（最近用过的几块），判断"改回原样"、恢复格子时用 */
     private bases = new Map<number, ChunkData>();
     /** 正在由本类修改 NavGrid（读档、过期恢复）：这时的 cellChanged 不当作玩家的改动 */
@@ -133,6 +136,27 @@ export class WorldEdits implements Persistent<WorldEditsSave> {
         return t === undefined ? -1 : t;
     }
 
+    /**
+     * 让某个格子的改动比过期表多活 seconds 秒（任务 3.2：烧掉的灌木 30 分钟长回，表里的草地是 1 个游戏日）。
+     * 要在格子改动（setCell 触发 cellChanged）之后调用；格子没有改动记录时什么都不做。
+     * 只在内存里：存档不记，读档后按过期表算。格子再次被改、改回原样或长回时清掉。
+     */
+    extendLife(gx: number, gz: number, seconds: number) {
+        const cx = Math.floor(gx / CHUNK_CELLS), cz = Math.floor(gz / CHUNK_CELLS);
+        const key = chunkKey(cx, cz);
+        const i = (gz - cz * CHUNK_CELLS) * CHUNK_CELLS + (gx - cx * CHUNK_CELLS);
+        const m = this.times.get(key);
+        if (!m || !m.has(i) || !(seconds > 0)) return;
+        let e = this.extra.get(key);
+        if (!e) { e = new Map(); this.extra.set(key, e); }
+        e.set(i, seconds);
+    }
+
+    private clearExtra(key: number, i: number) {
+        const e = this.extra.get(key);
+        if (e) { e.delete(i); if (e.size === 0) this.extra.delete(key); }
+    }
+
     /** DEBUG 读数，例如 "312 格 · 已长回 5" */
     describe(): string {
         return `${this.count} 格 · 已长回 ${this.regrown}`;
@@ -168,7 +192,8 @@ export class WorldEdits implements Persistent<WorldEditsSave> {
                 // 时间在未来（读档时游戏时钟没恢复成功等）：按现在算，不让它永远不过期
                 const t = t0 > now ? now : t0;
                 if (t !== t0) m.set(i, t);
-                const at = t + life;
+                const ex = this.extra.get(key);
+                const at = t + life + ((ex && ex.get(i)) || 0);
                 if (at > now) { if (at < next) next = at; continue; }
                 if (done >= EXPIRE_MAX_PER_CHECK) { more = true; continue; }
                 if (this.occupied(gx, gz)) { next = now; continue; }   // 有单位站着：下次检查再试
@@ -180,6 +205,7 @@ export class WorldEdits implements Persistent<WorldEditsSave> {
                     base = this.baseKind(cx, cz, i);
                 }
                 m.delete(i);
+                this.clearExtra(key, i);
                 this.applying = true;
                 try { this.nav.revertCell(gx, gz, base); } finally { this.applying = false; }
                 this.regrown++;
@@ -252,6 +278,7 @@ export class WorldEdits implements Persistent<WorldEditsSave> {
         }
         if (bad) console.warn(`[WorldEdits] 存档里有 ${bad} 处坏数据，已跳过`);
         this.times = times;
+        this.extra.clear();
         this.applying = true;
         try { this.nav.importEdits(list); } finally { this.applying = false; }
         // 同一个格子在存档里出现两次时以后一次为准，importEdits 也是这样，两边一致
@@ -268,6 +295,7 @@ export class WorldEdits implements Persistent<WorldEditsSave> {
         const key = chunkKey(cx, cz);
         const i = (gz - cz * CHUNK_CELLS) * CHUNK_CELLS + (gx - cx * CHUNK_CELLS);
         let m = this.times.get(key);
+        this.clearExtra(key, i);   // 格子又被改了：之前的额外时间作废
         if (kind === this.baseKind(cx, cz, i)) {
             this.applying = true;
             try { this.nav.revertCell(gx, gz, kind); } finally { this.applying = false; }

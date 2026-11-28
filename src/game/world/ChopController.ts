@@ -7,7 +7,8 @@ import { Player } from "../actors/Player";
 import { PlayerNavigator } from "../actors/PlayerNavigator";
 import { NavGrid } from "../../world/NavGrid";
 import { Vec2 } from "../../world/PathFinder";
-import { CELL, chopResult } from "../../world/WorldConfig";
+import { CELL } from "../../world/WorldConfig";
+import { CellActions } from "./CellActions";
 
 export class ChopController {
     /** 已砍的数量（HUD 用） */
@@ -16,11 +17,16 @@ export class ChopController {
     private chopTarget: { gx: number; gz: number } | null = null;
     private chopCooldown = 0;
 
-    constructor(private nav: NavGrid, private player: Player, private navigator: PlayerNavigator) { }
+    /** 砍用通用格子动作（任务 3.2）；砍不需要 WorldEdits（改动由 cellChanged 记录） */
+    private actions: CellActions;
+
+    constructor(private nav: NavGrid, private player: Player, private navigator: PlayerNavigator) {
+        this.actions = new CellActions(nav);
+    }
 
     /** 这一格能不能砍（点击时判断点到的是不是树） */
     canChop(gx: number, gz: number): boolean {
-        return chopResult(this.nav.kind(gx, gz)) !== null;
+        return this.actions.canApply("chop", gx, gz);
     }
 
     /** 放弃"走过去砍"的目标（WASD 移动、攻击、另外寻路时） */
@@ -52,11 +58,11 @@ export class ChopController {
         // 先看面朝方向的格子
         const fx = Math.floor((p.pos.x + Math.sin(p.heading) * CELL) / CELL);
         const fz = Math.floor((p.pos.z + Math.cos(p.heading) * CELL) / CELL);
-        if (chopResult(this.nav.kind(fx, fz)) !== null) { this.chop(fx, fz); return; }
+        if (this.actions.canApply("chop", fx, fz)) { this.chop(fx, fz); return; }
         // 再找周围 8 格
         for (let dz = -1; dz <= 1; dz++)
             for (let dx = -1; dx <= 1; dx++)
-                if (chopResult(this.nav.kind(pgx + dx, pgz + dz)) !== null) { this.chop(pgx + dx, pgz + dz); return; }
+                if (this.actions.canApply("chop", pgx + dx, pgz + dz)) { this.chop(pgx + dx, pgz + dz); return; }
     }
 
     /** 每帧：冷却倒计时；走到了目标树旁边就转身砍掉 */
@@ -78,10 +84,9 @@ export class ChopController {
 
     private chop(gx: number, gz: number) {
         if (this.chopCooldown > 0) return;
-        const after = chopResult(this.nav.kind(gx, gz));
-        if (after === null) return;
+        if (!this.actions.canApply("chop", gx, gz)) return;
         this.chopCooldown = 0.35;
-        this.nav.setCell(gx, gz, after);   // 寻路数据立即更新，并触发 cellChanged（CellEdits 重建画面）
+        this.actions.apply("chop", gx, gz);   // 寻路数据立即更新，并触发 cellChanged（CellEdits 重建画面）
         this.count++;
     }
 }

@@ -1,3 +1,5 @@
+import { ABILITY_BITS } from "../data/Abilities";
+
 /** 世界的全局参数 */
 export const SEED = 20261104;
 
@@ -42,12 +44,62 @@ export const Cell = {
     Stump: 8,
     /** 山体（地形本身隆起，不可通行） */
     Mountain: 9,
+    /**
+     * 临时冰面：冰箭把水面冻成的冰（设计 05 §4.1、§7），可以通行。
+     * 临时改动，不写进存档，读档、刷新后消失（game/world/CellActions 的 tempEdits 按帧计时，到期融化回水）。
+     * 画面：ChunkRenderer 不在本任务范围，暂时按 Grass 画（地面网格的缺省分支）；建议见 docs/进度/3.2.md 集成说明。
+     */
+    Ice: 10,
+    /**
+     * 碎石：带裂纹的岩石被击碎后的地面（设计 05 §4.5），可以通行。
+     * 永久改动，写进世界改动存档（data/World 的 EDIT_EXPIRE_SECONDS 里没有这一行 = 永久）。
+     * 画面：暂时按 Rock 画（地面网格把它当草地贴图，和 Rock 一样）。
+     */
+    Rubble: 11,
+    /**
+     * 可破岩石：标了裂纹的岩石（设计 05 §4.5"只对标有裂纹的岩石有效"），不可通行。
+     * 世界生成目前不产生这种格子，由 3.3 的锁点印章（LockStamp）生成；破岩后变成 Rubble。
+     * 画面：暂时按 Rock 画（地面网格把它当草地贴图，和 Rock 一样）。
+     */
+    CrackedRock: 12,
+    /**
+     * 藤蔓墙：火箭烧掉后变成草地（设计 05 §4.8），不可通行。
+     * 现在就加：格子改动的动作表（data/World 的 CELL_ACTIONS）要引用它，而格子编号一旦定下不能改
+     * （data/World 的 EDIT_EXPIRE_SECONDS、存档里的格子类型都按编号存）。世界生成目前不产生这种格子，
+     * 由 3.3 的锁点印章生成。烧掉的藤蔓墙不会长回来（设计 05 §4.8）。
+     * 画面：暂时按 Bush 画（地面网格把它当草地贴图）。
+     */
+    VineWall: 13,
 } as const;
 
-const WALKABLE = [true, true, true, true, false, false, false, false, true, false];
+/**
+ * 没有能力时能不能走：下标 = Cell 编号。
+ * Ice、Rubble 可以走（冰面可以行走、碎石地可以通行）；CrackedRock、VineWall 不可以。
+ * 新增格子类型时这里要加一项，否则 isWalkableKind 对它返回 false（当成不可走）。
+ */
+const WALKABLE = [
+    true, true, true, true, false, false, false, false, true, false,
+    true, true, false, false,
+];
 
 export function isWalkableKind(kind: number): boolean {
     return WALKABLE[kind] === true;
+}
+
+/**
+ * 有能力时能不能走（设计 05 §7：isWalkableKind 改为 isWalkableFor）。
+ * abilities 是能力位掩码（data/Abilities 的 ABILITY_BITS），不传或传 0 时和 isWalkableKind 完全一样：
+ * - 游泳（swim）：Water 可以走（设计 05 §4.1"走进 Water 格子就开始游泳"）
+ * - 攀爬（climb）：Mountain 可以走（设计 05 §4.2）
+ * 其余能力不改变可走性：破岩是把 CrackedRock 击碎成 Rubble（格子改动，见 data/World 的 CELL_ACTIONS），
+ * 不是"带着能力就能穿过"；元素箭、灵视、滑翔、环境抗性、渡海都不改格子的可走性（设计 05 §4、§7）。
+ * 渡海是坐骑（小船），3.2 不处理；小船能不能进水由以后的坐骑系统决定，不在这里放行。
+ */
+export function isWalkableFor(kind: number, abilities = 0): boolean {
+    if (WALKABLE[kind] === true) return true;
+    if (kind === Cell.Water) return (abilities & ABILITY_BITS.swim) !== 0;
+    if (kind === Cell.Mountain) return (abilities & ABILITY_BITS.climb) !== 0;
+    return false;
 }
 
 /** 可以被砍掉的格子，以及砍掉后变成什么 */
