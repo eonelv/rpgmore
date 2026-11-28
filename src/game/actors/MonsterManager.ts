@@ -26,6 +26,10 @@
  * - 推迟补刷时重新 plan：复活时间到了会多出几只，放不下就继续推迟；全部还在计时就取消
  * - 读档（timers.loads 变化）后的第一次 update：把读档前已经刷出、但存档里还在计时的怪直接收回（读档在块预热之后，实现计划 §3.1 第 12 条）
  * - 复活计时用真实 dt，由组装根调用 timers.tick(dt)，不在这里的 update（敌人 dt）里推进
+ *
+ * 任务 3.6（计划修订 #97 ②，只加这一个入口，刷怪逻辑不变）：registerTarget 注册外部目标（首领本体和召唤物）。
+ * 外部目标出现在 targets（箭、元素状态）、nearest（自动瞄准）、reactorFor（命中反馈）里；damage 打到它时转给注册方。
+ * 没有外部目标时以上行为和 3.6 之前完全一样。
  */
 import { registerReadout } from "../../core/Debug";
 import { events } from "../../core/GameEvents";
@@ -58,6 +62,19 @@ export type { MonsterPlayerState };
  */
 export interface RockThrower {
     throw(fx: number, fy: number, fz: number, tx: number, ty: number, tz: number, dmg: number, tele: Telegraph | null): void;
+}
+
+/**
+ * 外部目标（任务 3.6，计划修订 #97 ②）：不由这里刷出和驱动、但要让箭打到、让元素状态叠层、让命中反馈找到的怪物
+ * （首领本体和它的召唤物，由 game/actors/BossController 创建和驱动）。
+ * - target：Monster 对象本身（移动、受击、死亡复用 Monster）
+ * - onDamage：箭、燃烧、反应打中它时，这里不扣血，原样转给它（扣血、事件、死亡由注册方负责）
+ * - reactor：命中反馈的闪白、击退找它（首领本体可以传一个不击退的版本）；不给时用 target 本身
+ */
+interface ExternalTarget {
+    target: Monster;
+    onDamage: (amount: number, hit?: HitInfo) => void;
+    reactor: HitReactor;
 }
 
 /** 怪物阶段 1 都不是精英（精英在任务 3.x） */
@@ -103,6 +120,10 @@ export class MonsterManager implements TargetSource {
     private seenLoads: number;
     /** 读档后收回的怪物数（DEBUG） */
     private purged = 0;
+    /** 外部目标（3.6，registerTarget）。没有外部目标时 targets 就是 monsters，和 3.6 之前完全一样 */
+    private externals: ExternalTarget[] = [];
+    /** 有外部目标时 targets 返回的合并数组（monsters 在前、外部目标在后；每次读 targets 时原地重建，不 new） */
+    private combined: Monster[] = [];
 
     /**
      * 主角的属性（怪物打主角时的防御方）。默认 1 级裸装，只是占位：CombatRules 构造和 refresh 时按等级和装备更新（2.2）。
@@ -345,6 +366,9 @@ export class MonsterManager implements TargetSource {
      */
     damage(m: Monster, amount: number, hit?: HitInfo) {
         if (m.dead) return;
+        // 外部目标（3.6）：原样转给注册方，这里不扣血、不发事件
+        const ext = this.externalOf(m);
+        if (ext) { ext.onDamage(amount, hit); return; }
         const crit = hit ? hit.crit : false, heavy = hit ? hit.heavy : false, charged = hit ? hit.charged : false;
         const dir = hit && hit.dir ? { x: hit.dir.x, z: hit.dir.z } : undefined;
         // 元素字段（3.4，批次 A 接线）：HitInfo 原样转进事件，给命中反馈的风击退和伤害数字颜色
@@ -370,17 +394,50 @@ export class MonsterManager implements TargetSource {
     reactorFor(e: { id?: number }): HitReactor | null {
         if (typeof e.id !== "number") return null;
         for (const m of this.monsters) if (m.id === e.id) return m.dead ? null : m;
+        for (const x of this.externals) if (x.target.id === e.id) return x.target.dead ? null : x.reactor;
         return null;
     }
 
-    /** 离 pos 最近、且在 range 米以内的怪物（只算活着的） */
+    /** 离 pos 最近、且在 range 米以内的怪物（只算活着的；含外部目标，3.6） */
     nearest(pos: Vec2, range: number): Monster | null {
         let best: Monster | null = null, bestD = range * range;
         for (const m of this.monsters) {
             const d = (m.pos.x - pos.x) ** 2 + (m.pos.z - pos.z) ** 2;
             if (d <= bestD) { bestD = d; best = m; }
         }
+        for (const x of this.externals) {
+            const m = x.target;
+            if (m.dead) continue;
+            const d = (m.pos.x - pos.x) ** 2 + (m.pos.z - pos.z) ** 2;
+            if (d <= bestD) { bestD = d; best = m; }
+        }
         return best;
+    }
+
+    /**
+     * 注册一个外部目标（任务 3.6，计划修订 #97 ②）：箭能追踪和射中它、元素状态能给它叠层（两者都读 targets、调 damage），
+     * 命中反馈能按 id 找到它（reactorFor），自动瞄准能选中它（nearest）。它不参与刷怪、追击名额、复活计时，
+     * 也不由这里的 update 驱动；被打中时这里只把伤害转给 onDamage。
+     * target.id 不能和这里分配的编号重复（这里从 1 开始自增，注册方用很大的编号，见 data/Bosses 的 BOSS_ID_BASE）。
+     * 返回注销函数（目标死亡动画播完、回收时调用）。同一个 target 重复注册时只更新回调
+     */
+    registerTarget(target: Monster, onDamage: (amount: number, hit?: HitInfo) => void, reactor?: HitReactor): () => void {
+        let x = this.externalOf(target);
+        if (x) { x.onDamage = onDamage; x.reactor = reactor ?? target; }
+        else { x = { target, onDamage, reactor: reactor ?? target }; this.externals.push(x); }
+        const entry = x;
+        return () => {
+            const i = this.externals.indexOf(entry);
+            if (i >= 0) this.externals.splice(i, 1);
+        };
+    }
+
+    /** 外部目标的数量（DEBUG、测试） */
+    get externalCount(): number { return this.externals.length; }
+
+    private externalOf(m: Monster): ExternalTarget | null {
+        for (const x of this.externals) if (x.target === m) return x;
+        return null;
     }
 
     /** 正在追击主角的怪物数（拿到追击名额的） */
@@ -389,8 +446,19 @@ export class MonsterManager implements TargetSource {
     /** 地面预警圈的数量（DEBUG） */
     get telegraphCount() { return this.telegraphs.count; }
 
-    /** TargetSource：箭的命中判定遍历的目标，就是当前活着的怪物（同一个数组，顺序不变） */
-    get targets(): readonly Monster[] { return this.monsters; }
+    /**
+     * TargetSource：箭的命中判定遍历的目标。没有外部目标时就是当前活着的怪物（同一个数组，顺序不变）；
+     * 有外部目标时（3.6，首领战期间）是 monsters 加上外部目标的合并数组：每次读时原地重建（几十项的复制，不 new），
+     * 所以读到的数组只在这一次遍历里有效，遍历中不要再读 targets
+     */
+    get targets(): readonly Monster[] {
+        if (this.externals.length === 0) return this.monsters;
+        const out = this.combined;
+        out.length = 0;
+        for (const m of this.monsters) out.push(m);
+        for (const x of this.externals) out.push(x.target);
+        return out;
+    }
 
     /** 推迟刷怪的块数（DEBUG） */
     get deferredChunks() { return this.gate.count; }
