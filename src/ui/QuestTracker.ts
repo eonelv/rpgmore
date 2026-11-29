@@ -8,6 +8,9 @@
  * - hitTest(x, y)：点在栏上时为 true，组装根并到 blocked 里（不触发寻路、射击、摇杆）
  * - 提示组件的事件卡片排在栏的下面：onEventTop 回调给出卡片顶边，组装根转给 Toast.setEventTop
  * - 手机横屏时栏换到小地图左边（side），见 questTrackerLayout
+ * - 3.16：每条在任务名那一行右边显示目标距离（"约 480 米"，distances 注入，updateDistances 每帧调，档位变了才改文字）
+ * - 3.14b：onEventArea 给出提示卡片区（顶边、右边、宽、同屏最多几张）。手机横屏时卡片排在栏下面、和栏同宽；
+ *   同屏张数按卡片区下面的按钮/技能栏算，保证卡片不压按钮
  *
  * 位置由纯函数 questTrackerLayout 算（tools/test/questtracker.test.ts 检查三种屏幕下不和小地图、右上按钮、
  * 右下技能/攻击按钮重叠）。只用 Laya.Sprite + graphics + Laya.Text。不依赖 game 层，数据来源是结构类型 QuestTrackerSource
@@ -17,7 +20,7 @@ import { UI_Z } from "./Layers";
 import { layoutTouchButtons, topRightButtonsBottom } from "./TouchControls";
 import { skillBarLayout } from "./SkillBarHud";
 import { FALLBACK, TEXT_COLOR } from "./kit/Skins";
-import { EVENT_MAX_VISIBLE } from "./kit/Toast";
+import { EVENT_CARD_GAP, EVENT_CARD_H, EVENT_CARD_RIGHT, EVENT_CARD_W_MAX, EVENT_MAX_VISIBLE, EventArea } from "./kit/Toast";
 
 // ───────────────────────── 数据来源（结构类型） ─────────────────────────
 
@@ -34,6 +37,11 @@ export interface QuestTrackerEntry {
     readonly text: string;
     readonly progress: number;
     readonly need: number;
+}
+
+/** 目标距离的来源（game/quest/QuestGuide 满足）：米；没有位置返回负数 */
+export interface QuestDistanceSource {
+    distanceOf(questId: string): number;
 }
 
 /** 追踪栏的数据来源（QuestManager 满足这个接口） */
@@ -79,6 +87,10 @@ const SIDE_LEFT_MIN = 330;
  */
 export const TRACKER_TOAST_RESERVE = TRACKER_TOAST_GAP + EVENT_MAX_VISIBLE * 28 + (EVENT_MAX_VISIBLE - 1) * 6;
 
+/** 距离文字的宽度（像素，任务名那一行右边）和字号 */
+const DIST_W = 72;
+const DIST_FONT = 13;
+
 /** 文字颜色：主线任务名用暖金色，区域任务用正文色，步骤说明用次要色 */
 export const TRACKER_COLOR = {
     main: "#f6c25a",
@@ -92,6 +104,25 @@ export const TRACKER_COLOR = {
 /** 步骤那一行的文字：need > 1 时后面加" 进度/需要" */
 export function trackerStepLine(q: QuestTrackerEntry): string {
     return q.need > 1 ? `${q.text} ${Math.min(q.progress, q.need)}/${q.need}` : q.text;
+}
+
+/**
+ * 距离的显示档：负数或非法（没有位置）→ -1；< 10 米 → 0（"就在附近"）；其他四舍五入到 10 米。
+ * 任务栏每帧比较档位，档位变了才改文字
+ */
+export function distanceBucket(d: number): number {
+    if (!(d >= 0) || !isFinite(d)) return -1;
+    if (d < 10) return 0;
+    return Math.round(d / 10) * 10;
+}
+
+/** 距离文字："约 480 米"；< 10 米"就在附近"；没有位置空串 */
+export function distanceText(d: number): string {
+    return bucketText(distanceBucket(d));
+}
+
+function bucketText(b: number): string {
+    return b < 0 ? "" : b === 0 ? "就在附近" : `约 ${b} 米`;
 }
 
 /** 标题栏文字："任务（N）"，后面跟展开 ▾ / 折叠 ▸ */
@@ -150,6 +181,22 @@ export interface TrackerPlace {
     mode: "column" | "side";
     /** 提示卡片该排的顶边（栏隐藏时组装根照样用它） */
     eventTop: number;
+    /**
+     * 提示卡片区（3.14b，onEventArea → Toast.setEventArea）的顶边、右边（舞台 x）和卡片宽：
+     * column 和 eventTop 相同、靠舞台右边、宽 min(320, W − 20)；side 排在栏下面、和栏对齐、和栏同宽。
+     * eventTop 保持 3.14 的含义（卡片靠舞台右边时的顶边），给还在用 onEventTop 的组装根
+     */
+    areaTop: number;
+    eventRight: number;
+    eventW: number;
+    /** 同屏最多几张单行卡片（1 ~ EVENT_MAX_VISIBLE）：卡片区往下到按钮/技能栏的上缘减间隔能放几张 */
+    eventMax: number;
+}
+
+/** 从 top 往下、到 limit 为止能放几张单行事件卡片（至少 1 张，最多 EVENT_MAX_VISIBLE） */
+export function eventCardsFit(top: number, limit: number): number {
+    const n = Math.floor((limit - top + EVENT_CARD_GAP) / (EVENT_CARD_H + EVENT_CARD_GAP));
+    return Math.max(1, Math.min(EVENT_MAX_VISIBLE, n));
 }
 
 /** 区间 [x0, x1) 内、离底部最近的障碍的上缘：手机是右下组按钮命中圆（1.15r），电脑是技能栏方块 */
@@ -211,10 +258,16 @@ export function questTrackerLayout(W: number, H: number, touch: boolean, bottomI
     }
     const rows = collapsed ? 0 : Math.min(n, fit);
     const h = TRACKER_HEADER_H + (rows > 0 ? rows * TRACKER_ENTRY_H + PAD_BOTTOM : 0);
-    // 卡片在右边（宽 ≤ 320），column 时排在栏下面；side 时栏和卡片横向可能有交集，取右上按钮下面和栏下面里更低的
+    // 卡片在右边（宽 ≤ 320），column 时排在栏下面；side 时栏和卡片横向可能有交集，取右上按钮下面和栏下面里更低的（3.14）
     const below = n > 0 ? y + h + TRACKER_TOAST_GAP : y;
     const eventTop = mode === "column" ? below : Math.max(touchTop, n > 0 ? below : 0);
-    return { x, y, w, h, rows, limit, mode, eventTop };
+    // 卡片区（3.14b）：column 同上；side 排在栏下面、和栏左右对齐、同宽（靠右排在右上按钮下面时，横屏 3 张会压到喝药键和技 1）
+    const areaTop = below;
+    const eventW = mode === "column" ? Math.min(EVENT_CARD_W_MAX, W - EVENT_CARD_RIGHT * 2) : w;
+    const eventRight = mode === "column" ? W - EVENT_CARD_RIGHT : x + w;
+    // 同屏张数：卡片区横向范围里最高的障碍上缘（bottomLimit 已减 TRACKER_BOTTOM_GAP）
+    const eventMax = eventCardsFit(areaTop, bottomLimit(W, H, touch, bottomInset, eventRight - eventW, eventRight, skillCount));
+    return { x, y, w, h, rows, limit, mode, eventTop, areaTop, eventRight, eventW, eventMax };
 }
 
 // ───────────────────────── 显示 ─────────────────────────
@@ -222,11 +275,19 @@ export function questTrackerLayout(W: number, H: number, touch: boolean, bottomI
 interface Row {
     name: Laya.Text;
     step: Laya.Text;
+    /** 目标距离（任务名那一行右边） */
+    dist: Laya.Text;
+    /** 当前显示的距离档（distanceBucket）；NaN = 要重设 */
+    distBucket: number;
 }
 
 export class QuestTracker {
     /** 提示卡片的顶边变了（栏的高度、显隐、屏幕尺寸变化时）：组装根转给 Toast.setEventTop */
     onEventTop: ((y: number) => void) | null = null;
+    /** 提示卡片区变了（3.14b）：组装根转给 Toast.setEventArea（接了它就不用再接 onEventTop） */
+    onEventArea: ((a: EventArea) => void) | null = null;
+    /** 目标距离（3.16，组装根设 QuestGuide）；null = 不显示距离 */
+    distances: QuestDistanceSource | null = null;
 
     private root = new Laya.Sprite();
     private bg = new Laya.Sprite();
@@ -235,7 +296,10 @@ export class QuestTracker {
     private rows: Row[] = [];
     private list: readonly QuestTrackerEntry[] = [];
     private collapsed = false;
-    private place: TrackerPlace = { x: 0, y: 0, w: 0, h: 0, rows: 0, limit: 0, mode: "column", eventTop: 0 };
+    private place: TrackerPlace = {
+        x: 0, y: 0, w: 0, h: 0, rows: 0, limit: 0, mode: "column", eventTop: 0, areaTop: 0, eventRight: 0, eventW: 0, eventMax: EVENT_MAX_VISIBLE,
+    };
+    private lastArea = "";
     private drawnW = -1;
     private drawnH = -1;
     private lastEventTop = NaN;
@@ -266,7 +330,10 @@ export class QuestTracker {
             const name = this.makeText(NAME_FONT, true);
             const step = this.makeText(STEP_FONT, false);
             step.color = TRACKER_COLOR.step;
-            this.rows.push({ name, step });
+            const dist = this.makeText(DIST_FONT, false);
+            dist.color = TRACKER_COLOR.step;
+            dist.align = "right";
+            this.rows.push({ name, step, dist, distBucket: NaN });
         }
         root.visible = false;
         Laya.stage.addChild(root);
@@ -297,6 +364,23 @@ export class QuestTracker {
         return changes;
     }
 
+    /**
+     * 每帧调用（3.16）：按 distances 更新每条的距离文字。档位（distanceBucket）没变时不改文字，不分配内存。
+     * 没有 distances、隐藏或折叠时什么都不做
+     */
+    updateDistances() {
+        const src = this.distances;
+        if (!src || !this.root.visible) return;
+        const list = this.list, rows = this.place.rows;
+        for (let i = 0; i < rows; i++) {
+            const r = this.rows[i];
+            const b = distanceBucket(src.distanceOf(list[i].id));
+            if (b === r.distBucket) continue;
+            r.distBucket = b;
+            r.dist.text = bucketText(b);
+        }
+    }
+
     /** 折叠/展开（点标题栏） */
     toggle() {
         this.collapsed = !this.collapsed;
@@ -315,6 +399,8 @@ export class QuestTracker {
         this.header.offAllCaller(this);
         this.root.destroy(true);
         this.onEventTop = null;
+        this.onEventArea = null;
+        this.distances = null;
     }
 
     private makeText(size: number, bold: boolean): Laya.Text {
@@ -359,22 +445,40 @@ export class QuestTracker {
             for (let i = 0; i < this.rows.length; i++) {
                 const r = this.rows[i], q = i < p.rows ? list[i] : null;
                 r.name.visible = r.step.visible = !!q;
+                r.dist.visible = !!q && !!this.distances;
+                // 这一行可能换了任务：距离档作废，下面 updateDistances 重设
+                r.distBucket = NaN;
                 if (!q) continue;
                 const top = TRACKER_HEADER_H + i * TRACKER_ENTRY_H + 2;
                 r.name.color = q.kind === "main" ? TRACKER_COLOR.main : TRACKER_COLOR.area;
                 if (r.name.text !== q.name) r.name.text = q.name;
-                r.name.size(w - PAD_X * 2, LINE_H);
+                // 有距离来源时任务名让出右边 DIST_W 给距离
+                r.name.size(w - PAD_X * 2 - (this.distances ? DIST_W : 0), LINE_H);
                 r.name.pos(PAD_X, top);
+                r.dist.size(DIST_W, LINE_H);
+                r.dist.pos(w - PAD_X - DIST_W, top + 1);
                 const line = trackerStepLine(q);
                 if (r.step.text !== line) r.step.text = line;
                 r.step.size(w - PAD_X * 2, LINE_H);
                 r.step.pos(PAD_X, top + LINE_H + 1);
             }
         }
+        this.updateDistances();
         const et = this.eventTop;
         if (et !== this.lastEventTop) {
             this.lastEventTop = et;
             if (this.onEventTop) this.onEventTop(et);
         }
+        const area = `${p.areaTop},${p.eventRight},${p.eventW},${p.eventMax}`;
+        if (area !== this.lastArea) {
+            this.lastArea = area;
+            if (this.onEventArea) this.onEventArea(this.eventArea);
+        }
+    }
+
+    /** 提示卡片区（3.14b）：组装根转给 Toast.setEventArea */
+    get eventArea(): EventArea {
+        const p = this.place;
+        return { top: p.areaTop, right: p.eventRight, width: p.eventW, max: p.eventMax };
     }
 }

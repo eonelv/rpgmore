@@ -11,6 +11,39 @@ import { UI_Z } from "./Layers";
 /** 小地图上要画的怪物（只需要位置和种类） */
 export interface MapUnit { pos: Vec2; kind: string; state: string; }
 
+// ───────── 任务指引、聚落、首领巢穴（任务 3.16） ─────────
+
+/** 一个任务目标感叹号（game/quest/QuestGuide 的 GuideTarget 满足） */
+export interface MapQuestMarker { readonly x: number; readonly z: number; readonly main: boolean; }
+/** 任务目标的来源：markers 每帧读（QuestGuide 满足，它只在 refresh 时换数组） */
+export interface MapQuestSource { readonly markers: readonly MapQuestMarker[]; }
+/** 地图上的一个地点图标（聚落、首领巢穴）。label 只在大地图上写 */
+export interface MapPoi { readonly x: number; readonly z: number; readonly label?: string; }
+
+/** 感叹号颜色：主线金色、其他（区域故事）银色（设计 11 §3）。和 game/actors/Npc 的 NPC_MARK_COLOR 同值 */
+export const MAP_MARK_COLOR = { main: "#ffc83a", area: "#d9dee8" } as const;
+/** 感叹号圆的半径（像素）、贴边时离地图边的距离（像素） */
+export const MAP_MARK_R = 7;
+export const MAP_MARK_EDGE = MAP_MARK_R + 3;
+
+/** markerPlace 的结果（复用，不每帧 new） */
+export interface MarkerPlace { x: number; y: number; edge: boolean; }
+
+/**
+ * 任务目标在地图上的位置（纯函数，tools/test/questguide.test.ts 测）。
+ * (dx, dy) 是目标相对地图中心（主角）的像素偏移，S 是地图边长。
+ * 在 [margin, S − margin] 的方框里：原样画，edge = false；
+ * 在方框外：沿"中心 → 目标"的方向缩到方框边上（方向不变），edge = true，用来贴边指方向。
+ */
+export function markerPlace(dx: number, dy: number, S: number, margin: number, out: MarkerPlace): MarkerPlace {
+    const half = S / 2 - margin;
+    const m = Math.max(Math.abs(dx), Math.abs(dy));
+    if (m <= half || m === 0) { out.x = S / 2 + dx; out.y = S / 2 + dy; out.edge = false; return out; }
+    const k = half / m;
+    out.x = S / 2 + dx * k; out.y = S / 2 + dy * k; out.edge = true;
+    return out;
+}
+
 interface Tile { tex: Laya.Texture; t2d: Laya.Texture2D; }
 
 /**
@@ -19,6 +52,7 @@ interface Tile { tex: Laya.Texture; t2d: Laya.Texture2D; }
  * - 格子被修改（砍树）时只重画那一块
  * - 区域分界画在贴图里（深色描边）；区域名写在区域露在地图里的那部分的中间，大地图上还写小地名
  * - 叠加：玩家箭头、怪物点、刷怪点范围、路径终点
+ * - 3.16：聚落、首领巢穴图标（setLandmarks）；追踪任务的感叹号（quests，主线金色、其他银色），超出范围时贴边指方向
  * - M 键切换 小地图 / 大地图
  */
 export class Minimap {
@@ -35,6 +69,13 @@ export class Minimap {
     private size = 200;
     private range = 320;
 
+    /** 任务目标来源（3.16，组装根设）；null = 不画感叹号 */
+    quests: MapQuestSource | null = null;
+    /** 聚落和首领巢穴（3.16，setLandmarks 设；阶段 3 一开始就全部显示） */
+    private towns: readonly MapPoi[] = [];
+    private lairs: readonly MapPoi[] = [];
+    private mark: MarkerPlace = { x: 0, y: 0, edge: false };
+
     constructor(private nav: NavGrid, private spawns: SpawnInfo[]) {
         this.view.addChild(this.mapLayer);
         this.view.addChild(this.iconLayer);
@@ -48,6 +89,12 @@ export class Minimap {
     toggle() {
         this.big = !this.big;
         this.layout();
+    }
+
+    /** 聚落、首领巢穴图标（3.16）。组装根在收集完场景后调用一次 */
+    setLandmarks(towns: readonly MapPoi[], lairs: readonly MapPoi[]) {
+        this.towns = towns;
+        this.lairs = lairs;
     }
 
     private layout() {
@@ -164,6 +211,7 @@ export class Minimap {
             g.drawCircle(x, y, r, null, rgbToCss(unitDef(s.kind).color), 1);
         }
         this.drawNames(g, ox, oz, toX, toY);
+        this.drawLandmarks(g, toX, toY);
         const dot = this.big ? 2 : 2.5;
         for (const u of units) {
             const x = toX(u.pos.x), y = toY(u.pos.z);
@@ -174,6 +222,7 @@ export class Minimap {
             const x = Math.min(S - 4, Math.max(4, toX(target.x))), y = Math.min(S - 4, Math.max(4, toY(target.z)));
             g.drawCircle(x, y, 4, null, "#ffdd22", 2);
         }
+        this.drawQuestMarks(g, player, scale);
         // 玩家箭头（heading 0 = +Z = 屏幕下方）
         const px = S / 2, py = S / 2, sn = Math.sin(heading), cs = Math.cos(heading), L = 8;
         g.drawPoly(0, 0, [
@@ -183,6 +232,48 @@ export class Minimap {
         ], "#3388ff", "#ffffff", 1.5);
         g.drawRect(0, 0, S, S, null, "#ffffff", 2);
         g.drawLine(S / 2, 3, S / 2, 12, "#ffffff", 1);   // 北 = -Z = 上方
+    }
+
+    /** 聚落（房子：方块 + 屋顶）和首领巢穴（暗红菱形 + 白边）。不在地图里的不画；大地图上写名字 */
+    private drawLandmarks(g: Laya.Graphics, toX: (x: number) => number, toY: (z: number) => number) {
+        const S = this.size, big = this.big, font = "12px Arial";
+        for (const t of this.towns) {
+            const x = toX(t.x), y = toY(t.z);
+            if (x < 6 || y < 6 || x > S - 6 || y > S - 6) continue;
+            g.drawPoly(0, 0, [x - 6, y - 1, x, y - 7, x + 6, y - 1], "#c0603a", "#000000", 1);
+            g.drawRect(x - 4.5, y - 1, 9, 6, "#f0e2c0", "#000000", 1);
+            if (big && t.label) g.fillBorderText(t.label, x, y + 7, font, "#fff6d8", "center", 2, "#000000");
+        }
+        for (const l of this.lairs) {
+            const x = toX(l.x), y = toY(l.z);
+            if (x < 7 || y < 7 || x > S - 7 || y > S - 7) continue;
+            g.drawPoly(0, 0, [x, y - 7, x + 6, y, x, y + 7, x - 6, y], "#7a1020", "#ffffff", 1.5);
+            g.drawCircle(x, y, 1.8, "#ffffff");
+            if (big && l.label) g.fillBorderText(l.label, x, y + 8, font, "#ffb0b0", "center", 2, "#000000");
+        }
+    }
+
+    /** 追踪任务的感叹号：在地图里画在目标处，在外面贴边并加一个指向目标的小三角 */
+    private drawQuestMarks(g: Laya.Graphics, player: Vec2, scale: number) {
+        const src = this.quests;
+        if (!src) return;
+        const S = this.size, R = MAP_MARK_R, m = this.mark;
+        for (const q of src.markers) {
+            markerPlace((q.x - player.x) * scale, (q.z - player.z) * scale, S, MAP_MARK_EDGE, m);
+            const c = q.main ? MAP_MARK_COLOR.main : MAP_MARK_COLOR.area;
+            if (m.edge) {
+                // 小三角：从圆心往"中心 → 目标"方向伸出去
+                const ax = m.x - S / 2, ay = m.y - S / 2, len = Math.hypot(ax, ay) || 1;
+                const ux = ax / len, uy = ay / len;
+                g.drawPoly(0, 0, [
+                    m.x + ux * (R + 5), m.y + uy * (R + 5),
+                    m.x + ux * R - uy * 4, m.y + uy * R + ux * 4,
+                    m.x + ux * R + uy * 4, m.y + uy * R - ux * 4,
+                ], c, "#000000", 1);
+            }
+            g.drawCircle(m.x, m.y, R, c, "#000000", 1.5);
+            g.fillText("!", m.x, m.y - 6.5, "bold 13px Arial", "#3a2a00", "center");
+        }
     }
 
     private labelInfo = newPlaceInfo();

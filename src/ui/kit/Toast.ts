@@ -41,12 +41,17 @@ export const TOAST_FADE_IN = 0.2;
 export const TOAST_FADE_OUT = 0.4;
 
 /** 事件卡片：最大宽度、左右内边距、上下内边距、卡片间隔、离舞台右边的距离、字号（像素） */
-const CARD_W_MAX = 320;
+export const EVENT_CARD_W_MAX = 320;
+const CARD_W_MAX = EVENT_CARD_W_MAX;
 const CARD_PAD_X = 10;
 const CARD_PAD_Y = 6;
-const CARD_GAP = 6;
-const CARD_RIGHT = 10;
+export const EVENT_CARD_GAP = 6;
+const CARD_GAP = EVENT_CARD_GAP;
+export const EVENT_CARD_RIGHT = 10;
+const CARD_RIGHT = EVENT_CARD_RIGHT;
 const CARD_FONT = 16;
+/** 单行事件卡片的高度：字号 16 + 上下内边距 6 × 2（3.16：ui/QuestTracker 按它算同屏能放几张） */
+export const EVENT_CARD_H = CARD_FONT + CARD_PAD_Y * 2;
 /** 卡片底色的透明度（只作用于底色，文字不透明） */
 const CARD_BG_ALPHA = 0.8;
 /** 事件卡片默认的顶边（像素）：小地图上边距 10 + 边长 200 + 间隔 10。手机上组装根用 setEventTop 挪到按钮下面 */
@@ -92,7 +97,25 @@ class Lane {
     readonly queue: ToastEntry[] = [];
     /** 因为排队满被丢掉的条数（DEBUG 读数） */
     dropped = 0;
-    constructor(readonly maxShown: number, readonly maxQueue: number) { }
+    constructor(public maxShown: number, readonly maxQueue: number) { }
+
+    /**
+     * 改同时显示的上限（3.14b：手机上按剩余高度减少同屏卡片数）。
+     * 调小时多出来的、最新显示的几条退回排队的最前面（再显示时重新计时）；调大时下一次 update 从排队里补。
+     * 返回显示列表是否变了
+     */
+    setMaxShown(n: number): boolean {
+        this.maxShown = n;
+        let changed = false;
+        while (this.shown.length > n) {
+            const e = this.shown.pop()!;
+            e.age = 0;
+            this.queue.unshift(e);
+            changed = true;
+        }
+        while (this.queue.length > this.maxQueue) { this.queue.shift(); this.dropped++; }
+        return changed;
+    }
 
     find(key: string): ToastEntry | null {
         for (const e of this.shown) if (e.key === key) return e;
@@ -191,11 +214,30 @@ export class ToastModel {
         if (a || b) this.revision++;
     }
 
+    /**
+     * 同时显示的事件卡片数（1 ~ EVENT_MAX_VISIBLE，非法值按 EVENT_MAX_VISIBLE）。
+     * 调小时多出的卡片退回排队，调大时下一次 update 补上
+     */
+    setEventMax(n: number) {
+        const v = n >= 1 && isFinite(n) ? Math.min(EVENT_MAX_VISIBLE, Math.floor(n)) : EVENT_MAX_VISIBLE;
+        if (v === this.events.maxShown) return;
+        this.events.setMaxShown(v);
+        this.revision++;
+    }
+
     clear() {
         this.events.clear();
         this.picks.clear();
         this.revision++;
     }
+}
+
+/** 事件卡片区（3.16 / 3.14b，ui/QuestTracker 算）：顶边、右边（舞台 x）、卡片宽、同屏最多几张 */
+export interface EventArea {
+    readonly top: number;
+    readonly right: number;
+    readonly width: number;
+    readonly max: number;
 }
 
 /** 拾取行的文字："+3 橡木" */
@@ -215,6 +257,7 @@ interface Card { box: Laya.Sprite; bg: Laya.Sprite; text: Laya.Text; entry: Toas
  *   toast.pickupText("背包已满，装备留在地上");      // 拾取列表里的一行文字
  *   每帧 toast.update(dt)（真实 dt）
  *   手机上 toast.setEventTop(topRightButtonsBottom(...) + 间隔)，让卡片排在右上按钮下面
+ *   有任务栏时 toast.setEventArea(...)（ui/QuestTracker.onEventArea 给出顶边、右边、宽、同屏张数，3.14b）
  */
 export class Toast {
     readonly model = new ToastModel();
@@ -222,6 +265,9 @@ export class Toast {
     private cards: Card[] = [];
     private rows: Laya.Text[] = [];
     private eventTop = EVENT_TOP_DEFAULT;
+    /** setEventArea 给的卡片右边（舞台 x）和宽；null = 默认（靠舞台右边，宽 min(320, W − 20)） */
+    private eventRight: number | null = null;
+    private eventW: number | null = null;
     private shownRev = -1;
 
     constructor() {
@@ -272,6 +318,19 @@ export class Toast {
         this.relayout();
     }
 
+    /**
+     * 事件卡片区（3.14b）：顶边、右边、宽、同屏最多几张。组装根把 QuestTracker.onEventArea 接到这里
+     * （取代 setEventTop：手机横屏时卡片排在任务栏下面、和任务栏右对齐，手机上按剩余高度少排几张）
+     */
+    setEventArea(a: EventArea) {
+        this.model.setEventMax(a.max);
+        if (a.top === this.eventTop && a.right === this.eventRight && a.width === this.eventW) return;
+        this.eventTop = a.top;
+        this.eventRight = a.right;
+        this.eventW = a.width;
+        this.relayout();
+    }
+
     /** 每帧调用，dt 是真实时间（秒） */
     update(dt: number) {
         const m = this.model;
@@ -296,7 +355,8 @@ export class Toast {
         const m = this.model;
         this.shownRev = m.revision;
         const W = Laya.stage.width, H = Laya.stage.height;
-        const cardW = Math.min(CARD_W_MAX, W - CARD_RIGHT * 2);
+        const cardW = this.eventW !== null ? this.eventW : Math.min(CARD_W_MAX, W - CARD_RIGHT * 2);
+        const cardRight = this.eventRight !== null ? this.eventRight : W - CARD_RIGHT;
         let y = this.eventTop;
         const events = m.events.shown;
         for (let i = 0; i < this.cards.length; i++) {
@@ -316,7 +376,7 @@ export class Toast {
                 g.clear();
                 g.drawRect(0, 0, cardW, h, FALLBACK.tooltip, FALLBACK.panelLine, 1);
             }
-            c.box.pos(W - CARD_RIGHT - cardW, y);
+            c.box.pos(cardRight - cardW, y);
             y += h + CARD_GAP;
         }
         const picks = m.picks.shown;

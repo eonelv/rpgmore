@@ -9,9 +9,17 @@
  * game/ 跨子目录用结构接口）。对话的逻辑状态机在 game/quest/Dialog，面板在 ui/panels/DialogPanel。
  *
  * 时间：NPC 转身用真实 dt（表现，见 Npc.ts）。
+ *
+ * 头顶名字和感叹号（3.16）：attachLabels(camera, 2D 容器) 之后，update 每帧投影；
+ * 感叹号来自注入的 NpcMarkSource（game/quest/QuestGuide 满足），refreshMarks() 在任务变化、读档之后调用（不每帧查）。
  */
 import { NPCS, NpcDef, TALK_RANGE } from "../../data/Npcs";
-import { Npc } from "./Npc";
+import { Npc, NpcMarkKind } from "./Npc";
+
+/** NPC 头顶感叹号的来源（game/quest/QuestGuide 满足） */
+export interface NpcMarkSource {
+    npcMark(npcId: string): NpcMarkKind;
+}
 
 /** 主角位置（组装根传 Player.pos） */
 export interface PlayerPos { x: number; z: number }
@@ -58,6 +66,8 @@ export class NpcManager {
     readonly npcs: Npc[] = [];
     /** 当前可以交谈的最近 NPC（在 TALK_RANGE 内）；没有时为 null。HUD 提示"按 E 交谈"读它 */
     nearest: Npc | null = null;
+    /** 头顶标签用的镜头（attachLabels 设）；null = 不画名字和感叹号 */
+    private camera: Laya.Camera | null = null;
 
     constructor(scene: Laya.Scene3D, spawns: readonly NpcSpawn[]) {
         for (const s of spawns) {
@@ -73,6 +83,8 @@ export class NpcManager {
     /** 每帧：更新每个 NPC 的转身，并挑出 TALK_RANGE 内最近的 NPC。dt 是真实秒数 */
     update(dt: number, player: PlayerPos) {
         for (const n of this.npcs) n.update(dt, player.x, player.z);
+        const cam = this.camera;
+        if (cam) for (const n of this.npcs) n.placeLabel(cam, n.distTo(player.x, player.z));
         const i = nearestInRange(this.npcs, player.x, player.z, TALK_RANGE);
         this.nearest = i < 0 ? null : this.npcs[i];
     }
@@ -89,10 +101,25 @@ export class NpcManager {
         return true;
     }
 
+    /**
+     * 头顶名字和感叹号（3.16）：camera 用来投影，layer 是组装根给的 2D 容器（例如 uiLayer("damage")，鼠标穿透）。
+     * 只调一次；之后 update 每帧摆位置
+     */
+    attachLabels(camera: Laya.Camera, layer: Laya.Sprite) {
+        this.camera = camera;
+        for (const n of this.npcs) n.attachLabel(layer);
+    }
+
+    /** 按 src 重设每个 NPC 的感叹号（questUpdated、读档之后，在 QuestGuide.refresh 之后调用） */
+    refreshMarks(src: NpcMarkSource) {
+        for (const n of this.npcs) n.setMark(src.npcMark(n.def.id));
+    }
+
     destroy() {
         for (const n of this.npcs) n.destroy();
         this.npcs.length = 0;
         this.nearest = null;
+        this.camera = null;
     }
 }
 

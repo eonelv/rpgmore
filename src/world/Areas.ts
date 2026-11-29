@@ -1,4 +1,4 @@
-import { AreaRef, Slot, areaBoxWarped, areaOf, isHomeArea, newAreaRef, warped } from "./Biome";
+import { AreaRef, Slot, areaBoxWarped, areaOf, isHomeArea, newAreaRef, unwarp, warped } from "./Biome";
 import { hash2 } from "./Noise";
 import { SEED } from "./WorldConfig";
 
@@ -201,4 +201,31 @@ export function areaKeyAt(wx: number, wz: number): number {
 /** 世界坐标所在小地名格子的编号 */
 export function placeKeyAt(wx: number, wz: number): number {
     return placeAt(wx, wz, tmpPlace).placeKey;
+}
+
+// ───────── 按名字找小地名中心（任务 3.16，只读查询） ─────────
+
+const placeCenters = new Map<string, { x: number; z: number } | null>();
+
+/**
+ * 出生单元中间 3×3 个区域里某个手写小地名（HOME_PLACES）的格子中心，世界坐标（米）。
+ * 格子中心在扭曲坐标里算，再用 unwarp 换回世界坐标，所以 placeAt(中心) 的小地名就是 name。
+ * 不在 HOME_PLACES 里的名字返回 null（阶段 3 的任务只引用出生单元的小地名）。结果缓存，返回的对象不要改。
+ */
+export function placeCenter(name: string): { readonly x: number; readonly z: number } | null {
+    if (placeCenters.has(name)) return placeCenters.get(name)!;
+    let out: { x: number; z: number } | null = null;
+    const a = newAreaRef();
+    for (let slot = 0; slot < HOME_PLACES.length && !out; slot++) {
+        const index = HOME_PLACES[slot].indexOf(name);
+        if (index < 0) continue;
+        a.ux = 0; a.uz = 0; a.slot = slot;
+        const box = areaBoxWarped(a);
+        const { cols, rows } = placeGrid(box);
+        const col = index % cols, row = Math.floor(index / cols);
+        unwarp(box[0] + (col + 0.5) * (box[2] - box[0]) / cols, box[1] + (row + 0.5) * (box[3] - box[1]) / rows);
+        out = { x: warped.x, z: warped.z };
+    }
+    placeCenters.set(name, out);
+    return out;
 }

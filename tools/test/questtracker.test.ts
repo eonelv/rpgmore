@@ -1,5 +1,5 @@
 /**
- * 任务追踪栏 + 首领血条（任务 3.14）：设计值、布局不重叠、refresh 的步骤变化、血条显隐和宽度。
+ * 任务追踪栏 + 首领血条（任务 3.14；3.14b 加 RESIZE、按 1~3 张卡片检查；3.16 加距离文字）：设计值、布局不重叠、refresh 的步骤变化、血条显隐和宽度。
  *
  * 布局检查仿 touchlayout.test.ts：三种舞台（421.7×750 竖屏、1334×750 横屏、按物理像素的 375×667 竖屏），
  * 电脑/手机，bottomInset 0 和 54（DEBUG 面板）。重叠按矩形和按钮命中圆（1.15r）算，至少隔 MIN_GAP。
@@ -7,7 +7,7 @@
 import { test, assert, near } from "./run.ts";
 import {
     QuestTracker, QuestTrackerEntry, QuestTrackerSource, TRACKER_W_MAX, TRACKER_TOAST_GAP,
-    diffTracked, questToastText, questTrackerLayout, trackerHeaderText, trackerStepLine,
+    diffTracked, distanceBucket, distanceText, eventCardsFit, questToastText, questTrackerLayout, trackerHeaderText, trackerStepLine,
 } from "../../src/ui/QuestTracker.ts";
 import {
     BOSS_BAR_W_MIN, BossBar, BossBarTarget, bannerTitleTop, bossBarLayout, bossHpFraction, bossStateText, phaseTickXs,
@@ -17,7 +17,7 @@ import { BOSS_PHASE_THRESHOLDS } from "../../src/data/Bosses.ts";
 import { ButtonPlace, layoutTouchButtons } from "../../src/ui/TouchControls.ts";
 import { skillBarLayout } from "../../src/ui/SkillBarHud.ts";
 import { PLAYER_BARS_BOTTOM } from "../../src/ui/PlayerBars.ts";
-import { EVENT_MAX_VISIBLE } from "../../src/ui/kit/Toast.ts";
+import { EVENT_MAX_VISIBLE, EventArea, Toast } from "../../src/ui/kit/Toast.ts";
 import { UI_Z, destroyUiLayers } from "../../src/ui/Layers.ts";
 
 const SCREENS: [number, number][] = [[421.7, 750], [1334, 750], [375, 667]];
@@ -37,11 +37,9 @@ function circleRectGap(b: ButtonPlace, r: Rect, k = 1.15): number {
     return Math.hypot(dx, dy) - b.r * k;
 }
 const placeRect = (p: { x: number; y: number; w: number; h: number }): Rect => ({ x0: p.x, y0: p.y, x1: p.x + p.w, y1: p.y + p.h });
-/** 3 张事件卡片从 top 往下排占的范围 */
-const cardsRect = (W: number, top: number): Rect => {
-    const w = Math.min(320, W - 20);
-    return { x0: W - 10 - w, y0: top, x1: W - 10, y1: top + EVENT_MAX_VISIBLE * CARD_H + (EVENT_MAX_VISIBLE - 1) * CARD_GAP };
-};
+/** k 张单行事件卡片从布局给的卡片区顶边往下排占的范围（右边、宽取布局的 eventRight、eventW） */
+const cardsRect = (p: { areaTop: number; eventRight: number; eventW: number }, k: number): Rect =>
+    ({ x0: p.eventRight - p.eventW, y0: p.areaTop, x1: p.eventRight, y1: p.areaTop + k * CARD_H + (k - 1) * CARD_GAP });
 
 function entry(id: string, step: number, progress = 0, need = 1, stepCount = 5, kind = "main"): QuestTrackerEntry {
     return { id, name: "任务" + id, kind, step, stepCount, text: `${id} 第 ${step} 步`, progress, need };
@@ -203,30 +201,163 @@ test("追踪栏布局：三种屏幕、电脑/手机、inset 0/54 下在屏幕�
             assert.ok(rectsGap(R, minimapRect(W)) >= MIN_GAP, `${tag}：压到小地图`);
             assert.ok(rectsGap(R, BARS_RECT) >= MIN_GAP, `${tag}：压到左上状态区`);
             if (!collapsed) assert.ok(p.rows >= 1, `${tag}：至少显示一条`);
-            // 提示卡片（3 张）排在 eventTop 往下
-            const cards = cardsRect(W, p.eventTop);
-            assert.ok(rectsGap(cards, R) >= MIN_GAP, `${tag}：卡片压到追踪栏`);
-            if (touch) {
-                for (const b of layoutTouchButtons(W, H, inset)) {
-                    assert.ok(circleRectGap(b, R) >= MIN_GAP, `${tag}：追踪栏压到按钮 ${b.id}`);
-                    if (b.group === "topRight") assert.ok(circleRectGap(b, cards) >= MIN_GAP, `${tag}：卡片压到按钮 ${b.id}`);
-                }
-                // 卡片和右下按钮：卡片区不超过栏的下限 + 间隔（只查和卡片横向有交集的按钮）
-                if (p.mode === "column" && !collapsed) {
-                    for (const b of layoutTouchButtons(W, H, inset)) {
-                        if (b.group !== "attack") continue;
-                        assert.ok(circleRectGap(b, cards) >= MIN_GAP || p.rows === 1, `${tag}：卡片压到右下按钮 ${b.id}`);
-                    }
-                }
-            } else {
-                for (const s of skillBarLayout(W, H, 3, false, inset)) {
-                    const S = { x0: s.x - s.size / 2, y0: s.y - s.size / 2, x1: s.x + s.size / 2, y1: s.y + s.size / 2 };
-                    assert.ok(rectsGap(R, S) >= MIN_GAP, `${tag}：追踪栏压到技能栏`);
-                    assert.ok(rectsGap(cards, S) >= MIN_GAP, `${tag}：卡片压到技能栏`);
-                }
-            }
+            if (touch) for (const b of layoutTouchButtons(W, H, inset)) assert.ok(circleRectGap(b, R) >= MIN_GAP, `${tag}：追踪栏压到按钮 ${b.id}`);
+            else for (const s of skillBarLayout(W, H, 3, false, inset)) assert.ok(rectsGap(R, skillRect(s)) >= MIN_GAP, `${tag}：追踪栏压到技能栏`);
         }
     }
+});
+
+const skillRect = (s: { x: number; y: number; size: number }): Rect =>
+    ({ x0: s.x - s.size / 2, y0: s.y - s.size / 2, x1: s.x + s.size / 2, y1: s.y + s.size / 2 });
+
+test("提示卡片区（3.14b）：追踪 0/1/3 条、展开/折叠下，1、2、3 张卡片分别检查；同屏张数以内的不压任何按钮、技能栏、小地图、追踪栏，没有豁免", () => {
+    for (const [W, H] of SCREENS) for (const touch of [false, true]) for (const inset of INSETS) for (const n of [0, 1, MAX_TRACKED]) for (const collapsed of [false, true]) {
+        const p = questTrackerLayout(W, H, touch, inset, n, collapsed);
+        const tag = `${W}×${H} ${touch ? "手机" : "电脑"} inset ${inset} 追踪 ${n} 条${collapsed ? " 折叠" : ""}`;
+        assert.ok(p.eventMax >= 1 && p.eventMax <= EVENT_MAX_VISIBLE, `${tag}：同屏张数 ${p.eventMax}`);
+        const R = placeRect(p);
+        for (let k = 1; k <= p.eventMax; k++) {
+            const C = cardsRect(p, k), t = `${tag} ${k} 张`;
+            assert.ok(C.x0 >= 0 && C.x1 <= W && C.y1 <= H - inset, `${t}：超出屏幕`);
+            if (n > 0) assert.ok(rectsGap(C, R) >= MIN_GAP, `${t}：压到追踪栏`);
+            assert.ok(rectsGap(C, minimapRect(W)) >= MIN_GAP, `${t}：压到小地图`);
+            assert.ok(rectsGap(C, BARS_RECT) >= MIN_GAP, `${t}：压到左上状态区`);
+            if (touch) for (const b of layoutTouchButtons(W, H, inset)) assert.ok(circleRectGap(b, C) >= MIN_GAP, `${t}：压到按钮 ${b.id}`);
+            else for (const s of skillBarLayout(W, H, 3, false, inset)) assert.ok(rectsGap(C, skillRect(s)) >= MIN_GAP, `${t}：压到技能栏`);
+        }
+        // 张数已经用满：再多一张就会碰到下面的按钮或技能栏（或者已经是上限 3 张）
+        if (p.eventMax < EVENT_MAX_VISIBLE) {
+            const C = cardsRect(p, p.eventMax + 1);
+            const hit = touch
+                ? layoutTouchButtons(W, H, inset).some(b => circleRectGap(b, C) < 6)
+                : skillBarLayout(W, H, 3, false, inset).some(s => rectsGap(C, skillRect(s)) < 6) || C.y1 > H - inset - 6;
+            assert.ok(hit, `${tag}：还能多放一张却少排了`);
+        }
+    }
+    // 两个点名的屏幕（字面量）：375×667 手机 DEBUG 54 追踪 3 条时只排 2 张；1334×750 手机横屏卡片在追踪栏下面、和栏对齐，3 张
+    const small = questTrackerLayout(375, 667, true, 54, 3, false);
+    assert.deepEqual([small.mode, small.eventTop, small.areaTop, small.eventMax], ["column", 347, 347, 2]);
+    const land = questTrackerLayout(1334, 750, true, 0, 3, false);
+    assert.deepEqual([land.mode, land.areaTop, land.eventRight, land.eventW, land.eventMax], ["side", 158, 1114, 230, 3]);
+    assert.equal(land.eventTop, 320, "eventTop（onEventTop）保持 3.14 的值：右上按钮下面 + 10，组装根改接 onEventArea 之前行为不变");
+    for (const [W, H] of SCREENS) for (const touch of [false, true]) for (const inset of INSETS) for (const n of [0, 1, 3]) {
+        const p = questTrackerLayout(W, H, touch, inset, n, false);
+        if (p.mode === "column") assert.equal(p.areaTop, p.eventTop, "column 时两者相同");
+    }
+    assert.equal(questTrackerLayout(1334, 750, false, 0, 3, false).eventMax, 3, "电脑横屏 3 张");
+    assert.equal(eventCardsFit(100, 100 + 28), 1, "正好一张");
+    assert.equal(eventCardsFit(100, 100 + 28 + 6 + 27), 1, "第二张差 1 像素");
+    assert.equal(eventCardsFit(100, 100 + 28 * 2 + 6), 2);
+    assert.equal(eventCardsFit(100, 90), 1, "放不下也至少 1 张");
+    assert.equal(eventCardsFit(0, 10000), EVENT_MAX_VISIBLE);
+});
+
+test("QuestTracker.onEventArea + Toast.setEventArea：卡片按卡片区排、多出的卡片排队，区变大后补上", () => {
+    withLaya(stage => {
+        stage.width = 375; stage.height = 667;
+        const q = fakeQuests();
+        q.list.push(entry("a", 0), entry("b", 0), entry("c", 0));
+        const toast = new Toast();
+        const t = new QuestTracker(q.src, true, 54);
+        const areas: EventArea[] = [];
+        t.onEventArea = a => { areas.push(a); toast.setEventArea(a); };
+        t.refresh(true);
+        assert.deepEqual(areas.at(-1), { top: 347, right: 365, width: 320, max: 2 });
+        for (const s of ["一", "二", "三"]) toast.event(s);
+        toast.update(0.016);
+        assert.deepEqual(toast.model.events.shown.map(e => e.text), ["一", "二"], "同屏只排 2 张");
+        assert.deepEqual(toast.model.events.queue.map(e => e.text), ["三"]);
+        const cards = stage.children.filter(c => c.zOrder === UI_Z.toast)[0].children.filter(c => c.visible);
+        assert.deepEqual(cards.map(c => [c.x, c.y]), [[45, 347], [45, 381]], "右边 365、宽 320、从 347 往下");
+        // 换成横屏：卡片区变成追踪栏下面、和栏对齐，3 张
+        stage.width = 1334; stage.height = 750;
+        stage.event("resize");
+        assert.deepEqual(areas.at(-1), { top: 158, right: 1114, width: 230, max: 3 });
+        toast.update(0.016);
+        assert.deepEqual(toast.model.events.shown.map(e => e.text), ["一", "二", "三"], "区变大后排队的补上");
+        // 再变回竖屏：多出的那张（最新显示的）退回排队
+        stage.width = 375; stage.height = 667;
+        stage.event("resize");
+        assert.deepEqual(toast.model.events.shown.map(e => e.text), ["一", "二"]);
+        assert.deepEqual(toast.model.events.queue.map(e => e.text), ["三"]);
+        t.destroy();
+        toast.destroy();
+    });
+});
+
+test("QuestTracker RESIZE（3.14b ①）：舞台尺寸变了重排栏，onEventTop 跟着变；destroy 后不再响应", () => {
+    withLaya(stage => {
+        const q = fakeQuests();
+        q.list.push(entry("a", 0), entry("b", 0));
+        const t = new QuestTracker(q.src, true);
+        const tops: number[] = [];
+        t.onEventTop = y => tops.push(y);
+        t.refresh(true);
+        assert.deepEqual([t.rect.mode, t.rect.x, t.rect.y], ["side", 884, 10], "1334×750 手机横屏：小地图左边");
+        stage.width = 421.7; stage.height = 750;
+        stage.event("resize");
+        assert.equal(t.rect.mode, "column", "竖屏换到右上按钮下面");
+        near(t.rect.x + t.rect.w, 411.7, 1e-9);
+        assert.equal(t.rect.y, 281);
+        assert.equal(tops.at(-1), 281 + t.rect.h + TRACKER_TOAST_GAP);
+        const root = stage.children.find(c => c.name === "questTracker")!;
+        assert.deepEqual([root.x, root.y], [t.rect.x, 281], "节点也挪了");
+        t.destroy();
+        const n = tops.length;
+        stage.width = 1334;
+        stage.event("resize");
+        assert.equal(tops.length, n, "destroy 后不再监听 RESIZE");
+    });
+});
+
+test("距离文字（3.16）：四舍五入到 10 米，< 10 米就在附近，没有位置不显示", () => {
+    assert.equal(distanceText(480), "约 480 米");
+    assert.equal(distanceText(484.9), "约 480 米");
+    assert.equal(distanceText(485), "约 490 米");
+    assert.equal(distanceText(10), "约 10 米");
+    assert.equal(distanceText(9.99), "就在附近");
+    assert.equal(distanceText(0), "就在附近");
+    assert.equal(distanceText(-1), "");
+    assert.equal(distanceText(NaN), "");
+    assert.equal(distanceText(Infinity), "");
+    assert.equal(distanceBucket(1234), 1230);
+});
+
+test("QuestTracker 距离（3.16）：每条任务名右边显示距离，档位变了才改文字，没有位置时空着；换任务后重设", () => {
+    withLaya(() => {
+        const q = fakeQuests();
+        q.list.push(entry("a", 0), entry("b", 0, 0, 1, 4, "area"));
+        const d: Record<string, number> = { a: 483, b: -1 };
+        const t = new QuestTracker(q.src, false);
+        t.distances = { distanceOf: id => (id in d ? d[id] : -1) };
+        t.refresh(true);
+        const root = (globalThis as any).Laya.stage.children.find((c: FakeSprite) => c.name === "questTracker") as FakeSprite;
+        const dists = () => allTexts(root).filter(x => x.align === "right" && x.visible).map(x => x.text);
+        assert.deepEqual(dists(), ["约 480 米", ""]);
+        // 文字对象被赋值的次数：同一档不重复赋值
+        const texts = allTexts(root).filter(x => x.align === "right");
+        let sets = 0;
+        for (const x of texts) {
+            let v = x.text;
+            Object.defineProperty(x, "text", { get: () => v, set: nv => { sets++; v = nv; } });
+        }
+        for (let i = 0; i < 20; i++) { d.a = 481 + i * 0.1; t.updateDistances(); }
+        assert.equal(sets, 0, "还在 480 档：不改文字");
+        d.a = 6;
+        t.updateDistances();
+        assert.equal(sets, 1);
+        assert.deepEqual(dists(), ["就在附近", ""]);
+        d.b = 1500;
+        t.updateDistances();
+        assert.deepEqual(dists(), ["就在附近", "约 1500 米"]);
+        // 第一条完成移出：b 挪到第一行，距离跟着 b
+        q.list.shift(); q.done.add("a");
+        t.refresh();
+        assert.deepEqual(dists(), ["约 1500 米"]);
+        t.toggle();
+        assert.deepEqual(dists(), [], "折叠后不显示");
+        t.destroy();
+    });
 });
 
 test("追踪栏布局：电脑和手机竖屏在小地图（按钮）下面靠右；手机横屏换到小地图左边；放不下时少显示", () => {

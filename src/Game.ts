@@ -58,6 +58,7 @@ import { SaveNotices } from "./game/SaveNotices";
 import { SfxRouter } from "./game/SfxRouter";
 import { SeenDialogs } from "./game/quest/SeenDialogs";
 import { QuestManager } from "./game/quest/QuestManager";
+import { QuestGuide } from "./game/quest/QuestGuide";
 import { Abilities } from "./game/world/Abilities";
 import { LockSpots } from "./game/world/LockSpots";
 import { CellEdits } from "./game/world/CellEdits";
@@ -70,7 +71,7 @@ import { DamageText } from "./ui/DamageText";
 import { HitDirection } from "./ui/HitDirection";
 import { Hud } from "./ui/Hud";
 import { HurtFlash } from "./ui/HurtFlash";
-import { destroyUiLayers } from "./ui/Layers";
+import { destroyUiLayers, uiLayer } from "./ui/Layers";
 import { Minimap } from "./ui/Minimap";
 import { PlayerBars } from "./ui/PlayerBars";
 import { SkillBarHud } from "./ui/SkillBarHud";
@@ -175,6 +176,8 @@ export class Game {
     private quests: QuestManager;
     /** 任务追踪栏（3.14）：右侧，最多 3 条，点标题折叠 */
     private tracker: QuestTracker | null = null;
+    /** 任务指引（3.16）：追踪任务的目标位置和距离、NPC 头顶感叹号。不做一键前往（计划修订 #105） */
+    private guide: QuestGuide;
     /** 首领血条（3.14）：顶部中间，打首领时出现 */
     private bossBar: BossBar;
     /** 当前对话的 NPC id（dialogAction 事件用） */
@@ -294,7 +297,7 @@ export class Game {
         const blocked = (x: number, y: number) =>
             (!!this.debugPanel && this.debugPanel.hitTestPoint(x, y)) || (!!this.tracker && this.tracker.hitTest(x, y));
         if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight());
-        // 事件卡片的顶边由任务栏决定（3.14：排在任务栏下面，任务栏自己监听 RESIZE 并回调 onEventTop）
+        // 事件卡片的位置由任务栏决定（3.14b：排在任务栏下面，任务栏自己监听 RESIZE 并回调 onEventArea）
         this.input = new InputMap(INPUT_BINDINGS, this.touch);
         // 触屏笔记本（1.11，规则 A）：第一次手指触摸时提示操作方式
         this.input.onFirstTouch = () => this.toast.event("检测到触屏：轻点地面寻路、点树砍树");
@@ -408,7 +411,8 @@ export class Game {
         this.input.bind("element", this, () => this.combat.cycleElement());
         this.combat.onElementChanged = id => this.toast.event(id === "none" ? "无元素" : `${id === "wind" ? "风" : "火"}元素`);
         // NPC（3.7）：场景里摆的。interact 靠近 NPC 时交谈，否则砍树（PlayerInput 每帧问 talk）
-        this.npcs = new NpcManager(scene, TownCollector.collectNpcs(scene));
+        const npcSpawns = TownCollector.collectNpcs(scene);
+        this.npcs = new NpcManager(scene, npcSpawns);
         // 交谈（3.8 集成说明第 4 条）：先读任务对话再发 talk，否则这一步已经完成，dialogFor 会返回下一步的对话
         this.playerInput.talk = () => {
             const n = this.npcs.nearest;
@@ -478,12 +482,31 @@ export class Game {
         // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
         const inset = RenderDebugPanel.reservedHeight();
         this.tracker = new QuestTracker(this.quests, !!this.touch, inset);
-        this.tracker.onEventTop = y => this.toast.setEventTop(y);
-        this.tracker.refresh(true);
+        // 提示卡片区（3.14b）：顶边、右边、宽度和同屏张数都由任务栏按屏幕算
+        this.tracker.onEventArea = a => this.toast.setEventArea(a);
         this.bossBar = new BossBar(this.bosses, !!this.touch, inset);
-        // 任务推进、完成：刷新任务栏并出提示（不每帧刷新）
+        // 任务指引（3.16）：目标位置只在任务变化、读档后重算，距离每帧算
+        this.guide = new QuestGuide({
+            quests: this.quests, npcs: npcSpawns, lairs, spot: id => locks.byId(id), spawns: this.spawns.all,
+        });
+        this.minimap.quests = this.guide;
+        this.minimap.setLandmarks(
+            towns.all.map(t => ({ x: t.x, z: t.z, label: t.name })),
+            lairs.map(l => ({ x: l.x, z: l.z, label: BOSSES[l.bossId]?.name })),
+        );
+        this.tracker.distances = this.guide;
+        this.npcs.attachLabels(camera, uiLayer("damage"));   // 和伤害数字同层：被 HUD 盖住，鼠标穿透
+        // 顺序：guide.refresh → npcs.refreshMarks → tracker.refresh
+        const refreshGuide = () => {
+            this.guide.refresh(this.player.pos.x, this.player.pos.z);
+            this.npcs.refreshMarks(this.guide);
+        };
+        refreshGuide();
+        this.tracker.refresh(true);
+        // 任务推进、完成：刷新指引和任务栏并出提示（不每帧刷新）
         events.on("questUpdated", this, () => {
             if (!this.tracker) return;
+            refreshGuide();
             for (const c of this.tracker.refresh()) this.toast.event(questToastText(c));
         });
         // 击杀经验、升级事件（1.1）
@@ -504,7 +527,8 @@ export class Game {
         this.life.refresh();
         // 读档恢复了能力但不发 abilityGained：元素解锁按读档后的状态重算
         syncElements();
-        // 读档恢复了任务但不发 questUpdated：任务栏按读档后的状态重画（不出提示）
+        // 读档恢复了任务但不发 questUpdated：指引和任务栏按读档后的状态重画（不出提示）
+        refreshGuide();
         this.tracker.refresh(true);
         // 读档前块预热刷出的、存档里还在复活计时的怪，立即收回（2.6）
         this.monsters.purgeAfterLoad();
@@ -534,7 +558,7 @@ export class Game {
      * 12b. 伤害数字（1.3，要在镜头之后）                DamageText                   dt
      * 13. 寻路线                                        PathDebugDraw
      * 14. 小地图                                        Minimap
-     * 15. 横幅、提示（2.7a）、任务（3.8）            AreaBanner、Toast、QuestManager  dt
+     * 15. 横幅、提示（2.7a）、任务（3.8）、任务指引和距离（3.16）  AreaBanner、Toast、QuestManager、QuestGuide  dt
      * 15b. NPC（3.7，转身用真实 dt）、对话提示、手机砍树按钮改"交谈"  NpcManager、DialogPanel
      * 16. 天气                                          Weather
      * 17. HUD、状态条、受击方向（1.8）、技能栏、首领血条（3.14）  Hud、PlayerBars、HitDirection、SkillBarHud、BossBar   dt
@@ -574,6 +598,8 @@ export class Game {
         this.banner.update(dt, p.pos.x, p.pos.z);
         this.toast.update(dt);
         this.quests.update(dt, p.pos);
+        this.guide.update(p.pos.x, p.pos.z);
+        if (this.tracker) this.tracker.updateDistances();   // 距离档位没变时不改文字
         this.bagPanel.update(dt);   // 长按对比计时（真实 dt，面板关着时直接返回）
         this.npcs.update(dt, p.pos);
         this.dlg.setPrompt(this.npcs.nearest ? (this.touch ? "交谈" : "按 E 交谈") : "");
