@@ -19,6 +19,7 @@
 import { events } from "../../core/GameEvents";
 import { ElementResist, isElemental, resistMul } from "../../data/Elements";
 import { PERFECT_SHOT_MUL } from "../../data/Projectile";
+import { critRateWith } from "../../data/DayNight";
 import type { Vec2 } from "../../core/Types";
 import type { ArrowTarget, DamageResolver, ShotInfo } from "../../world/Targets";
 import type { PlayerShot } from "../actors/Charge";
@@ -79,6 +80,13 @@ export class CombatRules {
     private attacker: Stats;
     /** 元素状态（3.4）：组装根设为 ElementStatus。为 null 时没有风蚀增伤，其余照常 */
     status: CombatStatus | null = null;
+    /**
+     * 主角暴击率的额外加成（任务 4.1，设计 07 §3.2 黄昏"残阳"暴击率 +5%）：组装根设为 DayNight.critBonus，每箭现读。
+     * 为 null 或返回 0 时和 4.1 之前一样。加完不超过暴击率上限（data/DayNight 的 critRateWith）。只影响箭伤（燃烧跳伤、反应伤害不暴击）
+     */
+    critBonus: (() => number) | null = null;
+    /** 加了暴击率的主角属性（复用一个对象，不每箭 new） */
+    private boosted: Stats = null;
 
     /** @param stats 主角当前属性（组装根给 () => recalc(等级, 身上装备)，任务 2.2） */
     constructor(private player: CombatPlayer, private monsters: CombatMonsters, shooter: CombatShooter, private stats: StatsSource) {
@@ -106,7 +114,7 @@ export class CombatRules {
         if (!def) return { amount: 1, crit: false };
         const elemental = isElemental(shot.element);
         const r = calc({
-            attacker: this.attacker,
+            attacker: this.attackerWithBonus(),
             defender: def,
             side: "playerHitsMonster",
             rand: Math.random,
@@ -118,6 +126,16 @@ export class CombatRules {
         });
         return { amount: r.amount, crit: r.crit };
     };
+
+    /** 箭伤用的主角属性：有暴击率加成时是带加成的副本，否则就是 attacker */
+    private attackerWithBonus(): Stats {
+        const bonus = this.critBonus ? this.critBonus() : 0;
+        if (!(bonus > 0)) return this.attacker;
+        const b = this.boosted || (this.boosted = { ...this.attacker });
+        Object.assign(b, this.attacker);
+        b.critRate = critRateWith(this.attacker.critRate, bonus);
+        return b;
+    }
 
     /**
      * 元素的附带伤害（燃烧跳伤、反应伤害；注入 ElementStatus.resolver）：

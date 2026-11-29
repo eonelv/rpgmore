@@ -58,6 +58,7 @@ import { groundY } from "../../world/WorldGen";
 import { calc } from "../combat/Damage";
 import type { HitReactor } from "../combat/HitFeedback";
 import { Stats, monsterStats, playerStats } from "../combat/Stats";
+import type { MonsterTier } from "../../data/Balance";
 import { Monster, MonsterModel, createMonsterModel, makeMat } from "./Monster";
 import { ChunkSpawnGate } from "./MonsterBrain";
 import { ChaseDirector, MonsterPlayerState } from "./MonsterControl";
@@ -377,9 +378,17 @@ export class MonsterManager implements TargetSource {
         }
     }
 
+    /**
+     * 怪物攻击倍数（任务 4.1，设计 07 §3.2"夜晚普通怪攻击 +15%"）：组装根设为 DayNight.monsterAtkMul，按怪物档次现读。
+     * 为 null 时倍数 1（和 4.1 之前一样）。乘在技能倍率上（等价于攻击 × 倍数），扑咬、冲锋、自爆、投石都经过 attackDamage
+     */
+    monsterAtkMul: ((tier: MonsterTier | undefined) => number) | null = null;
+
     /** 怪物打主角的伤害（设计 02 §4，怪打玩家）。随机数用于暴击和 ±5% 浮动（实现计划 §3.1 第 1 条允许） */
     attackDamage(m: Monster): number {
-        return calc({ attacker: m.stats, defender: this.defender, side: "monsterHitsPlayer", rand: Math.random }).amount;
+        const mul = this.monsterAtkMul ? this.monsterAtkMul(m.stats.tier) : 1;
+        if (mul === 1) return calc({ attacker: m.stats, defender: this.defender, side: "monsterHitsPlayer", rand: Math.random }).amount;
+        return calc({ attacker: m.stats, defender: this.defender, side: "monsterHitsPlayer", rand: Math.random, skillMul: mul }).amount;
     }
 
     private bite(m: Monster) {

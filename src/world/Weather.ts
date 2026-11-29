@@ -325,7 +325,25 @@ function groundAt(x: number, z: number): number {
 
 // ---------------- 天气 ----------------
 
+/**
+ * 时段光照系数（任务 4.1，设计 07 §3.1、§7"目标值 = 地貌参数 × … × 时段系数"）：由 world/DayNight 每帧更新，组装根注入 Weather.lighting。
+ * 乘在地貌目标值上，再照常按 SMOOTH_T 平滑。
+ */
+export interface WeatherLighting {
+    /** 环境光倍数 */
+    ambientMul: number;
+    /** 雾色（背景色）RGB 倍数，乘完超过 1 的截到 1 */
+    fogTint: [number, number, number];
+    /** 雾起始距离倍数 */
+    fogStartMul: number;
+}
+
 export class Weather {
+    /**
+     * 时段光照系数（任务 4.1）。null = 不乘（和 4.1 之前一样）；白天的系数全是 1，输出也和 null 一样。
+     * 每帧现读，DayNight 原地改这个对象即可
+     */
+    lighting: WeatherLighting | null = null;
     /** 天气粒子开关（DEBUG 面板里的按钮） */
     particlesOn = true;
     private layers: Record<KindName, Layer>;
@@ -367,6 +385,14 @@ export class Weather {
         const tg = this.target;
         tg[0] = w[WP.FogR]; tg[1] = w[WP.FogG]; tg[2] = w[WP.FogB]; tg[3] = w[WP.FogStart]; tg[4] = w[WP.FogRange];
         tg[5] = w[WP.AmbR]; tg[6] = w[WP.AmbG]; tg[7] = w[WP.AmbB];
+        // 时段系数（4.1）：只改目标值，平滑、雨沙变暗照旧
+        const lt = this.lighting;
+        if (lt) {
+            const ft = lt.fogTint;
+            for (let i = 0; i < 3; i++) if (ft[i] !== 1) { const v = tg[i] * ft[i]; tg[i] = v > 1 ? 1 : v; }   // 倍数是 1 的分量原样不动
+            tg[3] *= lt.fogStartMul;
+            tg[5] *= lt.ambientMul; tg[6] *= lt.ambientMul; tg[7] *= lt.ambientMul;
+        }
         // 阵发：慢变噪声超过阈值的时候才有（阵雨约 40 秒、阵沙约 30 秒一个起伏）
         const rainGust = Math.max(0, (valueNoise(t / 40, 0.5, SEED + 6100) - 0.55) / 0.45);
         const dustGust = Math.max(0, (valueNoise(t / 30, 3.5, SEED + 6200) - 0.5) / 0.5);

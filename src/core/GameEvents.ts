@@ -70,6 +70,14 @@ export interface EventMap {
     questUpdated: { questId: string; step: number; done: boolean };
     /** 对话选项触发的动作（组装根把 DialogPanel.onAction 转成事件，3.8 监听）。id 是 data/Dialogs 里选项的 action */
     dialogAction: { id: string; npcId: string };
+
+    // ── 阶段 4 ──
+    /**
+     * 时段变了（4.1 DayNight 发）：period 是现在的时段（清晨 dawn、白天 day、黄昏 dusk、夜晚 night，同 GameClock 的 DayPhase）；
+     * prev 是上一个时段，开局或读档后第一帧为 null（监听方据此区分"切换"和"初始状态"，例如音乐不做淡入、不出提示）。
+     * 跳过时间一下跨几个时段也只发一次
+     */
+    timeOfDay: { period: "dawn" | "day" | "dusk" | "night"; prev: "dawn" | "day" | "dusk" | "night" | null };
 }
 
 /** 一个监听记录 */

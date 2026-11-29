@@ -37,6 +37,11 @@ export const MOON_CHANGE_HOUR = 12;
 /** 时段：清晨 5–8 / 白天 8–17 / 黄昏 17–19 / 夜晚 19–5 */
 export type DayPhase = "dawn" | "day" | "dusk" | "night";
 
+/** 休息能跳到的时刻（设计 07 §3"跳到下一个清晨、正午、黄昏或午夜"，任务 4.1；休息的 UI 和交互在 4.5 家园） */
+export type RestTarget = "dawn" | "noon" | "dusk" | "midnight";
+/** 各休息时刻对应的游戏小时：清晨、黄昏取时段开始，正午 12:00，午夜 0:00 */
+export const REST_HOURS: Readonly<Record<RestTarget, number>> = { dawn: DAWN_START, noon: 12, dusk: DUSK_START, midnight: 0 };
+
 /** 由小时（0–24）得到时段 */
 export function phaseOf(hour: number): DayPhase {
     if (hour >= DAWN_START && hour < DAY_START) return "dawn";
@@ -100,6 +105,15 @@ export class GameClock implements Persistent<GameClockSave> {
         if (d <= 0) d += REAL_SECONDS_PER_DAY;
         this.seconds += d;
         return d;
+    }
+
+    /**
+     * 休息：跳到下一个清晨、正午、黄昏或午夜（任务 4.1，复用 skipTo）。正好处在该时刻时跳一整天。返回跳过的现实秒数。
+     * 不认识的参数返回 0、不改时间
+     */
+    skipToNext(target: RestTarget): number {
+        const h = REST_HOURS[target];
+        return h === undefined ? 0 : this.skipTo(h);
     }
 
     /** DEBUG 读数，例如 "第 3 天 07:30 清晨 月相 2" */

@@ -106,6 +106,7 @@ import { ArrowManager, ParticlePool, RockManager } from "./world/Projectiles";
 import { SpawnRegistry } from "./world/Spawns";
 import { loadWaterShader } from "./world/WaterShader";
 import { Weather } from "./world/Weather";
+import { DayNight } from "./world/DayNight";
 import { SEED } from "./world/WorldConfig";
 import { groundY, setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
 import { TownRegistry } from "./world/Towns";
@@ -155,6 +156,8 @@ export class Game {
     /** 存档状态 → 玩家提示（2.4 集成说明第 3 条） */
     private saveNotices: SaveNotices;
     private weather: Weather;
+    /** 昼夜（4.1）：时段光照、太阳和月光、夜晚柔光、夜晚怪物 +15%、黄昏暴击 +5% */
+    private dayNight: DayNight;
     private chunks: ChunkManager;
     private monsters: MonsterManager;
     private particles: ParticlePool;
@@ -221,6 +224,7 @@ export class Game {
     private unregisterTime: () => void = () => { };
     private unregisterSkip: () => void = () => { };
     private unregisterArea: () => void = () => { };
+    private unregisterDayNight: () => void = () => { };
     /** 跳过时间开关是否开着（计划修订 #93 ④） */
     private skipTimeOn: () => boolean = () => false;
     private unregisterQuality: () => void = () => { };
@@ -243,6 +247,15 @@ export class Game {
         // 雾色、雾距离、环境光每帧由 Weather 按主角所在的地貌设置
         camera.clearFlag = Laya.CameraClearFlags.SolidColor;
         this.weather = new Weather(scene, camera);
+        // 昼夜（4.1）：光照系数乘在天气的地貌目标值上；平行光改由时钟驱动（东升西落、夜晚月光）
+        this.dayNight = new DayNight(this.clock);
+        this.weather.lighting = this.dayNight.lighting;
+        const sunNode = scene.getChildByName("Direction Light") as Laya.Sprite3D;
+        const sun = sunNode ? sunNode.getComponent(Laya.DirectionLightCom) : null;
+        if (sunNode && sun) this.dayNight.attachSun(sunNode, sun);
+        else console.warn("DayNight: 找不到 Direction Light，没有太阳旋转和月光");
+        this.dayNight.attachGlow(scene);
+        this.dayNight.onPeriodChanged = (period, prev) => events.emit("timeOfDay", { period, prev });
         camera.farPlane = 200;
         // 多重采样抗锯齿：不开的话模型边缘和小细节是一格格的锯齿。
         // 手机上关掉：多一个全屏的多重采样缓冲和一次解析，叶子的 alpha 裁切在多重采样下也更费
@@ -292,7 +305,8 @@ export class Game {
         // 主角的 WASD 移动和寻路带能力（游泳等，计划修订 #98 ③）；怪物不带
         this.player.abilities = () => this.abilities.mask();
         this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
-        // 先按出生点的地貌设好雾和环境光（不做时间过渡）
+        // 先按出生点的地貌和时段设好雾和环境光（不做时间过渡）
+        this.dayNight.update(this.player.pos.x, this.player.centerY, this.player.pos.z);
         this.weather.update(0, this.player.pos.x, this.player.pos.z);
 
         this.pathDraw = new PathDebugDraw(scene);
@@ -353,6 +367,9 @@ export class Game {
         this.rules.status = this.status;
         this.arrows.resolver = this.rules.resolveArrow;
         this.monsters.onWindup = t => this.rules.warnIncoming(t);
+        // 昼夜对战斗（4.1）：夜晚普通怪攻击 +15%，黄昏主角暴击率 +5%（都现读时钟）
+        this.monsters.monsterAtkMul = this.dayNight.monsterAtkMul;
+        this.rules.critBonus = this.dayNight.critBonus;
         // 首领（3.6）：本体和召唤物通过 registerTarget 进 monsters.targets，箭、元素、命中反馈不用另接
         this.bosses = new BossController({
             scene, nav: this.nav, paths: this.paths, host: this.monsters, player: this.player, lairs,
@@ -623,6 +640,7 @@ export class Game {
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
+        this.unregisterDayNight = registerReadout("昼夜", () => this.dayNight.describe());
         this.unregisterArea = registerReadout("区域等级", () => describeAreaLevel(this.player.pos.x, this.player.pos.z));
         // 跳过时间（计划修订 #93 ④）：开着时每帧再推进 60 倍真实 dt，现实 1 秒 = 游戏 1 分钟。只影响游戏时钟，不影响玩法 dt
         let skipTime = false;
@@ -671,7 +689,7 @@ export class Game {
      * 14. 小地图                                        Minimap
      * 15. 横幅、提示（2.7a）、任务（3.8）、任务指引和距离（3.16）  AreaBanner、Toast、QuestManager、QuestGuide  dt
      * 15b. NPC（3.7，转身用真实 dt）、对话提示、手机砍树按钮改"交谈"  NpcManager、DialogPanel
-     * 16. 天气                                          Weather
+     * 16. 昼夜光照（4.1）、天气                          DayNight、Weather
      * 17. HUD、状态条、受击方向（1.8）、技能栏、首领血条（3.14）、引导和提示（3.10）  Hud、PlayerBars、HitDirection、SkillBarHud、BossBar、TutorialManager（gdt）、Hint、MajorBanner、CastBar   dt
      * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）；存档计时 AutoSave.tick（2.4）、刷怪点和首领复活计时   dt
      * 1.3 新增：帧开头 TimeScale.tick；伤害数字放在镜头之后（投影要用这一帧镜头的最终位置，含震动）。
@@ -718,6 +736,7 @@ export class Game {
         this.npcs.update(dt, p.pos);
         this.dlg.setPrompt(this.npcs.nearest ? (this.touch ? "交谈" : "按 E 交谈") : "");
         if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : "砍树");
+        this.dayNight.update(p.pos.x, p.centerY, p.pos.z);   // 用上一帧推进后的时钟，晚一帧无所谓
         this.weather.update(dt, p.pos.x, p.pos.z);
         this.hud.update(dt);
         this.playerBars.update(dt);
@@ -753,6 +772,8 @@ export class Game {
         this.unregisterTime();
         this.unregisterSkip();
         this.unregisterArea();
+        this.unregisterDayNight();
+        this.dayNight?.destroy();
         this.unregisterQuality();
         this.xpRewards?.destroy();
         this.sfx?.destroy();
