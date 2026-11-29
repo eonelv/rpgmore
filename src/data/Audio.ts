@@ -13,6 +13,7 @@
  * delay/dur/attack/decay/release 单位秒，gain 是本层混合音量。音色未试听，参数需要在 IDE 里听过后再调。
  */
 import type { SfxDef } from "../core/Audio";
+import type { MusicDef } from "../core/Music";
 
 /** 第一批音效的 ID */
 export type SfxId =
@@ -198,3 +199,76 @@ export const SFX_LIST: readonly SfxEntry[] = [
         },
     },
 ];
+
+// ═════════════════════════ 音乐（任务 4.10，设计 22 §4.1，素材需求 S4 §8 的 M1–M5） ═════════════════════════
+//
+// 音乐不进 SFX_LIST：core/Audio 的 play() 不循环、整首解码（2 分钟立体声约 42 MB），音乐由 core/Music 流式播放。
+// 文件路径相对资源根（assets/），即 assets/audio/music/bgm_changfeng.ogg 的 URL 是 "audio/music/bgm_changfeng.ogg"；
+// 运行时由组装根传给 Music 的 resolveUrl 换成最终地址。文件不存在时播放器只警告一次并静音该曲。
+// 所有曲目都是整首无缝循环（S4 §8：0:00.000 到文件末尾），所以没有循环起点、终点字段；以后有前奏的曲子再加。
+
+/** 第一批音乐的 ID（S4 §10 第 4 条的建议 ID） */
+export type MusicId = "bgmChangfeng" | "bgmChifeng" | "bgmCombatLayer" | "bgmBossRegion" | "bgmHome";
+
+/** 一行音乐清单，id 限定为 MusicId */
+export interface MusicEntry extends MusicDef {
+    readonly id: MusicId;
+}
+
+/** 音乐文件的目录（相对资源根） */
+const MUSIC_DIR = "audio/music/";
+
+/** 按文件基名生成 ogg、m4a 两个路径 */
+function music(id: MusicId, base: string, volume: number): MusicEntry {
+    return { id, ogg: `${MUSIC_DIR}${base}.ogg`, m4a: `${MUSIC_DIR}${base}.m4a`, volume, loop: true };
+}
+
+/**
+ * 音乐清单。volume 是默认音量（0~1），最终音量 = master × music 分组 × volume × 淡入淡出 × 夜晚 × 雨天。
+ * 素材都按 −16 LUFS 交付，所以探索曲先给同一个值；战斗层按 S4 的建议从 0.6 起试。都未试听，素材到位后在 IDE 里听过再调
+ */
+export const MUSIC_LIST: readonly MusicEntry[] = [
+    music("bgmChangfeng", "bgm_changfeng", 0.7),     // M1 长风原（平原地貌）探索
+    music("bgmChifeng", "bgm_chifeng", 0.7),         // M2 赤枫丘（秋丘地貌）探索
+    music("bgmCombatLayer", "bgm_combat_layer", 0.6), // M3 战斗层：只有打击乐，叠加在探索曲上
+    music("bgmBossRegion", "bgm_boss_region", 0.75), // M4 区域首领战：替换探索曲
+    music("bgmHome", "bgm_home", 0.7),               // M5 家园
+];
+
+/**
+ * 地貌 → 区域曲（下标是 world/Biome 的 Biome 编号，长度 = BIOME_COUNT 14）。
+ * 删减方案（计划修订 #112）：区域曲按地貌共用，同一地貌的区域和外圈单元用同一首。
+ * 第一批只有长风原、赤枫丘两首：平原 → bgmChangfeng，秋色丘陵 → bgmChifeng；
+ * 其余地貌的曲子随对应区域的阶段补，**现在先回退到 bgmChangfeng**（有曲子后改这一张表即可）。
+ * data 不能 import world，所以这里按编号写，tools/test/music.test.ts 核对下标和 Biome 常量一致
+ */
+export const REGION_MUSIC_BY_BIOME: readonly MusicId[] = [
+    "bgmChangfeng", // 0 平原（长风原）
+    "bgmChangfeng", // 1 湖泊（明月湖）：回退
+    "bgmChangfeng", // 2 高山（苍龙岭）：回退
+    "bgmChangfeng", // 3 密林（迷雾林）：回退
+    "bgmChangfeng", // 4 山谷（栖霞谷）：回退
+    "bgmChangfeng", // 5 荒原（落日原）：回退
+    "bgmChangfeng", // 6 石林（乱石林）：回退
+    "bgmChifeng",   // 7 秋色丘陵（赤枫丘）
+    "bgmChangfeng", // 8 沼泽（落星泽）：回退
+    "bgmChangfeng", // 9 北域：回退
+    "bgmChangfeng", // 10 东域：回退
+    "bgmChangfeng", // 11 南域：回退
+    "bgmChangfeng", // 12 西域：回退
+    "bgmChangfeng", // 13 界山：回退
+];
+
+/** 地貌编号不在表里（越界、NaN）时用的区域曲 */
+export const DEFAULT_REGION_MUSIC: MusicId = "bgmChangfeng";
+/** 首领战替换探索曲（第一批只有区域首领一首，域首领、守关首领、单元首领以后补） */
+export const BOSS_MUSIC: MusicId = "bgmBossRegion";
+/** 家园曲（家园 4.5 才有，MusicRouter 留了注入点） */
+export const HOME_MUSIC: MusicId = "bgmHome";
+/** 战斗层：叠加在探索曲上 */
+export const COMBAT_LAYER_MUSIC: MusicId = "bgmCombatLayer";
+
+/** 雨天音乐音量倍数（设计 22 §4.1"降低音乐音量 20%"） */
+export const MUSIC_RAIN_MUL = 0.8;
+/** 区域曲切换的滞回距离（米）：离开原区域最后一个点这么远才切，交界处来回走不会反复切 */
+export const MUSIC_AREA_HYSTERESIS = 20;

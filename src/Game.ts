@@ -19,7 +19,9 @@ import { events } from "./core/GameEvents";
 import { InputMap } from "./core/InputMap";
 import { quality } from "./core/Quality";
 import { TimeScale } from "./core/TimeScale";
-import { SFX_LIST } from "./data/Audio";
+import { MUSIC_LIST, SFX_LIST } from "./data/Audio";
+import { Music } from "./core/Music";
+import { MusicRouter } from "./game/MusicRouter";
 import { INPUT_BINDINGS, TouchButtonId } from "./data/Input";
 import { ABILITIES } from "./data/Abilities";
 import { BOSSES } from "./data/Bosses";
@@ -142,6 +144,9 @@ export class Game {
     /** 音频（1.9）和事件 → 音效（批次 C） */
     private audio: AudioSystem;
     private sfx: SfxRouter;
+    /** 音乐（4.10）：流式播放、交叉淡入、战斗层、夜晚效果；路由决定现在放什么 */
+    private music: Music;
+    private musicRouter: MusicRouter;
     /** 状态条、受击方向（1.8） */
     private playerBars: PlayerBars;
     private hitDir: HitDirection;
@@ -243,6 +248,8 @@ export class Game {
         // 画质档位（1.10a）：各同屏上限按档位取值；这里立即检测并注册 DEBUG 读数
         this.unregisterQuality = quality.init();
         this.sfx = new SfxRouter(this.audio);
+        // 音乐（4.10）：自己监听手势解锁；文件缺失时每首只警告一次
+        this.music = new Music(MUSIC_LIST, this.audio, { resolveUrl: p => Laya.URL.formatURL(p) });
         // 雾和背景同色，远处的块在雾中淡入，看不到加载边界。
         // 雾色、雾距离、环境光每帧由 Weather 按主角所在的地貌设置
         camera.clearFlag = Laya.CameraClearFlags.SolidColor;
@@ -637,6 +644,13 @@ export class Game {
             this.input.bind(a, this, () => this.tutorial.action(a));
         }
         this.saves.register(this.tutorial);
+        // 音乐路由（4.10）：要在 bosses、life 之后创建。DayNight 开局那次 timeOfDay 已经发过，这里按当前时段手动设一次
+        this.musicRouter = new MusicRouter({
+            music: this.music, pos: this.player.pos,
+            bossActive: () => !!this.bosses.active,
+            inCombat: () => !this.life.outOfCombat,
+        });
+        this.musicRouter.setNight(this.clock.phase === "night");
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
@@ -656,6 +670,8 @@ export class Game {
         this.life.refresh();
         // 读档恢复了能力但不发 abilityGained：元素解锁按读档后的状态重算
         syncElements();
+        // 读档恢复了时钟但 DayNight 的第一次 timeOfDay 在读档之前：音乐按读档后的时段重设
+        this.musicRouter.setNight(this.clock.phase === "night");
         // 读档恢复了任务但不发 questUpdated：指引和任务栏按读档后的状态重画（不出提示）
         refreshGuide();
         this.tracker.refresh(true);
@@ -689,7 +705,7 @@ export class Game {
      * 14. 小地图                                        Minimap
      * 15. 横幅、提示（2.7a）、任务（3.8）、任务指引和距离（3.16）  AreaBanner、Toast、QuestManager、QuestGuide  dt
      * 15b. NPC（3.7，转身用真实 dt）、对话提示、手机砍树按钮改"交谈"  NpcManager、DialogPanel
-     * 16. 昼夜光照（4.1）、天气                          DayNight、Weather
+     * 16. 昼夜光照（4.1）、天气、音乐（4.10）             DayNight、Weather、MusicRouter、Music   dt
      * 17. HUD、状态条、受击方向（1.8）、技能栏、首领血条（3.14）、引导和提示（3.10）  Hud、PlayerBars、HitDirection、SkillBarHud、BossBar、TutorialManager（gdt）、Hint、MajorBanner、CastBar   dt
      * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）；存档计时 AutoSave.tick（2.4）、刷怪点和首领复活计时   dt
      * 1.3 新增：帧开头 TimeScale.tick；伤害数字放在镜头之后（投影要用这一帧镜头的最终位置，含震动）。
@@ -738,6 +754,8 @@ export class Game {
         if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : "砍树");
         this.dayNight.update(p.pos.x, p.centerY, p.pos.z);   // 用上一帧推进后的时钟，晚一帧无所谓
         this.weather.update(dt, p.pos.x, p.pos.z);
+        this.musicRouter.update();   // 音乐（4.10）：区域、首领、战斗层、夜晚
+        this.music.update(dt);
         this.hud.update(dt);
         this.playerBars.update(dt);
         this.hitDir.update(dt);
@@ -777,6 +795,8 @@ export class Game {
         this.unregisterQuality();
         this.xpRewards?.destroy();
         this.sfx?.destroy();
+        this.musicRouter?.destroy();
+        this.music?.destroy();
         this.audio?.destroy();
         this.life?.destroy();
         this.deathMarkerView?.destroy();

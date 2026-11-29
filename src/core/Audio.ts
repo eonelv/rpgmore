@@ -340,6 +340,19 @@ export class AudioSystem {
         return this.entries.has(id);
     }
 
+    /**
+     * AudioContext（任务 4.10 加：core/Music 把音乐接进同一个音频图）。还没解锁创建、没有 WebAudio、已销毁时为 null。
+     * 只读用途：调用方不要 close / suspend 它
+     */
+    get context(): AudioContext | null {
+        return this.ctx;
+    }
+
+    /** 分组的输入节点（任务 4.10 加：音乐接到 "music" 分组，受 master × music 音量控制）。还没创建时为 null */
+    groupInput(group: SfxGroup): AudioNode | null {
+        return this.groups[group];
+    }
+
     /** DEBUG 读数 */
     describe(): string {
         const s = this.stats;
