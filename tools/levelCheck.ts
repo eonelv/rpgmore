@@ -20,6 +20,9 @@
  *    聚落 TOWN_WAYSTONE 里写了的聚落（十里亭驿、枫林村）圈里必须有一个。场景里一个风铃石都没有时只记一条注（等 .meta）
  * 8. 观天石（4.2）：编号唯一；在 scene/layout311.ts 记的小地名；中心可走；从出生点不带能力走得到；离 NPC、风铃石 ≥ WAYSTONE_NPC_GAP_MIN；
  *    聚落 TOWN_WEATHER_STONE（十里亭驿、枫林村）圈里各一块。场景里一块都没有时只记一条注（等 .meta）
+ * 9. 稀有素材点（4.3）：编号唯一；素材在素材表里且是稀有素材；天气、时段是合法值且至少有一项；在 scene/layout311.ts 记的小地名；
+ *    半径内全部可走；从出生点不带能力走得到；离 NPC、风铃石、观天石 ≥ WAYSTONE_NPC_GAP_MIN；不在巢穴圈里。
+ *    场景里一个都没有时只记一条注（等 .meta）
  *
  * 只读 Scene.ls，不经过编辑器组件；组件属性等于缺省值时 Laya 不写进文件，这里按编辑器组件的字段初值补（DEFAULTS）。
  */
@@ -38,8 +41,10 @@ import { TownInfo, TownRegistry } from "../src/world/Towns.ts";
 import { CELL, Cell, isWalkableFor, isWalkableKind } from "../src/world/WorldConfig.ts";
 import { setChunkStamp, spawnWorldPoint } from "../src/world/WorldGen.ts";
 import { parseScene } from "./lockAudit.ts";
-import { LOCK_LAYOUT, SPAWN_LAYOUT, WAYSTONE_LAYOUT, WEATHER_STONE_LAYOUT } from "./scene/layout311.ts";
-import { WEATHER_STONE_DEFAULTS, WeatherStoneInfo } from "../src/data/Weather.ts";
+import { LOCK_LAYOUT, RESOURCE_POINT_LAYOUT, SPAWN_LAYOUT, WAYSTONE_LAYOUT, WEATHER_STONE_LAYOUT } from "./scene/layout311.ts";
+import { WEATHER_IDS, WEATHER_STONE_DEFAULTS, WeatherStoneInfo } from "../src/data/Weather.ts";
+import { MATERIALS } from "../src/data/Materials.ts";
+import { RESOURCE_POINT_DEFAULTS, RarePointInfo } from "../src/data/World.ts";
 import { WAYSTONES_PER_AREA, WAYSTONE_DEFAULTS, WAYSTONE_INTERACT_RANGE, WAYSTONE_REFILL_RANGE, WaystoneInfo } from "../src/data/Explore.ts";
 
 /** NPC 之间的最小间距（米） */
@@ -97,6 +102,8 @@ export interface LevelContent {
     waystones: WaystoneInfo[];
     /** 观天石（4.2） */
     weatherStones: WeatherStoneInfo[];
+    /** 稀有素材点（4.3） */
+    rarePoints: RarePointInfo[];
     warnings: string[];
 }
 
@@ -113,7 +120,7 @@ const num = (v: unknown, d: number) => typeof v === "number" && isFinite(v) ? v 
 /** 解析场景：锁点、聚落用 lockAudit 的 parseScene（同一套缺省值），NPC、巢穴、刷怪点在这里读 */
 export function parseLevel(text: string): LevelContent {
     const base = parseScene(text);
-    const out: LevelContent = { towns: base.towns, spots: base.spots, npcs: [], lairs: [], spawns: [], waystones: [], weatherStones: [], warnings: [...base.warnings] };
+    const out: LevelContent = { towns: base.towns, spots: base.spots, npcs: [], lairs: [], spawns: [], waystones: [], weatherStones: [], rarePoints: [], warnings: [...base.warnings] };
     const walk = (n: SceneNode, px: number, pz: number) => {
         const x = px + num(n.transform?.localPosition?.x, 0), z = pz + num(n.transform?.localPosition?.z, 0);
         const name = n.name ?? "";
@@ -133,6 +140,13 @@ export function parseLevel(text: string): LevelContent {
                 // 编号为空用节点名、名字为空用编号（和 editor/WeatherStonePoint.toInfo 一致）
                 const id = str(c.stoneId, WEATHER_STONE_DEFAULTS.stoneId) || name;
                 out.weatherStones.push({ id, name: str(c.stoneName, WEATHER_STONE_DEFAULTS.stoneName) || id, x, z });
+            } else if (sp.endsWith("editor/ResourcePoint.ts")) {
+                // 编号为空用节点名（和 editor/ResourcePoint.toInfo 一致）
+                const D = RESOURCE_POINT_DEFAULTS;
+                out.rarePoints.push({
+                    id: str(c.pointId, D.pointId) || name, materialId: str(c.materialId, D.materialId),
+                    weather: str(c.weather, D.weather), period: str(c.period, D.period), radius: Math.max(1, num(c.radius, D.radius)), x, z,
+                });
             } else if (sp.endsWith("editor/SpawnPoint.ts")) {
                 out.spawns.push({
                     id: name, kind: str(c.kind, DEFAULTS.spawn.kind), x, z,
@@ -466,6 +480,34 @@ export function checkLevel(text: string): LevelResult {
             notes.push("场景里还没有观天石（4.2：等 IDE 生成 WeatherStonePoint.ts.meta 后跑 layout311 --write）");
         }
 
+        // ── 稀有素材点（4.3） ──
+        const rpN = count(c.rarePoints, r => r.id);
+        for (const [id, n] of rpN) if (n > 1 || !id) errors.push(`稀有素材点编号 "${id}" 重复或为空（${n} 个）`);
+        const rpPlace = new Map(RESOURCE_POINT_LAYOUT.map(e => [String(e.props.pointId), e.place]));
+        const PERIODS = ["", "dawn", "day", "dusk", "night"];
+        for (const r of c.rarePoints) {
+            const m = MATERIALS[r.materialId];
+            if (!m) errors.push(`稀有素材点 ${r.id} 的素材 "${r.materialId}" 不在素材表里`);
+            else if (!m.rare) errors.push(`稀有素材点 ${r.id} 的素材 ${r.materialId} 不是稀有素材`);
+            if (r.weather && (WEATHER_IDS as readonly string[]).indexOf(r.weather) < 0) errors.push(`稀有素材点 ${r.id} 的天气 "${r.weather}" 不存在`);
+            if (PERIODS.indexOf(r.period) < 0) errors.push(`稀有素材点 ${r.id} 的时段 "${r.period}" 不存在`);
+            if (!r.weather && !r.period) errors.push(`稀有素材点 ${r.id} 没有条件（天气、时段都不限），会一直在`);
+            const p = placeOf(r.x, r.z);
+            const want = rpPlace.get(r.id);
+            if (want && p.place !== want) errors.push(`稀有素材点 ${r.id} 在 ${p.area}·${p.place}，应在 ${want}`);
+            const ratio = openRatio(nav, r.x, r.z, r.radius);
+            if (ratio < 1) errors.push(`稀有素材点 ${r.id} 半径 ${r.radius} 米内可走 ${(ratio * 100).toFixed(0)}%，应全部可走`);
+            const near = [...c.npcs.map(n => ({ l: `NPC ${n.npcId}`, x: n.x, z: n.z })), ...c.waystones.map(w => ({ l: `风铃石 ${w.id}`, x: w.x, z: w.z })),
+                ...c.weatherStones.map(w => ({ l: `观天石 ${w.id}`, x: w.x, z: w.z }))];
+            for (const o of near) {
+                const d = Math.hypot(r.x - o.x, r.z - o.z);
+                if (d < WAYSTONE_NPC_GAP_MIN) errors.push(`稀有素材点 ${r.id} 离${o.l} ${d.toFixed(1)} 米，小于 ${WAYSTONE_NPC_GAP_MIN} 米`);
+            }
+            for (const l of c.lairs) if (Math.hypot(r.x - l.x, r.z - l.z) <= l.radius) errors.push(`稀有素材点 ${r.id} 在首领 ${l.bossId} 的巢穴圈里`);
+        }
+        if (c.rarePoints.length) notes.push(`稀有素材点：${c.rarePoints.length} 个`);
+        else notes.push("场景里还没有稀有素材点（4.3：等 IDE 生成 ResourcePoint.ts.meta 后跑 layout311 --write）");
+
         // ── 从出生点不带能力走得到：NPC、巢穴、刷怪点（四邻接广度优先，窗口 = 全部摆放点的包围盒外扩 REACH_PAD 米） ──
         const pts: { label: string; x: number; z: number }[] = [
             ...c.npcs.map(n => ({ label: `NPC ${n.npcId}`, x: n.x, z: n.z })),
@@ -473,6 +515,7 @@ export function checkLevel(text: string): LevelResult {
             ...c.spawns.map(s => ({ label: `刷怪点 ${s.id}`, x: s.x, z: s.z })),
             ...c.waystones.map(w => ({ label: `风铃石 ${w.id}`, x: w.x, z: w.z })),
             ...c.weatherStones.map(w => ({ label: `观天石 ${w.id}`, x: w.x, z: w.z })),
+            ...c.rarePoints.map(r => ({ label: `稀有素材点 ${r.id}`, x: r.x, z: r.z })),
         ];
         for (const label of unreachableFromSpawn(nav, spawn, pts)) errors.push(`${label}：从出生点不带能力走不到`);
 
@@ -497,7 +540,7 @@ export const SCENE_FILE = join(dirname(fileURLToPath(import.meta.url)), "..", "a
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     const r = checkLevel(readFileSync(SCENE_FILE, "utf8"));
     const c = r.content;
-    console.log(`场景 assets/Scene.ls：聚落 ${c.towns.length}、NPC ${c.npcs.length}、巢穴 ${c.lairs.length}、锁点 ${c.spots.length}、刷怪点 ${c.spawns.length}、风铃石 ${c.waystones.length}、观天石 ${c.weatherStones.length}`);
+    console.log(`场景 assets/Scene.ls：聚落 ${c.towns.length}、NPC ${c.npcs.length}、巢穴 ${c.lairs.length}、锁点 ${c.spots.length}、刷怪点 ${c.spawns.length}、风铃石 ${c.waystones.length}、观天石 ${c.weatherStones.length}、稀有素材点 ${c.rarePoints.length}`);
     for (const n of r.notes) console.log(`  注：${n}`);
     for (const e of r.errors) console.log(`  错误：${e}`);
     console.log(`\n关卡摆放检查：错误 ${r.errors.length} 个`);

@@ -23,11 +23,16 @@ import {
     TELEPORT_CAST_SECONDS, TELEPORT_LAND_OFFSET, TELEPORT_MOVE_CANCEL, WAYSTONE_INTERACT_RANGE, WAYSTONE_REFILL_RANGE, WaystoneInfo,
 } from "../../data/Explore";
 
-/** interact 键这一下做什么（优先级 NPC > 风铃石 > 砍树；对话开着时什么都不做） */
-export function interactTarget(nearNpc: boolean, dialogOpen: boolean, nearWaystone: boolean): "talk" | "waystone" | "chop" | "none" {
+/**
+ * interact 键这一下做什么（优先级 NPC > 风铃石 > 砍树；对话开着时什么都不做）。
+ * nearResource（4.3，可选，默认 false）：附近有能按键采的资源点时，排在风铃石之后、砍树之前返回 "resource"。
+ * 不传时返回值和以前完全一样。观天石由组装根另判，完整顺序见 game/world/Resources 的 interactPriority
+ */
+export function interactTarget(nearNpc: boolean, dialogOpen: boolean, nearWaystone: boolean, nearResource = false): "talk" | "waystone" | "resource" | "chop" | "none" {
     if (dialogOpen) return "none";
     if (nearNpc) return "talk";
-    return nearWaystone ? "waystone" : "chop";
+    if (nearWaystone) return "waystone";
+    return nearResource ? "resource" : "chop";
 }
 
 /** 传送被拒绝 / 取消的原因 */

@@ -37,7 +37,7 @@ import { LockSpotCollector } from "./editor/LockSpotCollector";
 import { WaystoneCollector } from "./editor/WaystoneCollector";
 import { PlaceDiscovery } from "./game/explore/Discovery";
 import { SpotSight } from "./game/explore/SpotSight";
-import { Waystones, interactTarget, teleportBlockText, waystoneActivatedText } from "./game/explore/Waystones";
+import { Waystones, teleportBlockText, waystoneActivatedText } from "./game/explore/Waystones";
 import { BossController } from "./game/actors/BossController";
 import { TownCollector } from "./editor/TownCollector";
 import { DeathMarkerView } from "./game/actors/DeathMarker";
@@ -112,10 +112,13 @@ import { DayNight } from "./world/DayNight";
 import { WeatherState, nearestStone } from "./world/WeatherState";
 import { WEATHER_IDS, WeatherId, weatherChangeText } from "./data/Weather";
 import { WeatherStoneCollector } from "./editor/WeatherStoneCollector";
+import { ResourceCollector } from "./editor/ResourceCollector";
+import { Resources, interactPriority } from "./game/world/Resources";
+import { ResourceRender } from "./world/ResourceRender";
 import { SEED } from "./world/WorldConfig";
 import { groundY, setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
 import { TownRegistry } from "./world/Towns";
-import { LockStampRegistry } from "./world/LockStamps";
+import { LockStampRegistry, outerRadius } from "./world/LockStamps";
 
 /** 每帧 dt 的上限（秒）：卡顿或切后台回来时不让单位一步跨太远 */
 const MAX_DT = 0.05;
@@ -168,6 +171,9 @@ export class Game {
     private dayNight: DayNight;
     /** 天气状态（4.2）：按区域 + 时间段确定性抽取，不存档 */
     private weatherState: WeatherState;
+    /** 资源点（4.3，存档 "resources"）：草药、矿脉、宝箱、稀有素材点；画面由 ResourceRender 画 */
+    private resources: Resources;
+    private resourceRender: ResourceRender;
     /** 读档后同步天气时为 true：这次变化不出提示 */
     private weatherSilent = false;
     private chunks: ChunkManager;
@@ -314,14 +320,25 @@ export class Game {
         this.toast = new Toast();
         this.uiAssets = new UiAssets();
         this.uiAssets.preload();
-        this.chunks.onChunkLoaded = (cx, cz) => this.monsters.spawnForChunk(cx, cz);
-        this.chunks.onChunkUnloaded = (cx, cz) => this.monsters.despawnForChunk(cx, cz);
+        // 块加载、卸载：刷怪；资源点（4.3，在块预热之前创建）
+        this.chunks.onChunkLoaded = (cx, cz) => { this.monsters.spawnForChunk(cx, cz); if (this.resources) this.resources.loadChunk(cx, cz); };
+        this.chunks.onChunkUnloaded = (cx, cz) => { this.monsters.despawnForChunk(cx, cz); if (this.resources) this.resources.unloadChunk(cx, cz); };
 
         // 出生在大区 (0,0) 的主干道交汇处
         const spawn = spawnWorldPoint();
         this.player = new Player(scene, { x: spawn.x, z: spawn.z }, this.nav);
         // 主角的 WASD 移动和寻路带能力（游泳等，计划修订 #98 ③）；怪物不带
         this.player.abilities = () => this.abilities.mask();
+        // 资源点（4.3）：要在块预热之前创建（预热时 onChunkLoaded 会加载资源点）；掉落用闭包延迟取 this.loot
+        this.resources = new Resources({
+            clock: this.clock, materials: this.inventory, weatherAt: (x, z) => this.weatherState.current(x, z),
+            arrows: this.monsters, drop: (r, x, z) => { this.loot.dropResult(r, x, z); },
+            playerLevel: () => this.progression.level, rarePoints: ResourceCollector.collect(scene),
+            // 聚落圈和锁点印章的外圈（再留 4 米）里不出资源点（4.3 复核必须修改 2）
+            exclude: (x, z) => towns.all.some(t => (t.x - x) ** 2 + (t.z - z) ** 2 <= t.radius * t.radius)
+                || locks.all.some(l => { const r = outerRadius(l) + 4; return (l.x - x) ** 2 + (l.z - z) ** 2 <= r * r; }),
+        });
+        this.resourceRender = new ResourceRender(scene);
         this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
         // 先按出生点的地貌和时段设好雾和环境光（不做时间过渡）
         this.dayNight.update(this.player.pos.x, this.player.centerY, this.player.pos.z);
@@ -419,6 +436,11 @@ export class Game {
         this.loot.onPickup = (id, count, source) => events.emit("itemGained", { id, count, source });
         this.loot.onInventoryFull = () => this.toast.pickupText("背包已满，装备留在地上");
         this.loot.onMaterialFull = id => this.toast.pickupText(`${materialDef(id)?.name ?? id}已满（上限 999），多出的已丢弃`);
+        this.resources.onGathered = (id, n, lost) => {
+            const name = materialDef(id)?.name ?? id;
+            if (n > 0) { this.toast.pickup(id, name, n); events.emit("itemGained", { id, count: n, source: "gather" }); }
+            if (lost > 0) this.toast.pickupText(`${name}已满（上限 999），多出的已丢弃`);
+        };
         // 首领掉落（计划修订 #99）：控制器掷好结果，Loot 只负责生成掉落物
         this.bosses.onDrop = (_id, r, x, z) => { this.loot.dropResult(r, x, z); };
         // 生存循环（1.7）：死亡时取消寻路和砍树目标；复活在出生点，先同步建好周围的块（复活点可能离死亡地点很远）
@@ -487,20 +509,30 @@ export class Game {
         // 观天石（4.2）：场景里摆的，靠近按 E 看本区域接下来 3 段天气
         const weatherStones = WeatherStoneCollector.collect(scene);
         this.input.bind("interact", this, () => {
-            const p = this.player.pos;
-            if (this.npcs.nearest || this.dlg.open || this.waystones.nearestInRange(p.x, p.z) >= 0) return;
-            if (!nearestStone(weatherStones, p.x, p.z)) return;
-            this.toast.event(this.weatherState.stoneForecast(p.x, p.z).text);
+            const p = this.player.pos, what = interactNow();
+            if (what === "weatherStone") this.toast.event(this.weatherState.stoneForecast(p.x, p.z).text);
+            else if (what === "resource") this.resources.interact(p.x, p.z);
         });
-        // 交互键优先级（3.9b、4.2）：NPC > 风铃石 > 观天石 > 砍树
+        // 交互键优先级（3.9b、4.2、4.3）：NPC > 风铃石 > 观天石 > 资源点 > 砍树（Resources.interactPriority）
+        const interactNow = () => {
+            const p = this.player.pos;
+            return interactPriority({
+                dialogOpen: this.dlg.open, nearNpc: !!this.npcs.nearest,
+                nearWaystone: this.waystones.nearestInRange(p.x, p.z) >= 0,
+                nearWeatherStone: !!nearestStone(weatherStones, p.x, p.z),
+                nearResource: this.resources.canInteract(p.x, p.z),
+            });
+        };
+        // PlayerInput 按住交互键时每帧问 talk：返回 true 就不砍树
         this.playerInput.talk = () => {
             const n = this.npcs.nearest;
-            const nearStone = this.waystones.nearestInRange(this.player.pos.x, this.player.pos.z) >= 0;
-            const what = interactTarget(!!n, this.dlg.open, nearStone);
+            const what = interactNow();
             if (what === "waystone") { this.waystones.interact(); return true; }
-            // 观天石（4.2）：按住时占住交互键（不砍树），预报在按下的那一下出（见下面 bind("interact")）
-            if (what === "chop" && nearestStone(weatherStones, this.player.pos.x, this.player.pos.z)) return true;
-            if (what !== "talk" || !n) return false;
+            // 观天石、资源点：按住时占住交互键（不砍树），动作只在按下的那一下做（见下面 bind("interact")），
+            // 否则按住 E 会每帧采一株、把附近的草药一扫而空。采完 0.4 秒内（holding）也占住，免得紧接着砍旁边的树
+            if (what === "weatherStone" || what === "resource") return true;
+            // 采完 0.4 秒内也占住（不砍旁边的树），但旁边有 NPC 时照常交谈（第 2 次复核建议 3）
+            if (what !== "talk" || !n) return this.resources.holding;
             const override = this.quests.dialogFor(n.def.id);
             this.dlgNpcId = n.def.id;
             this.dlg.openWith(override ? { ...n.def, dialog: override } : n.def);
@@ -564,6 +596,7 @@ export class Game {
         this.saves.register(this.bosses.records);
         this.saves.register(this.quests);
         this.saves.register(this.waystones);
+        this.saves.register(this.resources);
         // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
         const inset = RenderDebugPanel.reservedHeight();
         this.tracker = new QuestTracker(this.quests, !!this.touch, inset);
@@ -743,7 +776,7 @@ export class Game {
      *  7b. 元素状态（3.4，燃烧结算；这一帧命中的箭已经叠层） ElementStatus             gdt
      *  8. 石头 / 受伤（→ playerHurt → HurtFlash 闪红）  RockManager → CombatRules.takeHit（翻滚无敌时不扣血）  edt
      *  8b. 回血、倒地、复活、遗落标记（1.7）；传送读条、补药瓶（3.9b）  PlayerLife（同一帧的致命伤先结算）、Waystones  gdt
-     *  9. 粒子                                          ParticlePool                 gdt
+     *  9. 粒子；掉落物；资源点（4.3）                  ParticlePool、Loot、Resources、ResourceRender   gdt
      * 10. 闪红淡出                                      HurtFlash                    dt
      * 11. 块加载                                        ChunkManager                 —
      * 12. 镜头                                          CameraRig                    dt
@@ -784,6 +817,9 @@ export class Game {
         this.waystones.update(gdt);   // 传送读条、补药瓶（3.9b）
         this.particles.update(gdt);
         this.loot.update(gdt);
+        this.resources.tier = quality.tier;
+        this.resources.update(gdt, p.pos.x, p.pos.z);
+        this.resourceRender.update(dt, this.resources.views, this.resources.viewCount);
         this.hurtFlash.update(dt);
         this.chunks.update(p.pos.x, p.pos.z);
         if (!this.cameraRig.updateIntro(dt, p.pos)) this.cameraRig.update(dt, p.pos);   // 开场镜头（3.10）放完后照常跟随
@@ -798,7 +834,7 @@ export class Game {
         this.bagPanel.update(dt);   // 长按对比计时（真实 dt，面板关着时直接返回）
         this.npcs.update(dt, p.pos);
         this.dlg.setPrompt(this.npcs.nearest ? (this.touch ? "交谈" : "按 E 交谈") : "");
-        if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : "砍树");
+        if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : this.resources.canInteract(p.pos.x, p.pos.z) ? "采集" : "砍树");
         this.dayNight.update(p.pos.x, p.centerY, p.pos.z);   // 用上一帧推进后的时钟，晚一帧无所谓
         this.weatherState.update(p.pos.x, p.pos.z);
         this.weather.update(dt, p.pos.x, p.pos.z);
@@ -858,6 +894,8 @@ export class Game {
         this.bossBar?.destroy();
         this.combat?.destroy();
         this.bosses?.destroy();   // 要在 monsters 之前：先注销外部目标
+        this.resourceRender?.destroy();
+        this.resources?.destroy();   // 同上：注销矿脉箭靶
         this.monsters?.destroy();
         this.damageText?.destroy();
         this.hitFeedback?.destroy();

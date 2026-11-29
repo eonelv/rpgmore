@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { RANDOM_KIND, UNIT_DEFS } from "../src/data/Units.ts";
-import { DROP_TABLES, MAX_MAT_ENTRIES } from "../src/data/Drops.ts";
+import { CHEST_MAT_COUNT, CHEST_TABLE, DROP_TABLES, MAX_ITEM_ENTRIES, MAX_MAT_ENTRIES } from "../src/data/Drops.ts";
 import { MATERIALS } from "../src/data/Materials.ts";
 import { ENHANCE_MAX, ITEM_TEMPLATES, MAIN_OPTIONS, QUALITIES, QUALITY_ORDER, SLOTS, SLOT_IDS, STARTER_TEMPLATES } from "../src/data/Items.ts";
 import { AFFIX_STATS, PLAY_AFFIXES, STAT_AFFIXES, playAffixPool, statAffixPool } from "../src/data/Affixes.ts";
@@ -21,7 +21,7 @@ import { DIALOGS, MAX_CHOICES, MAX_LINES_PER_DIALOG, SPEAKER_NARRATOR, SPEAKER_P
 import { ABILITY_BITS } from "../src/data/Abilities.ts";
 import {
   CELL_ACTIONS, CELL_ACTION_NEEDS, CellAction, EDIT_EXPIRE_SECONDS, LOCK_STAMP_CELL, LOCK_STAMP_KINDS, LOCK_STAMP_MIN_CELLS, LOCK_STAMP_OPENS,
-  LockStampShape, PERMANENT_FROM,
+  LockStampShape, PERMANENT_FROM, RESOURCE_AREAS,
 } from "../src/data/World.ts";
 import { isWalkableFor } from "../src/world/WorldConfig.ts";
 import { AREA_STORY_STEPS_MAX, AREA_STORY_STEPS_MIN, QUESTS } from "../src/data/Quests.ts";
@@ -318,6 +318,34 @@ register("锁点印章 LOCK_STAMP_*", () => {
       else if (EDIT_EXPIRE_SECONDS[r.to] === undefined) errs.push(`永久标记：动作 ${a} 把格子 ${k} 改成 ${r.to}，本来就不过期，不用标`);
     }
   }
+  return errs;
+});
+
+// 资源点和宝箱（任务 4.3）：区域产出的素材存在、草药是 herb、矿石是 ore；宝箱素材是本区域的普通素材；
+// 宝箱表的品质只有绿、蓝，抽取次数不超过 MAX_ITEM_ENTRIES；稀有素材有图标；素材都有背包图标
+register("资源点 RESOURCE_AREAS / 宝箱 CHEST_TABLE", () => {
+  const errs: string[] = [];
+  for (const [area, a] of Object.entries(RESOURCE_AREAS)) {
+    const herb = MATERIALS[a.herb], ore = MATERIALS[a.ore];
+    if (!herb || herb.category !== "herb" || herb.rare) errs.push(`${area}.herb "${a.herb}" 应是普通草药`);
+    if (!ore || ore.category !== "ore" || ore.rare) errs.push(`${area}.ore "${a.ore}" 应是普通矿石`);
+    if (a.chestMats.length === 0) errs.push(`${area}.chestMats 为空`);
+    for (const id of a.chestMats) {
+      const m = MATERIALS[id];
+      if (!m) errs.push(`${area}.chestMats：素材 "${id}" 不在素材表里`);
+      else if (m.rare) errs.push(`${area}.chestMats：${id} 是稀有素材，宝箱不该掉`);
+      else if (m.area !== area && id !== a.ore && id !== a.herb) errs.push(`${area}.chestMats：${id} 属于 ${m.area}，不是本区域的素材`);
+    }
+  }
+  if (Math.ceil(CHEST_TABLE.rolls) > MAX_ITEM_ENTRIES) errs.push(`CHEST_TABLE.rolls ${CHEST_TABLE.rolls} 超过 MAX_ITEM_ENTRIES`);
+  for (const q of QUALITY_ORDER) {
+    const w = CHEST_TABLE.quality[q];
+    if (!(w >= 0)) errs.push(`CHEST_TABLE.quality.${q} 应为非负数`);
+    if ((q === "green" || q === "blue") !== (w > 0)) errs.push(`CHEST_TABLE.quality.${q} = ${w}：普通宝箱只出绿、蓝（设计 12 §7）`);
+  }
+  if (CHEST_MAT_COUNT[0] < 1 || CHEST_MAT_COUNT[0] > CHEST_MAT_COUNT[1]) errs.push(`CHEST_MAT_COUNT ${JSON.stringify(CHEST_MAT_COUNT)} 不合法`);
+  const icons = join(dirname(fileURLToPath(import.meta.url)), "..", "assets", "gen", "icons", "mat");
+  for (const id of Object.keys(MATERIALS)) if (!existsSync(join(icons, `icon_mat_${id}.png`))) errs.push(`素材 ${id} 没有图标 icon_mat_${id}.png`);
   return errs;
 });
 

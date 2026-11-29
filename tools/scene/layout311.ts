@@ -5,6 +5,7 @@
  *       npx tsx scene/layout311.ts --write                    把表写进 assets/Scene.ls（Towns、Npcs、Bosses、LockSpots、Waystones 整组替换，
  *                                                            Waystones（3.9b）要等 IDE 生成 WaystonePoint.ts.meta 才写，
  *                                                            WeatherStones（4.2）要等 IDE 生成 WeatherStonePoint.ts.meta 才写，
+ *                                                            ResourcePoints（4.3）要等 IDE 生成 ResourcePoint.ts.meta 才写，
  *                                                            Spawns 组按节点名更新或追加，组里不在表中的节点保留不动）
  *
  * 坐标的来历、每个点为什么放在这里见 docs/进度/3.11.md。位置都经过 tools/levelCheck.ts 和 tools/lockAudit.ts 检查。
@@ -216,6 +217,30 @@ export const WEATHER_STONE_LAYOUT: readonly LayoutEntry[] = [
     { name: "weatherstone_fenglin", x: -455, z: 1040, place: "红叶坡", props: { stoneId: "chifeng_fenglin_stone", stoneName: "枫林村观天石" } },
 ];
 
+/** 稀有素材点组件的 scriptPath（4.3）。uuid 同样从 IDE 生成的 src/editor/ResourcePoint.ts.meta 读 */
+export const RESOURCE_POINT_SCRIPT = "../src/editor/ResourcePoint.ts";
+export const RESOURCE_POINT_META = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "editor", "ResourcePoint.ts.meta");
+
+/** 稀有素材点组件的 _$type 和 scriptPath；IDE 还没生成 .meta 时返回 null（applyLayout 跳过 ResourcePoints 组） */
+export function resourcePointComp(): { uuid: string; path: string } | null {
+    if (!existsSync(RESOURCE_POINT_META)) return null;
+    const uuid = (JSON.parse(readFileSync(RESOURCE_POINT_META, "utf8")) as { uuid?: unknown }).uuid;
+    return typeof uuid === "string" && uuid ? { uuid, path: RESOURCE_POINT_SCRIPT } : null;
+}
+
+// ───────────────────────── 稀有素材点（任务 4.3） ─────────────────────────
+
+/**
+ * 稀有素材点（设计 10 §3.2）：风铃草在长风原风车岗（大风天），枫心木在赤枫丘斜阳岭（黄昏）。
+ * 半径内全部可走；离巢穴、锁点、刷怪点都远（交互键不和别的抢，打怪时不会误采）。坐标的来历见 docs/进度/4.3.md
+ */
+export const RESOURCE_POINT_LAYOUT: readonly LayoutEntry[] = [
+    // 风车岗东边：离狼王巢穴 115 米（圈外）、风车顶锁点 55 米、浮石锁点 67 米
+    { name: "rare_windbell", x: 500, z: 420, place: "风车岗", props: { pointId: "changfeng_windbell", materialId: "windbell", weather: "wind", radius: 3 } },
+    // 斜阳岭南边：离精英营地 74 米、林猴 74 米、崖洞锁点 289 米
+    { name: "rare_mapleHeart", x: -500, z: 2000, place: "斜阳岭", props: { pointId: "chifeng_mapleHeart", materialId: "mapleHeart", period: "dusk", radius: 3 } },
+];
+
 /** 原来叫 slime_pond 的节点改名为 imp_trail（保留 _$id） */
 export const RENAMES: Readonly<Record<string, string>> = { slime_pond: "imp_trail" };
 
@@ -268,7 +293,8 @@ function makeNode(e: LayoutEntry, comp: { uuid: string; path: string }, id: stri
  * 测试可以传一个临时 uuid
  */
 export function applyLayout(root: Node, waystone: { uuid: string; path: string } | null = waystoneComp(),
-    weatherStone: { uuid: string; path: string } | null = weatherStoneComp()): Node {
+    weatherStone: { uuid: string; path: string } | null = weatherStoneComp(),
+    resourcePoint: { uuid: string; path: string } | null = resourcePointComp()): Node {
     const s3d = (root._$child ?? []).find(c => c._$type === "Scene3D");
     if (!s3d) throw new Error("场景里没有 Scene3D 节点");
     s3d._$child ??= [];
@@ -301,6 +327,7 @@ export function applyLayout(root: Node, waystone: { uuid: string; path: string }
     replace("LockSpots", LOCK_LAYOUT, COMP.lock);
     if (waystone) replace("Waystones", WAYSTONE_LAYOUT, waystone);
     if (weatherStone) replace("WeatherStones", WEATHER_STONE_LAYOUT, weatherStone);   // 4.2：没有 .meta 时不动
+    if (resourcePoint) replace("ResourcePoints", RESOURCE_POINT_LAYOUT, resourcePoint);   // 4.3：没有 .meta 时不动
 
     // 刷怪点：按名字更新（保留 id），没有的追加
     const sg = group("Spawns");
@@ -318,7 +345,8 @@ export function applyLayout(root: Node, waystone: { uuid: string; path: string }
     // 组的顺序：Towns、Npcs、Bosses、LockSpots、Spawns 放在 Scene3D 的末尾（相机、灯光、WorldPreview 在前）
     // 3.9b：Waystones 排在 LockSpots 后面（没有这个组时跳过）
     // 4.2：WeatherStones 排在 Waystones 后面（没有这个组时跳过）
-    const order = ["Towns", "Npcs", "Bosses", "LockSpots", "Waystones", "WeatherStones", "Spawns"];
+    // 4.3：ResourcePoints 排在 WeatherStones 后面（没有这个组时跳过）
+    const order = ["Towns", "Npcs", "Bosses", "LockSpots", "Waystones", "WeatherStones", "ResourcePoints", "Spawns"];
     const rest = s3d._$child!.filter(c => order.indexOf(c.name ?? "") < 0);
     s3d._$child = [...rest, ...order.map(n => s3d._$child!.find(c => c.name === n)).filter((c): c is Node => !!c)];
     return root;
@@ -333,12 +361,13 @@ export const SCENE_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", ".
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     const root = JSON.parse(readFileSync(SCENE_PATH, "utf8")) as Node;
-    const ws = waystoneComp(), wst = weatherStoneComp();
-    applyLayout(root, ws, wst);
+    const ws = waystoneComp(), wst = weatherStoneComp(), rp = resourcePointComp();
+    applyLayout(root, ws, wst, rp);
     if (!ws) console.log("注意：src/editor/WaystonePoint.ts.meta 还没有（要在 IDE 里打开项目让它生成），这次不写风铃石（Waystones 组不动）\n");
     if (!wst) console.log("注意：src/editor/WeatherStonePoint.ts.meta 还没有（要在 IDE 里打开项目让它生成），这次不写观天石（WeatherStones 组不动）\n");
+    if (!rp) console.log("注意：src/editor/ResourcePoint.ts.meta 还没有（要在 IDE 里打开项目让它生成），这次不写稀有素材点（ResourcePoints 组不动）\n");
     const all = [...TOWN_LAYOUT, ...NPC_LAYOUT, ...LAIR_LAYOUT, ...LOCK_LAYOUT, ...(ws ? WAYSTONE_LAYOUT : []),
-        ...(wst ? WEATHER_STONE_LAYOUT : []), ...SPAWN_LAYOUT];
+        ...(wst ? WEATHER_STONE_LAYOUT : []), ...(rp ? RESOURCE_POINT_LAYOUT : []), ...SPAWN_LAYOUT];
     for (const e of all) console.log(`${e.name.padEnd(24)} (${e.x}, ${e.z})  ${e.place}`);
     if (process.argv.indexOf("--write") >= 0) {
         writeFileSync(SCENE_PATH, formatScene(root), "utf8");

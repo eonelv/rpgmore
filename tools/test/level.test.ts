@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { test, assert } from "./run.ts";
 import { checkLevel, parseLevel, questRefs, SCENE_FILE } from "../levelCheck.ts";
 import { auditSpots, parseScene } from "../lockAudit.ts";
-import { WAYSTONE_LAYOUT, WEATHER_STONE_LAYOUT, applyLayout, formatScene } from "../scene/layout311.ts";
+import { RESOURCE_POINT_LAYOUT, WAYSTONE_LAYOUT, WEATHER_STONE_LAYOUT, applyLayout, formatScene } from "../scene/layout311.ts";
 
 const TEXT = readFileSync(SCENE_FILE, "utf8");
 
@@ -255,4 +255,44 @@ test("变异（4.2）：观天石贴着 NPC、贴着风铃石、挪出聚落、�
     assert.ok(checkLevel(out).errors.includes("聚落 fenglin 圈里没有观天石"));
     const dup = mutateWst(ns => { ns[1]._$comp[0].stoneId = "changfeng_shili_stone"; });
     assert.ok(checkLevel(dup).errors.includes(`观天石编号 "changfeng_shili_stone" 重复或为空（2 个）`));
+});
+
+// ───────────────────────── 稀有素材点（4.3） ─────────────────────────
+
+/** 临时 uuid：IDE 生成 ResourcePoint.ts.meta 之前，把 RESOURCE_POINT_LAYOUT 写进内存里的场景（不写文件） */
+const TEMP_RP = { uuid: "00000000-0000-4000-8000-000000004300", path: "../src/editor/ResourcePoint.ts" };
+const RP_TEXT = (() => { const root = JSON.parse(TEXT); applyLayout(root, TEMP_WS, TEMP_WST, TEMP_RP); return JSON.stringify(root); })();
+function mutateRp(fn: (nodes: Record<string, any>[]) => void): string {
+    const root = JSON.parse(RP_TEXT);
+    const s3d = root._$child.find((c: any) => c._$type === "Scene3D");
+    fn(s3d._$child.find((c: any) => c.name === "ResourcePoints")._$child);
+    return JSON.stringify(root);
+}
+
+test("稀有素材点（4.3）：风铃草在风车岗（大风）、枫心木在斜阳岭（黄昏），写进场景后检查 0 错误；没有 .meta 时不写 ResourcePoints 组", () => {
+    assert.equal(RESOURCE_POINT_LAYOUT.length, 2);
+    const r = checkLevel(RP_TEXT);
+    assert.deepEqual(r.errors, []);
+    const wb = r.content.rarePoints.find(p => p.id === "changfeng_windbell")!;
+    assert.equal(wb.materialId, "windbell"); assert.equal(wb.weather, "wind"); assert.equal(wb.period, "");
+    const mh = r.content.rarePoints.find(p => p.id === "chifeng_mapleHeart")!;
+    assert.equal(mh.materialId, "mapleHeart"); assert.equal(mh.period, "dusk"); assert.equal(mh.weather, "");
+    assert.ok(r.notes.includes("稀有素材点：2 个"));
+    const none = JSON.parse(TEXT);
+    applyLayout(none, TEMP_WS, TEMP_WST, null);
+    const s3d = none._$child.find((c: any) => c._$type === "Scene3D");
+    assert.equal(s3d._$child.some((c: any) => c.name === "ResourcePoints"), false);
+    const names = JSON.parse(RP_TEXT)._$child.find((c: any) => c._$type === "Scene3D")._$child.map((c: any) => c.name);
+    assert.equal(names.indexOf("ResourcePoints"), names.indexOf("WeatherStones") + 1);
+});
+
+test("变异（4.3）：稀有素材点换成普通素材、没有条件、挪出小地名、编号重复，检查都报错", () => {
+    const plain = mutateRp(ns => { ns[0]._$comp[0].materialId = "oak"; });
+    assert.ok(checkLevel(plain).errors.includes("稀有素材点 changfeng_windbell 的素材 oak 不是稀有素材"));
+    const noCond = mutateRp(ns => { delete ns[0]._$comp[0].weather; });
+    assert.ok(checkLevel(noCond).errors.includes("稀有素材点 changfeng_windbell 没有条件（天气、时段都不限），会一直在"));
+    const out = mutateRp(ns => { ns[1].transform.localPosition.x = -428; ns[1].transform.localPosition.z = 1100; });
+    assert.ok(checkLevel(out).errors.some(e => e.startsWith("稀有素材点 chifeng_mapleHeart 在 赤枫丘·") && e.endsWith("应在 斜阳岭")));
+    const dup = mutateRp(ns => { ns[1]._$comp[0].pointId = "changfeng_windbell"; });
+    assert.ok(checkLevel(dup).errors.includes(`稀有素材点编号 "changfeng_windbell" 重复或为空（2 个）`));
 });

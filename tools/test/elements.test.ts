@@ -520,3 +520,15 @@ test("ArrowManager：ShotInfo 的 element、elementStacks 原样带到 HitInfo�
         assert.deepEqual(hits, [{ element: "fire", stacks: 3 }, { element: "wind", stacks: 1 }, { element: "none", stacks: 1 }]);
     });
 });
+
+test("焚身扩散跳过矿脉箭靶（kind resource_ore，规划者补，4.3 第 2 次复核建议 1）：不点燃、不占 4 只的名额", () => {
+    const a = mon(1, 0);
+    const ore: any = mon(2, 0.3); ore.kind = "resource_ore";
+    const b1 = mon(3, 0.5), b2 = mon(4, 1), b3 = mon(5, 1.5), b4 = mon(6, 2);
+    const { st } = rig(a, ore, b1, b2, b3, b4);
+    st.onElementHit(a, "fire", 3);
+    const burning = (m: any) => (st.stateOf(m)?.burnLeft ?? 0) > 0;
+    assert.equal(burning(ore), false, "矿脉不被点燃");
+    assert.deepEqual([b1, b2, b3, b4].map(burning), [true, true, true, true], "4 只怪都点燃（矿脉没占名额）");
+    st.destroy();
+});

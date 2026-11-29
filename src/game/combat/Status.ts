@@ -354,7 +354,8 @@ export class ElementStatus {
         const list = this.host.targets;
         for (let i = 0; i < list.length; i++) {
             const t = list[i];
-            if (t === except || t.dead) continue;
+            // 矿脉箭靶（4.3）不参与焚身扩散和火旋，免得占掉怪物的名额（4.3 复核建议）
+            if (t === except || t.dead || (t as { kind?: string }).kind === "resource_ore") continue;
             const dx = t.pos.x - x, dz = t.pos.z - z, d = dx * dx + dz * dz;
             if (d > r2) continue;
             let j = out.length;

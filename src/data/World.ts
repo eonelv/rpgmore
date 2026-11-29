@@ -250,3 +250,78 @@ export const LOCK_REACH_RADIUS = 3;
  * 找最近的道路、走得到走不到都只在这个范围里算，范围外当作走不通。400 米约 13×13 块，生成约 0.5 秒。
  */
 export const LOCK_AUDIT_RADIUS = 400;
+
+// ───────── 资源点和采集（任务 4.3，设计 10 §2、§3、§8；07 §3.2、§4.1；12 §7） ─────────
+// 时间单位同上：GameClock.seconds（现实秒）。资源点的位置、产出、恢复都在 game/world/Resources.ts
+
+/** 普通资源点（草药、矿脉、稀有素材点）被采后多久恢复（秒）：设计 10 §2"现实 10 分钟后恢复" */
+export const RESOURCE_RESPAWN_SECONDS = 600;
+/**
+ * 普通宝箱开过后多久恢复（秒）；-1 = 不恢复（4.3 定）。设计 12 §7 把普通宝箱算进区域完成度（§8 宝箱 15%），
+ * 每 10 分钟刷新一次的绿蓝装宝箱会让 16 §4 的金币、装备流失控，所以宝箱开一次就没了。理由见 docs/进度/4.3.md
+ */
+export const CHEST_RESPAWN_SECONDS = -1;
+/** 稀有素材点：条件结束后再留多久（秒，玩法时间，帧 dt 累计）：设计 10 §8"条件结束后 1 分钟内消失" */
+export const RARE_LINGER_SECONDS = 60;
+/** 交互采集的距离（米，水平）：草药、宝箱；稀有素材点用编辑器里填的半径 */
+export const RESOURCE_INTERACT_RANGE = 2.5;
+/** 采集或开箱后占住交互键的时间（秒）：按住交互键时不会紧接着砍旁边的树（4.3 定） */
+export const GATHER_HOLD_SECONDS = 0.4;
+/** 矿脉要射中几次才出矿：设计 10 §2"射击矿脉 3 次" */
+export const ORE_HITS = 3;
+
+/** 采集量的基数（个，4.3 定，设计没写）：草药 2、矿石 2、稀有素材 1；再乘时段、天气的倍数 */
+export const HERB_YIELD = 2;
+export const ORE_YIELD = 2;
+export const RARE_YIELD = 1;
+/** 清晨的采集量倍数：设计 07 §3.2"清晨采集量 +20%"（草药、矿石、稀有素材；宝箱不是采集，不算） */
+export const DAWN_GATHER_MUL = 1.2;
+/** 雨天草药的采集量倍数：设计 07 §4.1"雨天采集草药量 +50%"（雷暴也有雨，按雨算，和 4.2 燃烧减半一致） */
+export const RAIN_HERB_MUL = 1.5;
+
+/**
+ * 资源点的密度（4.3 定）。草药、矿脉按 4×4 格（8 米）的小块各选一个格子判定，所以两个同类点至少隔开 1 格以上；
+ * 宝箱按 6×6 块（384 米）的大块各放 1 个：一个中间区域 1536 米见方 = 4×4 个大块，约 16 个（设计 12 §7 写 15，
+ * 区域边界是扭曲的，实际数量见 docs/进度/4.3.md）
+ */
+export const RESOURCE_BLOCK_CELLS = 4;
+/** 林地边缘（草地格挨着树或灌木）的小块出草药的概率 */
+export const HERB_EDGE_CHANCE = 0.15;
+/** 空旷草地的小块出草药的概率 */
+export const HERB_OPEN_CHANCE = 0.015;
+/** 岩石旁（可走格挨着岩石或山体）的小块出矿脉的概率 */
+export const ORE_CHANCE = 0.35;
+/** 宝箱大块的边长（块数） */
+export const CHEST_REGION_CHUNKS = 6;
+/** 宝箱在选中的块里最多试几个格子（都不合适就这个大块没有宝箱） */
+export const CHEST_TRIES = 8;
+
+/** 同屏画出来的资源点上限（个，按画质档位，最近的优先；4.3 定，设计 23 没有这一行）：手机默认中档 */
+export const RESOURCE_RENDER_CAPS: Readonly<Record<"high" | "mid" | "low", number>> = { high: 48, mid: 32, low: 16 };
+
+/**
+ * 各区域的资源点产出（素材 id 在 data/Materials.ts，设计 10 §3.1）。表里没有的区域不生成资源点
+ * （阶段 4 只有长风原、赤枫丘两个区域有素材）。chestMats：宝箱随机掉其中一种
+ */
+export const RESOURCE_AREAS: Readonly<Record<string, { readonly herb: string; readonly ore: string; readonly chestMats: readonly string[] }>> = {
+    长风原: { herb: "plantain", ore: "copper", chestMats: ["oak", "plantain", "copper", "wolfHide"] },
+    赤枫丘: { herb: "daisy", ore: "copper", chestMats: ["maple", "daisy", "copper", "boarBristle"] },
+};
+
+/** 稀有素材点（editor/ResourcePoint.toInfo、tools/levelCheck 读 Scene.ls 都给这个） */
+export interface RarePointInfo {
+    id: string;
+    /** 素材 id（要是 rare 的素材） */
+    materialId: string;
+    /** 出现要求的天气（data/Weather 的 WeatherId）；空串 = 不限 */
+    weather: string;
+    /** 出现要求的时段（core/GameClock 的 DayPhase）；空串 = 不限 */
+    period: string;
+    /** 交互半径（米） */
+    radius: number;
+    x: number;
+    z: number;
+}
+
+/** 编辑器组件 ResourcePoint 的字段初值（字段初值必须和这里一致，tools/levelCheck 读场景时缺省字段按这里补） */
+export const RESOURCE_POINT_DEFAULTS = { pointId: "", materialId: "", weather: "", period: "", radius: 2.5 } as const;

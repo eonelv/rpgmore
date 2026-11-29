@@ -84,11 +84,11 @@ export const DROP_TABLES: Readonly<Record<string, DropTable>> = {
     imp: { gold: NORMAL_GOLD, mats: [{ id: "copper", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
     slime: { gold: NORMAL_GOLD, mats: [{ id: "plantain", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
     ghost: { gold: NORMAL_GOLD, mats: [{ id: "oak", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
-    // 3.15：设计 10 §3.1 赤枫丘的素材（猪鬃、枫木、野菊）还不在素材表里（加素材要同时加背包图标），先借用长风原素材：
-    // 野猪 → 狼皮（同是兽材），林猴 → 橡木（树上的猴子），枫叶精 → 车前草（草叶）。以后补赤枫丘素材时改这里
-    boar: { gold: NORMAL_GOLD, mats: [{ id: "wolfHide", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
-    monkey: { gold: NORMAL_GOLD, mats: [{ id: "oak", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
-    mapleSprite: { gold: NORMAL_GOLD, mats: [{ id: "plantain", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
+    // 赤枫丘（4.3 改用设计 10 §3.1 赤枫丘的素材，3.15 时借用的长风原素材换掉）：
+    // 野猪 → 猪鬃（兽材），林猴 → 枫木（树上的猴子），枫叶精 → 野菊（草叶花瓣）
+    boar: { gold: NORMAL_GOLD, mats: [{ id: "boarBristle", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
+    monkey: { gold: NORMAL_GOLD, mats: [{ id: "maple", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
+    mapleSprite: { gold: NORMAL_GOLD, mats: [{ id: "daisy", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
 };
 
 // ───────────────────────── 掉落物实体（game/items/Loot） ─────────────────────────
@@ -434,5 +434,46 @@ export function rollSourceDrop(source: DropSource, level: number, keyA: number, 
     const g = NORMAL_GOLD[0] + (NORMAL_GOLD[1] - NORMAL_GOLD[0]) * hash(i++, stream, salt);
     out.gold = Math.round(g * goldLevelMul(level) * t.goldMul);
     rollItems(t, level, stream, i, salt, ctx, out);
+    return out;
+}
+
+// ───────────────────────── 普通宝箱（任务 4.3，设计 12 §7） ─────────────────────────
+
+/**
+ * 普通宝箱的来源表（4.3 定）。设计 12 §7 写"金币、绿蓝装、素材"，16 §3.2 的来源表没有普通宝箱这一行。
+ * 单独放一张表、不加进 DROP_SOURCES / SourceTable 的 DropSource：DROP_SOURCES 是设计 16 §3.2 表格的原样转写
+ * （loot.test、dropSim 按行逐项核对），普通宝箱还要掉素材，rollSourceDrop 不掉素材。
+ * - 金币 ×8：30 级约 160 金币，比精英（×5）多一点、比营地宝箱（×25）少很多；一个区域约 16 个、开一次就没了，
+ *   合计约 2600 金币，是一次性的探索奖励，不进 16 §4 的每小时金币流。
+ * - 装备 1 件，只有绿、蓝（各 60 / 40）。
+ * - 素材 1 种，2~3 个，从宝箱所在区域的普通素材里选（调用方传入候选列表）。
+ */
+export const CHEST_TABLE: SourceTable = { name: "普通宝箱", goldMul: 8, rolls: 1, quality: { white: 0, green: 60, blue: 40, purple: 0, orange: 0 } };
+/** 普通宝箱的素材数量 [最少, 最多] */
+export const CHEST_MAT_COUNT: readonly [number, number] = [2, 3];
+/** 普通宝箱的序列：salt 再加的偏移，和怪物、来源掉落的序列区分开 */
+const CHEST_MIX_OFFSET = 5;
+
+/**
+ * 计算一个普通宝箱的掉落（纯函数，写进 out 并返回 out）：金币、1 件绿或蓝装、1 种素材 2~3 个。
+ * @param level 区域等级
+ * @param keyA、keyB 种子键（宝箱所在的全局格子坐标）
+ * @param mats 素材候选（宝箱所在区域的普通素材）；空列表时不掉素材
+ * 随机序列的位置：0 金币；1 选素材；2 素材数量；之后是装备（rollItems）
+ */
+export function rollChest(level: number, keyA: number, keyB: number, salt: number, mats: readonly string[],
+    out: DropResult, ctx?: DropContext): DropResult {
+    clearResult(out, ctx);
+    const stream = int(keyA, keyB, salt + CHEST_MIX_OFFSET, MIX_RANGE);
+    let i = 0;
+    const g = NORMAL_GOLD[0] + (NORMAL_GOLD[1] - NORMAL_GOLD[0]) * hash(i++, stream, salt);
+    out.gold = Math.round(g * goldLevelMul(level) * CHEST_TABLE.goldMul);
+    const rm = hash(i++, stream, salt), rn = hash(i++, stream, salt);
+    if (mats.length > 0) {
+        const e = out.mats[out.matCount++];
+        e.id = mats[Math.min(mats.length - 1, Math.floor(rm * mats.length))];
+        e.count = intIn(CHEST_MAT_COUNT, rn);
+    }
+    rollItems(CHEST_TABLE, level, stream, i, salt, ctx, out);
     return out;
 }

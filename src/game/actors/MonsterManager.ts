@@ -31,6 +31,10 @@
  * 外部目标出现在 targets（箭、元素状态）、nearest（自动瞄准）、reactorFor（命中反馈）里；damage 打到它时转给注册方。
  * 没有外部目标时以上行为和 3.6 之前完全一样。
  *
+ * 任务 4.3（只加，刷怪逻辑不变）：addArrowTarget 注册"只给箭的目标"（矿脉，game/world/Resources 的 OreTarget）。
+ * 它出现在 targets 里（箭能追踪和射中，元素状态能叠层），**不进 nearest（自动瞄准不选它）**、不进 reactorFor（没有命中反馈）；
+ * damage 打到它时只转给它的 onArrowHit，不扣血、不发 monsterHit。没有这类目标时行为和以前完全一样。
+ *
  * 任务 3.15（设计 09 §2、§4、§6）：
  * - 精英：精英营地（SpawnInfo.elite）全是精英；普通刷怪点每只按 world/Spawns 的 spawnIsElite（5%，按刷怪点 id、序号、刷出次数
  *   确定性随机）替换成精英。精英生命 ×4、攻击 ×1.5（monsterStats 的 tier "elite"，data/Balance 的 MONSTER_TIERS），
@@ -81,6 +85,21 @@ export interface RockThrower {
  * - onDamage：箭、燃烧、反应打中它时，这里不扣血，原样转给它（扣血、事件、死亡由注册方负责）
  * - reactor：命中反馈的闪白、击退找它（首领本体可以传一个不击退的版本）；不给时用 target 本身
  */
+/**
+ * 只给箭的目标（任务 4.3，矿脉）：结构上满足 world/Targets 的 ArrowTarget 和 game/combat/Status 的 StatusTarget。
+ * 定义成结构接口，不 import game/world（跨 game 子目录只用结构接口）
+ */
+export interface ArrowOnlyTarget {
+    readonly kind: string;
+    readonly id: number;
+    readonly pos: Vec2;
+    readonly centerY: number;
+    readonly hitRadius: number;
+    readonly def: { readonly size: number };
+    readonly dead: boolean;
+    onArrowHit(amount: number, hit?: HitInfo): void;
+}
+
 interface ExternalTarget {
     target: Monster;
     onDamage: (amount: number, hit?: HitInfo) => void;
@@ -133,6 +152,8 @@ export class MonsterManager implements TargetSource {
     private externals: ExternalTarget[] = [];
     /** 有外部目标时 targets 返回的合并数组（monsters 在前、外部目标在后；每次读 targets 时原地重建，不 new） */
     private combined: Monster[] = [];
+    /** 只给箭的目标（4.3，addArrowTarget）：在 targets 里，不在 nearest、reactorFor 里 */
+    private arrowOnly: ArrowOnlyTarget[] = [];
 
     /**
      * 主角的属性（怪物打主角时的防御方）。默认 1 级裸装，只是占位：CombatRules 构造和 refresh 时按等级和装备更新（2.2）。
@@ -447,6 +468,11 @@ export class MonsterManager implements TargetSource {
      */
     damage(m: Monster, amount: number, hit?: HitInfo) {
         if (m.dead) return;
+        // 只给箭的目标（4.3，矿脉）：转给它自己，不扣血、不发事件
+        if (this.arrowOnly.length > 0) {
+            const a = this.arrowOnly.indexOf(m as unknown as ArrowOnlyTarget);
+            if (a >= 0) { this.arrowOnly[a].onArrowHit(amount, hit); return; }
+        }
         // 外部目标（3.6）：原样转给注册方，这里不扣血、不发事件
         const ext = this.externalOf(m);
         if (ext) { ext.onDamage(amount, hit); return; }
@@ -513,6 +539,24 @@ export class MonsterManager implements TargetSource {
         };
     }
 
+    /**
+     * 注册一个只给箭的目标（任务 4.3，矿脉）：箭能追踪和射中它（targets），**自动瞄准不选它**（nearest 不看），
+     * 没有命中反馈（reactorFor 不看）。被打中时（箭、燃烧、反应）只调 t.onArrowHit。重复注册忽略。
+     * t.id 不能和怪物、首领的编号重复（矿脉从 2^29 开始，见 game/world/Resources 的 ORE_ID_BASE）
+     */
+    addArrowTarget(t: ArrowOnlyTarget) {
+        if (this.arrowOnly.indexOf(t) < 0) this.arrowOnly.push(t);
+    }
+
+    /** 注销只给箭的目标；没注册过时什么都不做 */
+    removeArrowTarget(t: ArrowOnlyTarget) {
+        const i = this.arrowOnly.indexOf(t);
+        if (i >= 0) this.arrowOnly.splice(i, 1);
+    }
+
+    /** 只给箭的目标的数量（DEBUG、测试） */
+    get arrowTargetCount(): number { return this.arrowOnly.length; }
+
     /** 外部目标的数量（DEBUG、测试） */
     get externalCount(): number { return this.externals.length; }
 
@@ -533,11 +577,13 @@ export class MonsterManager implements TargetSource {
      * 所以读到的数组只在这一次遍历里有效，遍历中不要再读 targets
      */
     get targets(): readonly Monster[] {
-        if (this.externals.length === 0) return this.monsters;
+        if (this.externals.length === 0 && this.arrowOnly.length === 0) return this.monsters;
         const out = this.combined;
         out.length = 0;
         for (const m of this.monsters) out.push(m);
         for (const x of this.externals) out.push(x.target);
+        // 4.3：只给箭的目标排在最后。读 targets 的地方（箭、元素状态、瞄准的速度估算）只用 ArrowTarget / StatusTarget 的字段
+        for (const a of this.arrowOnly) out.push(a as unknown as Monster);
         return out;
     }
 
