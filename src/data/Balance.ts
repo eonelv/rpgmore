@@ -273,6 +273,14 @@ export function bossXp(level: number, first: boolean): number {
     const x = xpToNext(level) * BOSS_FIRST_XP_MUL;
     return first ? x : x * BOSS_REPEAT_XP_MUL;
 }
+/** 点亮小地名的经验 = 升级所需(区域等级) × 0.5（设计 02 §6.2，任务 3.9）。level 为小地名所在位置的区域等级 */
+export function placeXp(areaLevel: number): number {
+    return xpToNext(areaLevel) * PLACE_XP_MUL;
+}
+/** 首次到达锁点的经验 = 升级所需(区域等级) × 0.3（设计 02 §6.2，任务 3.9）。level 为锁点所在位置的区域等级 */
+export function lockSpotXp(areaLevel: number): number {
+    return xpToNext(areaLevel) * LOCK_SPOT_XP_MUL;
+}
 /** 普通怪经验（设计 02 §6.2），L 为怪物等级；不含档次倍数和递减 */
 export function monsterXp(level: number): number {
     return MONSTER_XP_BASE * Math.pow(XP_GROWTH, level - 1);

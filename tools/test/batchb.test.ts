@@ -27,6 +27,8 @@ import { SpawnRegistry } from "../../src/world/Spawns.ts";
 import { ChunkData } from "../../src/world/WorldGen.ts";
 import { Cell } from "../../src/world/WorldConfig.ts";
 import { LockSpots } from "../../src/game/world/LockSpots.ts";
+import { Player } from "../../src/game/actors/Player.ts";
+import { PlayerInput } from "../../src/game/actors/PlayerInput.ts";
 import { CombatRules, gearBonus } from "../../src/game/combat/CombatRules.ts";
 import { monsterStats } from "../../src/game/combat/Stats.ts";
 
@@ -308,3 +310,36 @@ test("monsterHit 带 elite：精英营地的怪被打中时 elite: true，普通
         assert.deepEqual(got, [true, false]);
     } finally { events.offAll(owner); mm.destroy(); clearDebug(); }
 }));
+
+// ───────── 3.9b 接线：Player.teleport、地图点击风铃石（计划修订 #109） ─────────
+
+test("Player.teleport：只移动位置、清路径和即将命中、取消蓄力；不回血、不回灵息、不改死亡状态", () => withFakeLaya(() => {
+    let charge = 0, cleared = 0, synced = 0;
+    const fake: any = {
+        pos: { x: 1, z: 2 }, lastX: 1, lastZ: 2, hp: 3, finalTarget: { x: 9, z: 9 }, path: [{ x: 5, z: 5 }],
+        stamina: { value: 4, max: 100 }, _dead: false,
+        dodge: { incoming: { clear() { cleared++; } } },
+        cancelCharge() { charge++; }, cancelPath() { this.path = []; }, syncNode() { synced++; },
+    };
+    Player.prototype.teleport.call(fake, 100, -50);
+    assert.deepEqual(fake.pos, { x: 100, z: -50 });
+    assert.equal(fake.lastX, 100); assert.equal(fake.lastZ, -50);
+    assert.equal(fake.hp, 3, "不回血");
+    assert.equal(fake.stamina.value, 4, "不回灵息");
+    assert.equal(fake._dead, false);
+    assert.equal(fake.finalTarget, null);
+    assert.deepEqual(fake.path, []);
+    assert.equal(charge, 1); assert.equal(cleared, 1); assert.equal(synced, 1);
+}));
+
+test("PlayerInput.pickWaystone：点中已激活风铃石时交给 onWaystoneClick 并拦下点击；没点中、没提供 waystoneAt 或没设回调时不拦", () => {
+    const pick = (PlayerInput.prototype as any).pickWaystone;
+    const got: number[] = [];
+    const self: any = { map: { waystoneAt: (x: number) => (x === 5 ? 2 : -1) }, onWaystoneClick: (i: number) => got.push(i) };
+    assert.equal(pick.call(self, 5, 0), true);
+    assert.deepEqual(got, [2]);
+    assert.equal(pick.call(self, 6, 0), false);
+    assert.equal(pick.call({ map: {}, onWaystoneClick: () => got.push(9) }, 5, 0), false, "地图不支持风铃石：照旧寻路");
+    assert.equal(pick.call({ map: self.map, onWaystoneClick: null }, 5, 0), false, "没接回调：照旧寻路");
+    assert.deepEqual(got, [2]);
+});

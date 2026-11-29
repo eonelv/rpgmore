@@ -32,6 +32,10 @@ import { SaveManager } from "./core/Save";
 import { SpawnCollector } from "./editor/SpawnCollector";
 import { BossCollector } from "./editor/BossCollector";
 import { LockSpotCollector } from "./editor/LockSpotCollector";
+import { WaystoneCollector } from "./editor/WaystoneCollector";
+import { PlaceDiscovery } from "./game/explore/Discovery";
+import { SpotSight } from "./game/explore/SpotSight";
+import { Waystones, interactTarget, teleportBlockText, waystoneActivatedText } from "./game/explore/Waystones";
 import { BossController } from "./game/actors/BossController";
 import { TownCollector } from "./editor/TownCollector";
 import { DeathMarkerView } from "./game/actors/DeathMarker";
@@ -180,6 +184,11 @@ export class Game {
     private guide: QuestGuide;
     /** 首领血条（3.14）：顶部中间，打首领时出现 */
     private bossBar: BossBar;
+    /** 探索（3.9a）：小地名点亮（存档 "explore"）、锁点看见和问号（存档 "lockSeen"） */
+    private discovery: PlaceDiscovery;
+    private spotSight: SpotSight;
+    /** 风铃石（3.9b，存档 "waystones"）：激活、传送读条、复活点、补药瓶 */
+    private waystones: Waystones;
     /** 当前对话的 NPC id（dialogAction 事件用） */
     private dlgNpcId = "";
     private player: Player;
@@ -361,7 +370,15 @@ export class Game {
         this.bosses.onDrop = (_id, r, x, z) => { this.loot.dropResult(r, x, z); };
         // 生存循环（1.7）：死亡时取消寻路和砍树目标；复活在出生点，先同步建好周围的块（复活点可能离死亡地点很远）
         this.deathMarkerView = new DeathMarkerView(scene);
-        this.life = new PlayerLife({ player: this.player, wallet: this.wallet, spawn, view: this.deathMarkerView, stats: this.playerStatsNow });
+        // 风铃石（3.9b）：要在 PlayerLife 之前创建（复活点 respawnAt 用它）；战斗、倒地、补药用闭包延迟取 this.life
+        this.waystones = new Waystones(WaystoneCollector.collect(scene), {
+            pos: this.player.pos, inCombat: () => !this.life.outOfCombat,
+            dead: () => this.player.dead || this.life.downed, refill: () => this.life.refillPotions(),
+        });
+        this.life = new PlayerLife({
+            player: this.player, wallet: this.wallet, spawn, view: this.deathMarkerView, stats: this.playerStatsNow,
+            respawnAt: (x, z) => this.waystones.respawnAt(x, z),   // 复活在最近的已激活风铃石（计划修订 #66），没有时出生点
+        });
         // 换装后重算属性（2.2）：攻击、怪物看到的防御、生命上限（按比例保留当前生命）
         // 背包、角色面板（2.7b）：ui 只认结构接口，物品规则和属性计算从这里注入
         const abilities = this.abilities;
@@ -414,9 +431,13 @@ export class Game {
         const npcSpawns = TownCollector.collectNpcs(scene);
         this.npcs = new NpcManager(scene, npcSpawns);
         // 交谈（3.8 集成说明第 4 条）：先读任务对话再发 talk，否则这一步已经完成，dialogFor 会返回下一步的对话
+        // 交互键优先级（3.9b）：NPC > 风铃石 > 砍树
         this.playerInput.talk = () => {
             const n = this.npcs.nearest;
-            if (!n || this.dlg.open) return false;
+            const nearStone = this.waystones.nearestInRange(this.player.pos.x, this.player.pos.z) >= 0;
+            const what = interactTarget(!!n, this.dlg.open, nearStone);
+            if (what === "waystone") { this.waystones.interact(); return true; }
+            if (what !== "talk" || !n) return false;
             const override = this.quests.dialogFor(n.def.id);
             this.dlgNpcId = n.def.id;
             this.dlg.openWith(override ? { ...n.def, dialog: override } : n.def);
@@ -479,6 +500,7 @@ export class Game {
         this.saves.register(this.lockSpots);
         this.saves.register(this.bosses.records);
         this.saves.register(this.quests);
+        this.saves.register(this.waystones);
         // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
         const inset = RenderDebugPanel.reservedHeight();
         this.tracker = new QuestTracker(this.quests, !!this.touch, inset);
@@ -496,6 +518,36 @@ export class Game {
         );
         this.tracker.distances = this.guide;
         this.npcs.attachLabels(camera, uiLayer("damage"));   // 和伤害数字同层：被 HUD 盖住，鼠标穿透
+        // 探索（3.9a）：点亮小地名和首次到达锁点给经验；SpotSight 要在 Abilities 之后创建（"获得能力"提示先出）
+        const xpGain = (n: number) => {
+            const r = this.progression.gain(n);
+            if (r.levelsGained > 0) events.emit("levelUp", { level: this.progression.level });
+        };
+        this.discovery = new PlaceDiscovery({ home: spawn, areaLevel: areaLevelAt, gainXp: xpGain });
+        this.spotSight = new SpotSight({ locks: this.lockSpots, mask: () => this.abilities.mask(), areaLevel: areaLevelAt, gainXp: xpGain });
+        this.spotSight.onUnlockHint = text => this.toast.event(text);
+        this.minimap.fog = this.discovery;
+        this.minimap.spots = this.spotSight;
+        this.minimap.waystones = this.waystones;
+        // 风铃石：激活提示并保存；大地图点击传送（读条 2 秒）；落地后清动作、预热块、镜头对准
+        this.waystones.onActivated = (_id, name) => {
+            this.toast.event(waystoneActivatedText(name));
+            events.emit("saveRequested", { reason: "waystone" });
+        };
+        this.waystones.onCastStart = () => this.toast.event("传送中…");
+        this.waystones.onCastCancel = r => this.toast.event(teleportBlockText(r));
+        this.waystones.onTeleport = (x, z) => {
+            this.navigator.cancel();
+            this.chop.cancel();
+            this.player.teleport(x, z);
+            this.chunks.warmUp(x, z);
+            this.cameraRig.snap(this.player.pos);
+            this.weather.update(0, x, z);
+        };
+        this.playerInput.onWaystoneClick = i => {
+            const r = this.waystones.requestTeleport(i);
+            if (r) this.toast.event(teleportBlockText(r));
+        };
         // 顺序：guide.refresh → npcs.refreshMarks → tracker.refresh
         const refreshGuide = () => {
             this.guide.refresh(this.player.pos.x, this.player.pos.z);
@@ -509,6 +561,8 @@ export class Game {
             refreshGuide();
             for (const c of this.tracker.refresh()) this.toast.event(questToastText(c));
         });
+        this.saves.register(this.discovery);
+        this.saves.register(this.spotSight);
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
@@ -544,13 +598,13 @@ export class Game {
      *  2. 砍树（冷却、走到树旁边后砍）                  ChopController               gdt
      *  3. 按键轮询（按住砍树、按住射箭 / 左键连射）      PlayerInput                  —（只读按键）
      *  4. 寻路队列                                      PathService                  —（按毫秒预算）
- *  4b. 锁点（3.3，第一次走到发 reachSpot）          LockSpots                    —（只看位置）
+ *  4b. 锁点（3.3，第一次走到发 reachSpot）、小地名点亮和锁点看见（3.9a）  LockSpots、PlaceDiscovery、SpotSight  —/dt
  *  5. 怪物、首领（3.6）                            MonsterManager、BossController  edt
      *  6. 主角动作 / 放箭                               PlayerCombat（Player.animate） gdt
      *  7. 箭                                            ArrowManager                 gdt
      *  7b. 元素状态（3.4，燃烧结算；这一帧命中的箭已经叠层） ElementStatus             gdt
      *  8. 石头 / 受伤（→ playerHurt → HurtFlash 闪红）  RockManager → CombatRules.takeHit（翻滚无敌时不扣血）  edt
-     *  8b. 回血、倒地、复活、遗落标记（1.7）            PlayerLife（同一帧的致命伤先结算）           gdt
+     *  8b. 回血、倒地、复活、遗落标记（1.7）；传送读条、补药瓶（3.9b）  PlayerLife（同一帧的致命伤先结算）、Waystones  gdt
      *  9. 粒子                                          ParticlePool                 gdt
      * 10. 闪红淡出                                      HurtFlash                    dt
      * 11. 块加载                                        ChunkManager                 —
@@ -579,6 +633,8 @@ export class Game {
         this.playerInput.update();
         this.paths.update();
         this.lockSpots.update(p.pos, this.abilities.mask());   // 能力不够时走到也不算到达（#102）
+        this.discovery.update(p.pos.x, p.pos.z);
+        this.spotSight.update(dt, p.pos.x, p.pos.z);
         this.monsters.update(edt, p.pos);
         this.bosses.update(edt);
         p.tickIncoming(edt);
@@ -587,6 +643,7 @@ export class Game {
         this.status.update(gdt);
         this.rules.takeHit(this.rocks.update(edt, p.pos.x, p.centerY, p.pos.z), this.rocks.lastHitFrom);
         this.life.update(gdt);
+        this.waystones.update(gdt);   // 传送读条、补药瓶（3.9b）
         this.particles.update(gdt);
         this.loot.update(gdt);
         this.hurtFlash.update(dt);
@@ -667,6 +724,8 @@ export class Game {
         this.dlg?.destroy();
         this.npcs?.destroy();
         this.quests?.destroy();
+        this.spotSight?.destroy();
+        this.waystones?.destroy();
         this.abilities?.destroy();
         events.offAll(this);
         setChunkStamp(null);

@@ -783,6 +783,139 @@
           ]
         },
         {
+          "_$id": "00af6243fe",
+          "_$type": "Sprite3D",
+          "name": "Waystones",
+          "_$child": [
+            {
+              "_$id": "1c89df7632",
+              "_$type": "Sprite3D",
+              "name": "waystone_shili",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 186,
+                  "y": 0,
+                  "z": -416
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "changfeng_shili",
+                  "waystoneName": "十里亭驿"
+                }
+              ]
+            },
+            {
+              "_$id": "4c2eb1537a",
+              "_$type": "Sprite3D",
+              "name": "waystone_windmill",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 396,
+                  "y": 0,
+                  "z": 509
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "changfeng_windmill",
+                  "waystoneName": "风车岗"
+                }
+              ]
+            },
+            {
+              "_$id": "fa4599f373",
+              "_$type": "Sprite3D",
+              "name": "waystone_wangxiang",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -376,
+                  "y": 0,
+                  "z": -518
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "changfeng_wangxiang",
+                  "waystoneName": "望乡坡"
+                }
+              ]
+            },
+            {
+              "_$id": "960df20651",
+              "_$type": "Sprite3D",
+              "name": "waystone_fenglin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -428,
+                  "y": 0,
+                  "z": 1064
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "chifeng_fenglin",
+                  "waystoneName": "枫林村"
+                }
+              ]
+            },
+            {
+              "_$id": "39cdadf7e8",
+              "_$type": "Sprite3D",
+              "name": "waystone_wanfeng",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 302,
+                  "y": 0,
+                  "z": 1700
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "chifeng_wanfeng",
+                  "waystoneName": "晚枫亭"
+                }
+              ]
+            },
+            {
+              "_$id": "528f9154b7",
+              "_$type": "Sprite3D",
+              "name": "waystone_jinye",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 496,
+                  "y": 0,
+                  "z": 1156
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "chifeng_jinye",
+                  "waystoneName": "金叶岗"
+                }
+              ]
+            }
+          ]
+        },
+        {
           "_$id": "623abd5a66",
           "_$type": "Sprite3D",
           "name": "Spawns",

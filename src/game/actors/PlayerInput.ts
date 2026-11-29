@@ -25,6 +25,8 @@ export interface MapControl {
     /** 舞台坐标 → 世界坐标；没点在地图上返回 null */
     pick(x: number, y: number): Vec2 | null;
     toggle(): void;
+    /** 舞台坐标下点中的已激活风铃石下标，没有为 −1（3.9b，可选；不提供时和原来一样） */
+    waystoneAt?(x: number, y: number): number;
 }
 
 /** 喝药（game/actors/PlayerLife 满足它） */
@@ -43,6 +45,8 @@ export class PlayerInput {
      * 不砍树。为 null 时 interact 只砍树，和原来一样
      */
     talk: (() => boolean) | null = null;
+    /** 地图上点中已激活风铃石时调用（3.9b，参数是风铃石下标）；不设时点风铃石和点地图一样寻路 */
+    onWaystoneClick: ((index: number) => void) | null = null;
     /** 鼠标左键按下过、还没射出这一箭（计划修订 #42） */
     private clickPending = false;
     /** 蓄力键按下过（KEY_DOWN / 按钮按下的一瞬间）：这一帧即使已经松开也先开始蓄力，保证点按也能射出 */
@@ -108,16 +112,27 @@ export class PlayerInput {
     private onPrimaryDown(x: number, y: number) {
         this.shooting = false;
         if (this.blocked(x, y)) return;
+        if (this.pickWaystone(x, y)) return;
         const mapHit = this.map.pick(x, y);
         if (mapHit) { this.navigator.walkTo(mapHit); return; }
         this.shooting = true;
         this.clickPending = true;
     }
 
+    /** 地图上点中了已激活的风铃石：交给 onWaystoneClick（传送读条），不寻路、不射箭。返回是否点中 */
+    private pickWaystone(x: number, y: number): boolean {
+        if (!this.map.waystoneAt || !this.onWaystoneClick) return false;
+        const i = this.map.waystoneAt(x, y);
+        if (i < 0) return false;
+        this.onWaystoneClick(i);
+        return true;
+    }
+
     /** 手机轻点 / 触屏笔记本的手指轻点 / 鼠标右键：(x, y) 是舞台坐标 */
     private onClick(x: number, y: number) {
         // 点在排查帧率的按钮上：不寻路
         if (this.blocked(x, y)) return;
+        if (this.pickWaystone(x, y)) return;
         // 点在小地图/大地图上：寻路到对应的世界位置（不再穿透到地面）
         const mapHit = this.map.pick(x, y);
         if (mapHit) { this.navigator.walkTo(mapHit); return; }

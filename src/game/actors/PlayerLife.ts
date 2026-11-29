@@ -5,9 +5,11 @@
  *   升级时监听 levelUp 自动调用；装备变化和读档不发 levelUp，由组装根调用 refresh()（实现计划 §3.1 第 12 条、计划修订 #63）。
  * - 脱战回血：OUT_OF_COMBAT_DELAY（5 秒）内没有受到伤害（playerHurt）、也没有造成伤害（monsterHit / monsterKilled）后，
  *   每秒回 REGEN_PCT_PER_SEC（3%）生命上限。跨过 5 秒的那一帧只算 5 秒之后的部分。
- * - 药瓶：POTION_SLOTS（3）格，每格回 POTION_HEAL_PCT（40%）生命上限；空了、满血、死亡中不能喝。阶段 1 没有传送点和篝火，复活时补满。
+ * - 药瓶：POTION_SLOTS（3）格，每格回 POTION_HEAL_PCT（40%）生命上限；空了、满血、死亡中不能喝。复活时补满；
+ *   3.9b 起走到已激活的风铃石旁边也补满（refillPotions，由 game/explore/Waystones 调，计划修订 #66）。
  * - 死亡：Player.hurt 把生命扣到 0 时 Player 自己进入死亡状态（动作全部锁定），并照常 emit playerHurt；这里收到后：
- *   扣身上金币的 DEATH_GOLD_LOSS（10%）→ 在死亡位置记遗落标记 → 倒地 DEATH_DOWN_TIME 秒 → 在出生点复活（生命、灵息回满，药瓶补满）。
+ *   扣身上金币的 DEATH_GOLD_LOSS（10%）→ 在死亡位置记遗落标记 → 倒地 DEATH_DOWN_TIME 秒 → 在复活点复活（生命、灵息回满，药瓶补满）。
+ *   复活点（3.9b）：respawnAt(死亡位置) 给的位置（离死亡位置最近的已激活风铃石旁边）；没有已激活的风铃石或没给 respawnAt 时出生点。
  * - 遗落标记：同时只有一个，再死一次时旧标记作废（理由见 docs/进度/1.7.md）；DEATH_MARKER_SECONDS（10 分钟）后消失；
  *   活着的主角走进 DEATH_MARKER_PICKUP_RADIUS（3 米，水平距离）内拾回金币，并通过 onItemGained 通知（source "deathMark"）。
  * - 存档（Persistent，saveKey "life"）：药瓶数、当前生命占上限的比例、遗落标记。倒地中保存时按"已复活"保存（生命满、药瓶满）：
@@ -83,8 +85,13 @@ export interface LifeSave {
 export interface PlayerLifeOptions {
     player: LifePlayer;
     wallet: LifeWallet;
-    /** 复活点（阶段 1 是出生点 spawnWorldPoint()；阶段 3 改为最近的已激活传送点） */
+    /** 出生点（spawnWorldPoint()）：没有已激活的风铃石（respawnAt 返回 null 或没给）时在这里复活 */
     spawn: Vec2;
+    /**
+     * 复活点（3.9b，计划修订 #66）：按死亡位置 (x, z) 给复活位置，游戏里是 Waystones.respawnAt（最近的已激活风铃石旁边）；
+     * 返回 null 或不给时用 spawn
+     */
+    respawnAt?: ((x: number, z: number) => Vec2 | null) | null;
     /** 主角当前属性（生命上限取它的 maxHp；组装根给 () => recalc(等级, 身上装备)，任务 2.2） */
     stats: StatsSource;
     /** 遗落标记的显示；不给时只有逻辑 */
@@ -117,6 +124,10 @@ export class PlayerLife implements Persistent<LifeSave> {
     private player: LifePlayer;
     private wallet: LifeWallet;
     private spawn: Vec2;
+    private respawnAt: ((x: number, z: number) => Vec2 | null) | null;
+    /** 死亡位置（复活点按它选最近的风铃石） */
+    private diedX = 0;
+    private diedZ = 0;
     private stats: StatsSource;
     private view: MarkerView | null;
     private _potions = POTION_SLOTS;
@@ -132,6 +143,7 @@ export class PlayerLife implements Persistent<LifeSave> {
         this.player = opts.player;
         this.wallet = opts.wallet;
         this.spawn = { x: opts.spawn.x, z: opts.spawn.z };
+        this.respawnAt = opts.respawnAt || null;
         this.stats = opts.stats;
         this.view = opts.view || null;
         if (!opts.noEvents) {
@@ -190,6 +202,17 @@ export class PlayerLife implements Persistent<LifeSave> {
         p.hp = Math.min(p.maxHp, p.hp + p.maxHp * POTION_HEAL_PCT);
         if (this.onPotion) this.onPotion();
         return true;
+    }
+
+    /**
+     * 补满药瓶（3.9b，计划修订 #66：在风铃石旁边补满；game/explore/Waystones 走进范围时调）。
+     * 倒地中不补（复活时本来就补满）。返回补了几格
+     */
+    refillPotions(): number {
+        if (this.player.dead || this.downLeft >= 0) return 0;
+        const n = this.maxPotions - this._potions;
+        this._potions = this.maxPotions;
+        return n;
     }
 
     /** 每帧调用，dt = 玩法 dt（gdt） */
@@ -277,15 +300,19 @@ export class PlayerLife implements Persistent<LifeSave> {
         this.clearMark();
         if (lost > 0) this.setMark(x, z, lost, DEATH_MARKER_SECONDS);
         this.downLeft = DEATH_DOWN_TIME;
+        this.diedX = x;
+        this.diedZ = z;
         if (this.onDeath) this.onDeath(x, z, lost);
     }
 
-    /** 倒地结束：在复活点复活，药瓶补满 */
+    /** 倒地结束：在复活点（离死亡位置最近的已激活风铃石，没有时出生点，3.9b）复活，药瓶补满 */
     private revive() {
         this.downLeft = -1;
         this.sinceCombat = OUT_OF_COMBAT_DELAY;
         this._potions = this.maxPotions;
-        this.player.revive(this.spawn.x, this.spawn.z);
+        const at = this.respawnAt ? this.respawnAt(this.diedX, this.diedZ) : null;
+        const p = at || this.spawn;
+        this.player.revive(p.x, p.z);
         if (this.onRevive) this.onRevive();
     }
 

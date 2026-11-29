@@ -26,6 +26,75 @@ export const MAP_MARK_COLOR = { main: "#ffc83a", area: "#d9dee8" } as const;
 export const MAP_MARK_R = 7;
 export const MAP_MARK_EDGE = MAP_MARK_R + 3;
 
+// ───────────────────────── 探索：迷雾、锁点问号、风铃石（任务 3.9） ─────────────────────────
+
+/** 大地图迷雾的来源（game/explore/Discovery 满足）：小地名格子点亮了没有；version 在点亮列表变化时增加 */
+export interface MapFogSource {
+    isLit(placeKey: number): boolean;
+    readonly version: number;
+}
+/** 锁点标记的状态：unknown 不画、locked 灰色问号、open 金色问号、done ✓（game/explore/SpotSight 的 SpotMarkState） */
+export type MapSpotState = "unknown" | "locked" | "open" | "done";
+/** 一个锁点标记（game/explore/SpotSight 的 SpotMarker 满足） */
+export interface MapSpotMarker {
+    readonly x: number;
+    readonly z: number;
+    readonly state: MapSpotState;
+    /** 小地图上闪烁（获得能力后最近的 3 个） */
+    readonly blink: boolean;
+    /** 大地图上闪烁（获得能力后这次变金色的全部） */
+    readonly blinkBig: boolean;
+}
+/** 锁点标记的来源：markers 每帧读；time 是累计秒数（金色问号的脉动用） */
+export interface MapSpotSource {
+    readonly markers: readonly MapSpotMarker[];
+    readonly time: number;
+}
+/** 一个风铃石（game/explore/Waystones 的 WaystoneMarker 满足）。只画 active 的（设计 12 §3"激活后"） */
+export interface MapWaystone {
+    readonly x: number;
+    readonly z: number;
+    readonly active: boolean;
+    readonly label: string;
+}
+export interface MapWaystoneSource {
+    readonly markers: readonly MapWaystone[];
+}
+
+/** 迷雾：没点亮的小地名格子盖一层 50% 的深色（设计 12 §2"雾化 50%"）。颜色同地图底色 #1a2a3a */
+export const MAP_FOG_RGBA = [26, 42, 58, 128] as const;
+/** 迷雾的采样：每块 FOG_SAMPLES × FOG_SAMPLES 个点（块 64 米，一个点 4 米） */
+export const FOG_SAMPLES = 16;
+/** 问号颜色：灰色 = 能力不足，金色 = 现在能去；✓ 的颜色 */
+export const MAP_SPOT_COLOR = { locked: "#9aa0a8", open: "#ffd23a", done: "#7ee08a" } as const;
+/** 风铃石图标颜色 */
+export const MAP_WAYSTONE_COLOR = "#5ef0ff";
+/** 大地图上点中风铃石的半径（像素） */
+export const MAP_WAYSTONE_PICK_R = 12;
+
+/** 迷雾贴图的一个采样点该不该盖雾（没有迷雾来源时都不盖） */
+export function fogged(fog: MapFogSource | null, placeKey: number): boolean {
+    return !!fog && !fog.isLit(placeKey);
+}
+
+/** spotGlyph 的结果 */
+export interface SpotGlyph { text: string; color: string; ring: boolean; }
+
+/**
+ * 锁点标记在 t 秒时怎么画（纯函数，测试用）：null = 不画；text 是 "?" 或 "✓"；
+ * ring = 闪烁中外面那圈亮环这一刻亮不亮（每 0.25 秒切换）。big = 大地图（看 blinkBig），否则看 blink
+ */
+export function spotGlyph(m: MapSpotMarker, big: boolean, t: number, out: SpotGlyph): SpotGlyph | null {
+    if (m.state === "unknown") return null;
+    out.ring = false;
+    if (m.state === "done") { out.text = "✓"; out.color = MAP_SPOT_COLOR.done; return out; }
+    out.text = "?";
+    if (m.state === "locked") { out.color = MAP_SPOT_COLOR.locked; return out; }
+    out.color = MAP_SPOT_COLOR.open;
+    out.ring = (big ? m.blinkBig : m.blink) && Math.floor(t * 4) % 2 === 0;
+    return out;
+}
+
 /** markerPlace 的结果（复用，不每帧 new） */
 export interface MarkerPlace { x: number; y: number; edge: boolean; }
 
@@ -44,7 +113,18 @@ export function markerPlace(dx: number, dy: number, S: number, margin: number, o
     return out;
 }
 
-interface Tile { tex: Laya.Texture; t2d: Laya.Texture2D; }
+interface Tile {
+    tex: Laya.Texture;
+    t2d: Laya.Texture2D;
+    /** 迷雾采样点的小地名编号（FOG_SAMPLES²，第一次在大地图上画时算） */
+    fogKeys: Float64Array | null;
+    /** 迷雾贴图（null = 全部点亮，不盖） */
+    fogTex: Laya.Texture | null;
+    /** 部分点亮时这一块自己的迷雾贴图（全部没点亮时用共享的 fullFog） */
+    fogT2d: Laya.Texture2D | null;
+    /** 迷雾贴图生成时的点亮版本；-1 = 还没生成 */
+    fogVer: number;
+}
 
 /**
  * 右上角小地图。
@@ -53,6 +133,8 @@ interface Tile { tex: Laya.Texture; t2d: Laya.Texture2D; }
  * - 区域分界画在贴图里（深色描边）；区域名写在区域露在地图里的那部分的中间，大地图上还写小地名
  * - 叠加：玩家箭头、怪物点、刷怪点范围、路径终点
  * - 3.16：聚落、首领巢穴图标（setLandmarks）；追踪任务的感叹号（quests，主线金色、其他银色），超出范围时贴边指方向
+ * - 3.9：大地图迷雾（fog，没点亮的小地名格子盖 50% 深色、不写小地名；小地图不画迷雾）、锁点问号和 ✓（spots）、
+ *   已激活的风铃石（waystones）；waystoneAt 给大地图点击传送用
  * - M 键切换 小地图 / 大地图
  */
 export class Minimap {
@@ -75,6 +157,16 @@ export class Minimap {
     private towns: readonly MapPoi[] = [];
     private lairs: readonly MapPoi[] = [];
     private mark: MarkerPlace = { x: 0, y: 0, edge: false };
+    /** 大地图迷雾（3.9，组装根设 discovery）；null = 不画迷雾、所有小地名都写 */
+    fog: MapFogSource | null = null;
+    /** 锁点问号（3.9，组装根设 spotSight）；null = 不画 */
+    spots: MapSpotSource | null = null;
+    /** 风铃石（3.9b，组装根设 waystones）；null = 不画 */
+    waystones: MapWaystoneSource | null = null;
+    private fogPixels = new Uint8Array(FOG_SAMPLES * FOG_SAMPLES * 4);
+    private fullFog: { t2d: Laya.Texture2D; tex: Laya.Texture } | null = null;
+    private placeTmp = newPlaceInfo();
+    private glyph: SpotGlyph = { text: "", color: "", ring: false };
 
     constructor(private nav: NavGrid, private spawns: SpawnInfo[]) {
         this.view.addChild(this.mapLayer);
@@ -89,6 +181,31 @@ export class Minimap {
     toggle() {
         this.big = !this.big;
         this.layout();
+    }
+
+    /** 现在是大地图（3.9b：只有大地图上能点风铃石传送） */
+    get isBig(): boolean { return this.big; }
+
+    /**
+     * 大地图上 (sx, sy)（舞台坐标）点中的已激活风铃石：返回它在 waystones.markers 里的下标，没点中返回 -1。
+     * 小地图上总是 -1（设计 12 §5"在大地图上点击"）。组装根在 PlayerInput 的地图点击寻路之前先问它（见 docs/进度/3.9.md）
+     */
+    waystoneAt(sx: number, sy: number): number {
+        const src = this.waystones, c = this.center;
+        if (!this.big || !src || !c || !this.view.visible) return -1;
+        const S = this.size, scale = S / this.range;
+        const lx = sx - this.view.x, ly = sy - this.view.y;
+        if (lx < 0 || ly < 0 || lx > S || ly > S) return -1;
+        let best = -1, bestD = MAP_WAYSTONE_PICK_R * MAP_WAYSTONE_PICK_R;
+        const ms = src.markers;
+        for (let i = 0; i < ms.length; i++) {
+            const w = ms[i];
+            if (!w.active) continue;
+            const dx = S / 2 + (w.x - c.x) * scale - lx, dy = S / 2 + (w.z - c.z) * scale - ly;
+            const d = dx * dx + dy * dy;
+            if (d <= bestD) { bestD = d; best = i; }
+        }
+        return best;
     }
 
     /** 聚落、首领巢穴图标（3.16）。组装根在收集完场景后调用一次 */
@@ -115,7 +232,7 @@ export class Minimap {
     invalidate(cx: number, cz: number) {
         const key = chunkKey(cx, cz);
         const t = this.tiles.get(key);
-        if (t) { t.t2d.destroy(); this.tiles.delete(key); this.lastKey = ""; }
+        if (t) { this.freeTile(t); this.tiles.delete(key); this.lastKey = ""; }
     }
 
     /** 每帧最多新生成几块贴图（打开大地图时分几帧画完，不卡顿） */
@@ -154,9 +271,69 @@ export class Minimap {
         t2d.wrapModeU = Laya.WrapMode.Clamp;
         t2d.wrapModeV = Laya.WrapMode.Clamp;
         t2d.setPixelsData(px, false, false);
-        t = { t2d, tex: new Laya.Texture(t2d) };
+        t = { t2d, tex: new Laya.Texture(t2d), fogKeys: null, fogTex: null, fogT2d: null, fogVer: -1 };
         this.tiles.set(key, t);
         return t;
+    }
+
+    private freeTile(t: Tile) {
+        t.t2d.destroy();
+        if (t.fogT2d) t.fogT2d.destroy();
+    }
+
+    /**
+     * 这一块的迷雾贴图（3.9）：null = 不用盖；undefined = 这一帧的生成预算用完了，下一帧再画。
+     * 每块按 FOG_SAMPLES² 个点取小地名（第一次时算，之后缓存），点亮版本变了才重新生成贴图。
+     * 全部没点亮的块共用一张贴图（fullFog），部分点亮的块各自一张。
+     */
+    private fogTile(t: Tile, cx: number, cz: number): Laya.Texture | null | undefined {
+        const fog = this.fog;
+        if (!fog) return null;
+        if (t.fogVer === fog.version) return t.fogTex;
+        const n = FOG_SAMPLES, step = CHUNK_SIZE / n;
+        if (!t.fogKeys) {
+            if (this.buildBudget <= 0) return undefined;
+            this.buildBudget--;
+            const keys = new Float64Array(n * n), p = this.placeTmp;
+            for (let j = 0; j < n; j++)
+                for (let i = 0; i < n; i++)
+                    keys[j * n + i] = placeAt(cx * CHUNK_SIZE + (i + 0.5) * step, cz * CHUNK_SIZE + (j + 0.5) * step, p).placeKey;
+            t.fogKeys = keys;
+        }
+        const keys = t.fogKeys;
+        let unlit = 0;
+        for (let i = 0; i < keys.length; i++) if (fogged(fog, keys[i])) unlit++;
+        if (t.fogT2d) { t.fogT2d.destroy(); t.fogT2d = null; }
+        t.fogVer = fog.version;
+        if (unlit === 0) { t.fogTex = null; return null; }
+        if (unlit === keys.length) { t.fogTex = this.fullFogTex(); return t.fogTex; }
+        const px = this.fogPixels, c = MAP_FOG_RGBA;
+        for (let i = 0; i < keys.length; i++) {
+            px[i * 4] = c[0]; px[i * 4 + 1] = c[1]; px[i * 4 + 2] = c[2]; px[i * 4 + 3] = fogged(fog, keys[i]) ? c[3] : 0;
+        }
+        t.fogT2d = this.makeTex(n, px);
+        t.fogTex = new Laya.Texture(t.fogT2d);
+        return t.fogTex;
+    }
+
+    private fullFogTex(): Laya.Texture {
+        if (!this.fullFog) {
+            const px = this.fogPixels, c = MAP_FOG_RGBA;
+            for (let i = 0; i < FOG_SAMPLES * FOG_SAMPLES; i++) { px[i * 4] = c[0]; px[i * 4 + 1] = c[1]; px[i * 4 + 2] = c[2]; px[i * 4 + 3] = c[3]; }
+            const t2d = this.makeTex(FOG_SAMPLES, px);
+            this.fullFog = { t2d, tex: new Laya.Texture(t2d) };
+        }
+        return this.fullFog.tex;
+    }
+
+    /** 迷雾贴图要线性过滤（边缘柔一些），其余同地形贴图 */
+    private makeTex(n: number, px: Uint8Array): Laya.Texture2D {
+        const t2d = new Laya.Texture2D(n, n, Laya.TextureFormat.R8G8B8A8, false, false, false);
+        t2d.filterMode = Laya.FilterMode.Bilinear;
+        t2d.wrapModeU = Laya.WrapMode.Clamp;
+        t2d.wrapModeV = Laya.WrapMode.Clamp;
+        t2d.setPixelsData(px, false, false);
+        return t2d;
     }
 
     /** 地图中心（玩家）的世界坐标，update 时记录，供点击换算用 */
@@ -181,7 +358,9 @@ export class Minimap {
         const toX = (wx: number) => (wx - ox) * scale, toY = (wz: number) => (wz - oz) * scale;
 
         // 地图层：玩家每移动约 1 像素才重画（贴图都已缓存，很便宜）
-        const key = `${Math.round(ox * scale)},${Math.round(oz * scale)},${S}`;
+        // 大地图迷雾（3.9）：点亮列表变了也要重画。小地图不画迷雾（见 docs/进度/3.9.md）
+        const fogOn = this.big && !!this.fog;
+        const key = `${Math.round(ox * scale)},${Math.round(oz * scale)},${S},${fogOn ? this.fog!.version : -1}`;
         if (key !== this.lastKey) {
             this.lastKey = key;
             const g = this.mapLayer.graphics;
@@ -197,6 +376,11 @@ export class Minimap {
                     const t = this.tile(cx, cz);
                     if (t) g.drawTexture(t.tex, toX(cx * CHUNK_SIZE), toY(cz * CHUNK_SIZE), tw + 0.5, tw + 0.5);
                     else missing = true;
+                    if (t && fogOn) {
+                        const f = this.fogTile(t, cx, cz);
+                        if (f) g.drawTexture(f, toX(cx * CHUNK_SIZE), toY(cz * CHUNK_SIZE), tw + 0.5, tw + 0.5);
+                        else if (f === undefined) missing = true;
+                    }
                 }
             if (missing) this.lastKey = "";   // 下一帧继续画没生成完的块
             this.trimTiles(c0x, c1x, c0z, c1z);
@@ -212,6 +396,8 @@ export class Minimap {
         }
         this.drawNames(g, ox, oz, toX, toY);
         this.drawLandmarks(g, toX, toY);
+        this.drawWaystones(g, toX, toY);
+        this.drawSpots(g, toX, toY);
         const dot = this.big ? 2 : 2.5;
         for (const u of units) {
             const x = toX(u.pos.x), y = toY(u.pos.z);
@@ -250,6 +436,42 @@ export class Minimap {
             g.drawPoly(0, 0, [x, y - 7, x + 6, y, x, y + 7, x - 6, y], "#7a1020", "#ffffff", 1.5);
             g.drawCircle(x, y, 1.8, "#ffffff");
             if (big && l.label) g.fillBorderText(l.label, x, y + 8, font, "#ffb0b0", "center", 2, "#000000");
+        }
+    }
+
+    /** 已激活的风铃石（3.9b）：青色菱形 + 竖线；大地图上写名字 */
+    private drawWaystones(g: Laya.Graphics, toX: (x: number) => number, toY: (z: number) => number) {
+        const src = this.waystones;
+        if (!src) return;
+        const S = this.size, big = this.big;
+        for (const w of src.markers) {
+            if (!w.active) continue;
+            const x = toX(w.x), y = toY(w.z);
+            if (x < 6 || y < 8 || x > S - 6 || y > S - 8) continue;
+            g.drawPoly(0, 0, [x, y - 8, x + 5, y, x, y + 8, x - 5, y], MAP_WAYSTONE_COLOR, "#000000", 1.5);
+            g.drawLine(x, y - 4, x, y + 4, "#0a3a44", 1.5);
+            if (big && w.label) g.fillBorderText(w.label, x, y + 9, "12px Arial", "#c8fbff", "center", 2, "#000000");
+        }
+    }
+
+    /** 锁点问号和 ✓（3.9a）：灰色 = 能力不足；金色 = 现在能去（脉动，获得能力后闪烁 10 秒）；✓ = 已到达 */
+    private drawSpots(g: Laya.Graphics, toX: (x: number) => number, toY: (z: number) => number) {
+        const src = this.spots;
+        if (!src) return;
+        const S = this.size, big = this.big, t = src.time;
+        for (const m of src.markers) {
+            const gl = spotGlyph(m, big, t, this.glyph);
+            if (!gl) continue;
+            const x = toX(m.x), y = toY(m.z);
+            if (x < 7 || y < 7 || x > S - 7 || y > S - 7) continue;
+            if (m.state === "open") {
+                // 金色问号脉动；闪烁期间再加一圈亮环
+                g.drawCircle(x, y, 6.5 + Math.sin(t * 5), "#3a2a00", gl.color, 1.5);
+                if (gl.ring) g.drawCircle(x, y, 11, null, "#fff2a0", 2);
+            } else {
+                g.drawCircle(x, y, 6, "#1c2128", gl.color, 1);
+            }
+            g.fillText(gl.text, x, y - 6.5, "bold 12px Arial", gl.color, "center");
         }
     }
 
@@ -301,7 +523,8 @@ export class Minimap {
                     const b = areas.get(p.area.key)!.box;
                     b[0] = Math.min(b[0], wx); b[1] = Math.min(b[1], wz); b[2] = Math.max(b[2], wx); b[3] = Math.max(b[3], wz);
                 }
-                if (big && !places.has(p.placeKey)) places.set(p.placeKey, { name: p.placeName, x: p.placeX, z: p.placeZ });
+                // 3.9：没点亮的小地名不写名字（设计 12 §2）
+                if (big && !places.has(p.placeKey) && !fogged(this.fog, p.placeKey)) places.set(p.placeKey, { name: p.placeName, x: p.placeX, z: p.placeZ });
             }
         }
         if (big) {
@@ -328,14 +551,15 @@ export class Minimap {
         if (this.tiles.size < 1200) return;
         for (const [key, t] of this.tiles) {
             const cx = Math.floor(key / 65536) - 32768, cz = (key % 65536) - 32768;
-            if (cx < c0x - 4 || cx > c1x + 4 || cz < c0z - 4 || cz > c1z + 4) { t.t2d.destroy(); this.tiles.delete(key); }
+            if (cx < c0x - 4 || cx > c1x + 4 || cz < c0z - 4 || cz > c1z + 4) { this.freeTile(t); this.tiles.delete(key); }
         }
     }
 
     destroy() {
         Laya.stage.offAllCaller(this);
-        for (const t of this.tiles.values()) t.t2d.destroy();
+        for (const t of this.tiles.values()) this.freeTile(t);
         this.tiles.clear();
+        if (this.fullFog) { this.fullFog.t2d.destroy(); this.fullFog = null; }
         this.view.destroy(true);
     }
 }

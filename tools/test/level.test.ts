@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { test, assert } from "./run.ts";
 import { checkLevel, parseLevel, questRefs, SCENE_FILE } from "../levelCheck.ts";
 import { auditSpots, parseScene } from "../lockAudit.ts";
-import { formatScene } from "../scene/layout311.ts";
+import { WAYSTONE_LAYOUT, applyLayout, formatScene } from "../scene/layout311.ts";
 
 const TEXT = readFileSync(SCENE_FILE, "utf8");
 
@@ -124,6 +124,75 @@ test("变异：刷怪点挪进灌木圈锁点的内圈（没有火箭进不去�
         n._$comp[0].radius = 2;
     });
     assert.ok(checkLevel(t).errors.includes("刷怪点 wangxiang_imps：从出生点不带能力走不到"));
+});
+
+// ───────────────────────── 风铃石（3.9b） ─────────────────────────
+
+/** 临时 uuid：IDE 生成 WaystonePoint.ts.meta 之前，用它把 WAYSTONE_LAYOUT 写进一份内存里的场景（不写文件） */
+const TEMP_WS = { uuid: "00000000-0000-4000-8000-000000003909", path: "../src/editor/WaystonePoint.ts" };
+/** 当前场景 + 风铃石（场景里已经有 Waystones 组时也按表整组替换，结果一样） */
+function withWaystones(): string {
+    const root = JSON.parse(TEXT);
+    applyLayout(root, TEMP_WS);
+    return JSON.stringify(root);
+}
+const WS_TEXT = withWaystones();
+function mutateWs(fn: (nodes: Record<string, any>[]) => void): string {
+    const root = JSON.parse(WS_TEXT);
+    const s3d = root._$child.find((c: any) => c._$type === "Scene3D");
+    fn(s3d._$child.find((c: any) => c.name === "Waystones")._$child);
+    return JSON.stringify(root);
+}
+
+test("风铃石：表里 6 个（长风原 3、赤枫丘 3，十里亭驿、枫林村圈里各 1 个），写进场景后检查 0 错误、其余摆放不变", () => {
+    assert.equal(WAYSTONE_LAYOUT.length, 6);
+    const r = checkLevel(WS_TEXT);
+    assert.deepEqual(r.errors, []);
+    const c = r.content;
+    assert.equal(c.waystones.length, 6);
+    assert.deepEqual(c.waystones.map(w => w.id).sort(), [
+        "changfeng_shili", "changfeng_wangxiang", "changfeng_windmill", "chifeng_fenglin", "chifeng_jinye", "chifeng_wanfeng"]);
+    assert.equal(c.waystones.find(w => w.id === "changfeng_shili")!.name, "十里亭驿");
+    assert.ok(r.notes.includes("长风原的风铃石：3 个"));
+    assert.ok(r.notes.includes("赤枫丘的风铃石：3 个"));
+    assert.equal(c.npcs.length, 10);
+    assert.equal(c.spawns.length, 20);
+    // 节点的组件：临时 uuid + scriptPath，_$id 是 10 位十六进制
+    const s3d = JSON.parse(WS_TEXT)._$child.find((x: any) => x._$type === "Scene3D");
+    const g = s3d._$child.find((x: any) => x.name === "Waystones");
+    for (const n of g._$child) {
+        assert.equal(n._$comp[0]._$type, TEMP_WS.uuid);
+        assert.match(n._$id, /^[0-9a-f]{10}$/);
+    }
+    // 同一份表写两次结果一样（id 稳定）
+    const again = JSON.parse(WS_TEXT);
+    applyLayout(again, TEMP_WS);
+    assert.equal(JSON.stringify(again), WS_TEXT);
+});
+
+test("变异（3.9b）：风铃石挪到别的小地名、挪进水里、贴着 NPC、少一个、编号重复，检查都报错", () => {
+    const moved = mutateWs(ns => { ns.find(n => n.name === "waystone_windmill")!.transform.localPosition.z = -400; });
+    assert.ok(checkLevel(moved).errors.some(e => e.startsWith("风铃石 changfeng_windmill 在") && e.endsWith("应在 风车岗")));
+    const nearNpc = mutateWs(ns => {
+        const n = ns.find(x => x.name === "waystone_shili")!;
+        n.transform.localPosition.x = 180; n.transform.localPosition.z = -436;   // 驿丞站在 (180, -440)
+    });
+    assert.ok(checkLevel(nearNpc).errors.includes("风铃石 changfeng_shili 离 NPC postmaster 4.0 米，小于 7 米"));
+    const fewer = mutateWs(ns => { ns.splice(ns.findIndex(n => n.name === "waystone_jinye"), 1); });
+    assert.ok(checkLevel(fewer).errors.includes("赤枫丘有 2 个风铃石，设计 08 §2 每个区域 3 个"));
+    const noTown = mutateWs(ns => {
+        const n = ns.find(x => x.name === "waystone_fenglin")!;
+        n.transform.localPosition.x = -480; n.transform.localPosition.z = 1300;
+    });
+    assert.ok(checkLevel(noTown).errors.includes("聚落 fenglin 圈里没有风铃石"));
+    const dup = mutateWs(ns => { ns.find(n => n.name === "waystone_jinye")!._$comp[0].waystoneId = "chifeng_wanfeng"; });
+    assert.ok(checkLevel(dup).errors.includes(`风铃石编号 "chifeng_wanfeng" 重复或为空（2 个）`));
+    // 挪进灌木圈锁点的内圈（不带火进不去）：从出生点走不到
+    const locked = mutateWs(ns => {
+        const n = ns.find(x => x.name === "waystone_wangxiang")!;
+        n.transform.localPosition.x = -154; n.transform.localPosition.z = -274;
+    });
+    assert.ok(checkLevel(locked).errors.includes("风铃石 changfeng_wangxiang：从出生点不带能力走不到"));
 });
 
 test("Scene.ls 格式：2 空格缩进、CRLF、末尾没有换行（和 IDE 存的一样），_$id 唯一且是 10 位十六进制", () => {

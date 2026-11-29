@@ -138,6 +138,22 @@ export class Player extends Mover {
         this.syncNode();
     }
 
+    /**
+     * 传送到 (x, z)（3.9b 风铃石，计划修订 #109）：只移动，不回血、不回灵息、不改死亡状态（和 revive 区分）。
+     * 清掉路径和即将命中的预告（离开了原来的怪），取消蓄力
+     */
+    teleport(x: number, z: number) {
+        this.dodge.incoming.clear();
+        this.cancelCharge();
+        this.cancelPath();
+        this.finalTarget = null;
+        this.pos.x = x;
+        this.pos.z = z;
+        this.lastX = x;
+        this.lastZ = z;
+        this.syncNode();
+    }
+
     /** 死亡中不能自由移动（WASD、摇杆、翻滚位移都走这里） */
     moveFree(dx: number, dz: number) {
         if (this._dead) return;

@@ -15,6 +15,9 @@
  * 5. 主线数量：牧歌坪的狼刷怪点合计 ≥ main1 要杀的狼数；晚枫亭巢穴周围 BUSH_SEARCH_RADIUS 米内的灌木（Cell.Bush）≥ main2 要砍的数
  * 6. 刷怪点（3.15，3.11 复核建议）：在 scene/layout311.ts 记的小地名；怪物种类在所在区域的怪物表里（AREA_MONSTERS，设计 08）；
  *    每个区域的精英营地数量不超过 ELITE_CAMPS_PER_AREA（设计 08 §2"精英营地 2"）
+ * 7. 风铃石（3.9b）：编号唯一；每个区域 WAYSTONES_PER_AREA（3）个；在 scene/layout311.ts 记的小地名；中心可走、半径 6 米（补药范围）内
+ *    可走 ≥ LEVEL_OPEN_MIN；从出生点不带能力走得到；离 NPC ≥ WAYSTONE_NPC_GAP_MIN（交互键不和交谈抢）；不在巢穴圈里。
+ *    聚落 TOWN_WAYSTONE 里写了的聚落（十里亭驿、枫林村）圈里必须有一个。场景里一个风铃石都没有时只记一条注（等 .meta）
  *
  * 只读 Scene.ls，不经过编辑器组件；组件属性等于缺省值时 Laya 不写进文件，这里按编辑器组件的字段初值补（DEFAULTS）。
  */
@@ -33,7 +36,8 @@ import { TownInfo, TownRegistry } from "../src/world/Towns.ts";
 import { CELL, Cell, isWalkableFor, isWalkableKind } from "../src/world/WorldConfig.ts";
 import { setChunkStamp, spawnWorldPoint } from "../src/world/WorldGen.ts";
 import { parseScene } from "./lockAudit.ts";
-import { LOCK_LAYOUT, SPAWN_LAYOUT } from "./scene/layout311.ts";
+import { LOCK_LAYOUT, SPAWN_LAYOUT, WAYSTONE_LAYOUT } from "./scene/layout311.ts";
+import { WAYSTONES_PER_AREA, WAYSTONE_DEFAULTS, WAYSTONE_INTERACT_RANGE, WAYSTONE_REFILL_RANGE, WaystoneInfo } from "../src/data/Explore.ts";
 
 /** NPC 之间的最小间距（米） */
 export const NPC_GAP_MIN = 4;
@@ -57,6 +61,13 @@ export const AREA_MONSTERS: Readonly<Record<string, readonly string[]>> = {
 /** 每个区域的精英营地上限（个），设计 08 §2"精英营地 2" */
 export const ELITE_CAMPS_PER_AREA = 2;
 
+/** 风铃石离 NPC 的最小距离（米）：交互范围 4 米 + 交谈 3 米，站在两者之间时不会同时够得着 */
+export const WAYSTONE_NPC_GAP_MIN = WAYSTONE_INTERACT_RANGE + 3;
+/** 圈里必须有风铃石的聚落（设计 08 §4"十里亭驿：传送点"、§2"聚落 1 个"） */
+export const TOWN_WAYSTONE: readonly string[] = ["shili", "fenglin"];
+/** 要检查风铃石数量的区域（阶段 3 摆了的两个区域） */
+export const WAYSTONE_AREAS: readonly string[] = ["长风原", "赤枫丘"];
+
 /** 锁点 id 前缀 → 区域名 */
 const SPOT_AREA_PREFIX: readonly [string, string][] = [["changfeng_", "长风原"], ["chifeng_", "赤枫丘"]];
 
@@ -77,6 +88,8 @@ export interface LevelContent {
     lairs: LairNode[];
     spots: LockSpotInfo[];
     spawns: SpawnInfo[];
+    /** 风铃石（3.9b） */
+    waystones: WaystoneInfo[];
     warnings: string[];
 }
 
@@ -93,7 +106,7 @@ const num = (v: unknown, d: number) => typeof v === "number" && isFinite(v) ? v 
 /** 解析场景：锁点、聚落用 lockAudit 的 parseScene（同一套缺省值），NPC、巢穴、刷怪点在这里读 */
 export function parseLevel(text: string): LevelContent {
     const base = parseScene(text);
-    const out: LevelContent = { towns: base.towns, spots: base.spots, npcs: [], lairs: [], spawns: [], warnings: [...base.warnings] };
+    const out: LevelContent = { towns: base.towns, spots: base.spots, npcs: [], lairs: [], spawns: [], waystones: [], warnings: [...base.warnings] };
     const walk = (n: SceneNode, px: number, pz: number) => {
         const x = px + num(n.transform?.localPosition?.x, 0), z = pz + num(n.transform?.localPosition?.z, 0);
         const name = n.name ?? "";
@@ -105,6 +118,10 @@ export function parseLevel(text: string): LevelContent {
                 const r = num(c.radius, DEFAULTS.lair.radius);
                 out.lairs.push({ name, bossId: str(c.bossId, DEFAULTS.lair.bossId), x, z,
                     radius: Math.min(BOSS_LAIR_RADIUS_MAX, Math.max(BOSS_LAIR_RADIUS_MIN, r)) });
+            } else if (sp.endsWith("editor/WaystonePoint.ts")) {
+                // 编号为空用节点名、名字为空用编号（和 editor/WaystonePoint.toInfo 一致）
+                const id = str(c.waystoneId, WAYSTONE_DEFAULTS.waystoneId) || name;
+                out.waystones.push({ id, name: str(c.waystoneName, WAYSTONE_DEFAULTS.waystoneName) || id, x, z });
             } else if (sp.endsWith("editor/SpawnPoint.ts")) {
                 out.spawns.push({
                     id: name, kind: str(c.kind, DEFAULTS.spawn.kind), x, z,
@@ -372,11 +389,49 @@ export function checkLevel(text: string): LevelResult {
             notes.push(`${area}的精英营地：${n} 个`);
         }
 
+        // ── 风铃石（3.9b） ──
+        const wsN = count(c.waystones, w => w.id);
+        for (const [id, n] of wsN) if (n > 1 || !id) errors.push(`风铃石编号 "${id}" 重复或为空（${n} 个）`);
+        const wsPlace = new Map(WAYSTONE_LAYOUT.map(e => [String(e.props.waystoneId), e.place]));
+        const perArea = new Map<string, number>();
+        for (const w of c.waystones) {
+            const p = placeOf(w.x, w.z);
+            perArea.set(p.area, (perArea.get(p.area) ?? 0) + 1);
+            const want = wsPlace.get(w.id);
+            if (want && p.place !== want) errors.push(`风铃石 ${w.id} 在 ${p.area}·${p.place}，应在 ${want}`);
+            const g = cellOf(w.x, w.z);
+            if (!isWalkableKind(nav.kind(g.gx, g.gz))) errors.push(`风铃石 ${w.id} 中心格子 (${g.gx}, ${g.gz}) 不可走（类型 ${nav.kind(g.gx, g.gz)}）`);
+            const open = openRatio(nav, w.x, w.z, WAYSTONE_REFILL_RANGE);
+            if (open < LEVEL_OPEN_MIN) errors.push(`风铃石 ${w.id} 周围 ${WAYSTONE_REFILL_RANGE} 米内可走 ${(open * 100).toFixed(1)}%，低于 ${LEVEL_OPEN_MIN * 100}%`);
+            for (const n of c.npcs) {
+                const d = Math.hypot(w.x - n.x, w.z - n.z);
+                if (d < WAYSTONE_NPC_GAP_MIN) errors.push(`风铃石 ${w.id} 离 NPC ${n.npcId} ${d.toFixed(1)} 米，小于 ${WAYSTONE_NPC_GAP_MIN} 米`);
+            }
+            for (const l of c.lairs) {
+                const d = Math.hypot(w.x - l.x, w.z - l.z);
+                if (d < l.radius) errors.push(`风铃石 ${w.id} 在首领 ${l.bossId} 的巢穴圈里（相距 ${d.toFixed(0)} 米）`);
+            }
+        }
+        if (c.waystones.length) {
+            for (const a of WAYSTONE_AREAS) {
+                const n = perArea.get(a) ?? 0;
+                if (n !== WAYSTONES_PER_AREA) errors.push(`${a}有 ${n} 个风铃石，设计 08 §2 每个区域 ${WAYSTONES_PER_AREA} 个`);
+            }
+            for (const id of TOWN_WAYSTONE) {
+                const t = townById.get(id);
+                if (t && !c.waystones.some(w => Math.hypot(w.x - t.x, w.z - t.z) <= t.radius)) errors.push(`聚落 ${id} 圈里没有风铃石`);
+            }
+            for (const [a, n] of perArea) notes.push(`${a}的风铃石：${n} 个`);
+        } else {
+            notes.push("场景里还没有风铃石（3.9b：等 IDE 生成 WaystonePoint.ts.meta 后跑 layout311 --write）");
+        }
+
         // ── 从出生点不带能力走得到：NPC、巢穴、刷怪点（四邻接广度优先，窗口 = 全部摆放点的包围盒外扩 REACH_PAD 米） ──
         const pts: { label: string; x: number; z: number }[] = [
             ...c.npcs.map(n => ({ label: `NPC ${n.npcId}`, x: n.x, z: n.z })),
             ...c.lairs.map(l => ({ label: `首领 ${l.bossId} 的巢穴`, x: l.x, z: l.z })),
             ...c.spawns.map(s => ({ label: `刷怪点 ${s.id}`, x: s.x, z: s.z })),
+            ...c.waystones.map(w => ({ label: `风铃石 ${w.id}`, x: w.x, z: w.z })),
         ];
         for (const label of unreachableFromSpawn(nav, spawn, pts)) errors.push(`${label}：从出生点不带能力走不到`);
 
@@ -401,7 +456,7 @@ export const SCENE_FILE = join(dirname(fileURLToPath(import.meta.url)), "..", "a
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     const r = checkLevel(readFileSync(SCENE_FILE, "utf8"));
     const c = r.content;
-    console.log(`场景 assets/Scene.ls：聚落 ${c.towns.length}、NPC ${c.npcs.length}、巢穴 ${c.lairs.length}、锁点 ${c.spots.length}、刷怪点 ${c.spawns.length}`);
+    console.log(`场景 assets/Scene.ls：聚落 ${c.towns.length}、NPC ${c.npcs.length}、巢穴 ${c.lairs.length}、锁点 ${c.spots.length}、刷怪点 ${c.spawns.length}、风铃石 ${c.waystones.length}`);
     for (const n of r.notes) console.log(`  注：${n}`);
     for (const e of r.errors) console.log(`  错误：${e}`);
     console.log(`\n关卡摆放检查：错误 ${r.errors.length} 个`);
