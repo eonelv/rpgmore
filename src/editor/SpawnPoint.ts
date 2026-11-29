@@ -1,4 +1,5 @@
 import { SpawnInfo, spawnPosition } from "../world/Spawns";
+import { ELITE_SIZE_MUL } from "../data/Monsters";
 import { UNIT_ENUM, unitDef } from "../data/Units";
 import { groundY } from "../world/WorldGen";
 import { editorNav } from "./EditorNav";
@@ -10,6 +11,7 @@ const { regClass, property, runInEditor } = Laya;
  * - 只用节点的 X/Z 坐标，高度自动贴地
  * - 编辑器里显示：白色圆圈 = 刷怪/闲逛范围，彩色竖线 = 每只怪物的实际出生位置（和游戏里完全一致）
  * - 游戏运行时由 Main 收集所有刷怪点，在所在块加载时生成怪物
+ * - 3.15：勾"精英营地"后这里全是精英，30 分钟复活（设计 09 §4、§6）
  */
 @regClass()
 @runInEditor
@@ -26,6 +28,9 @@ export class SpawnPoint extends Laya.Script {
     @property({ type: Boolean, caption: "清除所在块的随机怪", tips: "勾选后，刷怪点中心所在的块不再生成野外随机怪" })
     clearRandom = true;
 
+    @property({ type: Boolean, caption: "精英营地", tips: "勾选后这里的怪全部是精英（生命 ×4、攻击 ×1.5、放大 1.3 倍），被杀后 30 分钟复活；不勾时每只 5% 概率是精英" })
+    elite = false;
+
     private gizmo: Laya.PixelLineSprite3D | null = null;
     private drawnKey = "";
 
@@ -39,13 +44,14 @@ export class SpawnPoint extends Laya.Script {
             count: Math.max(1, Math.round(this.count)),
             radius: Math.max(1, this.radius),
             clearRandom: this.clearRandom,
+            elite: this.elite,
         };
     }
 
     onUpdate() {
         if (Laya.LayaEnv.isPlaying) return;
         const p = (this.owner as Laya.Sprite3D).transform.position;
-        const key = `${p.x.toFixed(2)},${p.z.toFixed(2)},${this.kind},${this.count},${this.radius}`;
+        const key = `${p.x.toFixed(2)},${p.z.toFixed(2)},${this.kind},${this.count},${this.radius},${this.elite}`;
         if (key !== this.drawnKey) {
             this.drawnKey = key;
             this.draw();
@@ -95,7 +101,8 @@ export class SpawnPoint extends Laya.Script {
             const pos = spawnPosition(info, i, editorNav());
             if (!pos) continue;
             const y = groundY(pos.x, pos.z);
-            a.setValue(pos.x, y, pos.z); b.setValue(pos.x, y + 2.5 * def.size, pos.z);
+            // 精英营地的竖线画高 1.3 倍（和游戏里放大 1.3 倍一致）
+            a.setValue(pos.x, y, pos.z); b.setValue(pos.x, y + 2.5 * def.size * (info.elite ? ELITE_SIZE_MUL : 1), pos.z);
             g.addLine(a, b, col, col);
         }
     }

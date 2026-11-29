@@ -20,8 +20,11 @@ import type { ElementId } from "./Elements";
  * 怪物的攻击方式（设计 01 §7）：
  * - bite：近战扑咬，前摇 0.6 秒、地面预警圈，前摇结束时主角还在圈里就咬中（数值在 data/Monsters.ts）
  * - throw：远程投石（原有），落点画预警圈
+ * - charge：冲锋（3.15，设计 09 §2）：前摇 0.6 秒后沿锁定方向直线冲刺，途中撞到主角就命中；撞到不可走的格子眩晕 2 秒
+ * - explode：自爆（3.15，设计 09 §2）：追到身边后原地引爆，前摇 1 秒，范围伤害，自己死掉；前摇中被打死不爆
+ * 冲锋、自爆的数值在 data/Monsters.ts
  */
-export type AttackKind = "bite" | "throw";
+export type AttackKind = "bite" | "throw" | "charge" | "explode";
 
 /** 怪物种类配置 */
 export interface UnitDef {
@@ -71,6 +74,13 @@ export const UNIT_DEFS: Record<string, UnitDef> = {
     wolf: { name: "狼", color: [0.55, 0.55, 0.58], chaseColor: [0.85, 0.3, 0.3], speed: 6, aggro: 20, leash: 36, size: 0.8, hpMul: 0.8, atkMul: 1.0, xpMul: 1, attacks: ["bite"], throwRange: 10, throwCd: 2.8, weakness: "fire" },
     slime: { name: "史莱姆", color: [0.3, 0.85, 0.4], chaseColor: [0.6, 1, 0.2], speed: 3, aggro: 10, leash: 20, size: 0.9, hpMul: 0.6, atkMul: 0.6, xpMul: 1, attacks: ["bite"], throwRange: 9, throwCd: 3.2, affinity: "ice", weakness: "thunder" },
     ghost: { name: "幽灵", color: [0.8, 0.8, 1.0], chaseColor: [0.6, 0.4, 1.0], speed: 5, aggro: 25, leash: 40, size: 1.2, hpMul: 1.0, atkMul: 1.0, xpMul: 1, attacks: ["bite"], throwRange: 16, throwCd: 2, affinity: "ice", weakness: "thunder" },
+    // ── 任务 3.15（设计 09 §3、设计 08 §4–§5）。外观沿用方块模型，只换颜色和大小；速度、仇恨、放弃距离是 3.15 定 ──
+    // 野猪：长风原、赤枫丘，冲锋（撞树眩晕 2 秒），生命 1.3、攻击 1.2，弱风。throwRange、throwCd 不读（configCheck 要求正数）
+    boar: { name: "野猪", color: [0.45, 0.3, 0.2], chaseColor: [0.75, 0.25, 0.12], speed: 5, aggro: 16, leash: 30, size: 1.1, hpMul: 1.3, atkMul: 1.2, xpMul: 1, attacks: ["charge"], throwRange: 10, throwCd: 3, weakness: "wind" },
+    // 林猴：赤枫丘，远程（复用投石，扔果子）；"在树间跳跃"没做。生命 0.6、攻击 0.8，亲风弱火
+    monkey: { name: "林猴", color: [0.62, 0.45, 0.26], chaseColor: [0.9, 0.55, 0.2], speed: 5, aggro: 18, leash: 32, size: 0.7, hpMul: 0.6, atkMul: 0.8, xpMul: 1, attacks: ["throw"], throwRange: 14, throwCd: 2.6, affinity: "wind", weakness: "fire" },
+    // 枫叶精：赤枫丘，自爆。生命 0.5、攻击 2.0，亲火弱冰；"秋天落叶粒子"没做。焚枫者召唤的也是它（data/Bosses 的 mb_sprites）
+    mapleSprite: { name: "枫叶精", color: [0.9, 0.35, 0.1], chaseColor: [1, 0.6, 0.1], speed: 4.5, aggro: 16, leash: 30, size: 0.6, hpMul: 0.5, atkMul: 2.0, xpMul: 1, attacks: ["explode"], throwRange: 10, throwCd: 3, affinity: "fire", weakness: "ice" },
 };
 
 /**

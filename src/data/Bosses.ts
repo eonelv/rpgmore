@@ -239,7 +239,7 @@ const MAPLE_BURNER: BossDef = {
         },
         mb_sprites: {
             id: "mb_sprites", name: "召唤枫叶精", kind: "summon", windup: BOSS_TELEGRAPH_TIME, cd: 18, skillMul: 0, radius: 0,
-            minion: "slime", count: 3, mode: "explode", minionHpMul: 0.5, minionAtkMul: 2.0, explodeTrigger: 2.8, explodeRadius: 2.5,
+            minion: "mapleSprite", count: 3, mode: "explode", minionHpMul: 0.5, minionAtkMul: 2.0, explodeTrigger: 2.8, explodeRadius: 2.5,
         },
         mb_inferno: {
             id: "mb_inferno", name: "焚天", kind: "inferno", windup: BOSS_TELEGRAPH_TIME, cd: 14, skillMul: 3, radius: 0,

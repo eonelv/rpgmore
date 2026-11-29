@@ -22,9 +22,17 @@
  * - 名额、即将命中时间由 MonsterControl 的 ChaseDirector 驱动（MonsterManager 调用它）
  *
  * 2.6：记录来源刷怪点 spawnId 和序号 spawnSlot（monsterKilled 事件和复活计时，见 SpawnTimers）。
+ *
+ * 3.15：
+ * - 冲锋（野猪）：前摇 0.6 秒里一直转向主角，目标点预警圈跟着主角走；前摇结束时锁定方向和目标点，按 CHARGE_SPEED 直线冲刺，
+ *   冲过目标点 CHARGE_OVERSHOOT 米停下。冲刺途中身体碰到主角（CHARGE_HIT_RADIUS）报告一次 "chargeHit"（侧向翻滚躲开，
+ *   翻滚无敌由 CombatRules.takeHit 判断）；碰到不可走的格子（树、岩石、山、水）停下并眩晕 2 秒。冲刺中不吃击退
+ * - 自爆（枫叶精）：前摇 1 秒，预警圈画在自己脚下跟着走；结束时报告 "explode"，MonsterManager 判定范围伤害、让它死掉
+ * - 精英：elite = true，模型和命中半径放大 ELITE_SIZE_MUL（1.3）倍（size 字段）
  */
 import {
-    BITE_LUNGE, BITE_LUNGE_TIME, CHASE_MOVED2, CHASE_REPATH, CHASE_STOP, DEATH_END_SCALE, DEATH_SINK, DEATH_TILT_DEG, DEATH_TILT_PART, DEATH_TIME,
+    BITE_LUNGE, BITE_LUNGE_TIME, CHARGE_HIT_RADIUS, CHARGE_MAX_DIST, CHARGE_OVERSHOOT, CHARGE_SPEED, CHARGE_TELE_RADIUS,
+    CHASE_MOVED2, ELITE_SIZE_MUL, EXPLODE_RADIUS, CHASE_REPATH, CHASE_STOP, DEATH_END_SCALE, DEATH_SINK, DEATH_TILT_DEG, DEATH_TILT_PART, DEATH_TIME,
     HIT_RADIUS_PAD, HIT_RADIUS_PER_SIZE, HIT_SQUASH, HIT_STUN, KNOCKBACK_TIME, SLIDE_PROBE_RADIUS, SPAWN_THINK_RAND,
     THROW_HEIGHT_PAD, THROW_HEIGHT_PER_SIZE, THROW_TELEGRAPH_RADIUS, WANDER_THINK_MIN, WANDER_THINK_RAND, WINDUP_SQUASH,
     WINDUP_SQUASH_PART, WINDUP_STRETCH, WINDUP_WIDTH_K,
@@ -144,8 +152,18 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     /** 命中半径（米），world/Targets.ts 的 ArrowTarget.hitRadius */
     readonly hitRadius: number;
     readonly brain: MonsterBrain;
-    /** 这一帧刚开始攻击前摇（扑咬或投石）：MonsterManager 据此提醒主角"即将命中"（极限闪避，批次 B 接线） */
+    /** 这一帧刚开始攻击前摇（扑咬、投石、冲锋、自爆）：MonsterManager 据此提醒主角"即将命中"（极限闪避，批次 B 接线） */
     windupStarted = false;
+    /** 体型（3.15）：种类的 size，精英再 × ELITE_SIZE_MUL。命中半径、出手高度、死亡下沉都按它 */
+    readonly size: number;
+    /** 模型整体缩放（精英 1.3，其余 1；模型本身按种类 size 建，在对象池里和普通怪共用） */
+    private readonly scaleMul: number;
+    /** 冲刺（3.15）：方向（单位向量）、已冲的距离、要冲的距离、这次冲刺已经撞中过主角 */
+    private dashDx = 0;
+    private dashDz = 0;
+    private dashDone = 0;
+    private dashLen = 0;
+    private dashHit = false;
 
     private thinkTimer = 0;
     /** 上一次追击寻路时主角的位置（复用，不 new） */
@@ -202,7 +220,9 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         /** 来自哪个刷怪点（SpawnInfo.id，计划修订 #22）；野外随机怪为 null。monsterKilled 事件和复活计时用（2.6） */
         readonly spawnId: string | null = null,
         /** 是这个刷怪点的第几只（spawnPosition 的序号 i）；野外随机怪为 -1（2.6） */
-        readonly spawnSlot = -1) {
+        readonly spawnSlot = -1,
+        /** 精英（3.15）：stats 已按精英倍数算好（MonsterManager），这里只放大模型；MonsterManager 填进 monsterKilled */
+        readonly elite = false) {
         prepareModel(model, matIdle);
         super(model.root, pos, def.speed, nav);
         this.body = model.body;
@@ -210,13 +230,19 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         this.eyeMat = monsterAssets().eyeMat;
         this.flashMat = monsterAssets().flashMat;
         this.hp = stats.maxHp;
-        this.hitRadius = def.size * HIT_RADIUS_PER_SIZE + HIT_RADIUS_PAD;
+        this.scaleMul = elite ? ELITE_SIZE_MUL : 1;
+        this.size = def.size * this.scaleMul;
+        this.hitRadius = this.size * HIT_RADIUS_PER_SIZE + HIT_RADIUS_PAD;
+        if (this.scaleMul !== 1) {
+            this.hitScale.setValue(this.scaleMul, this.scaleMul, this.scaleMul);
+            this.node.transform.localScale = this.hitScale;
+        }
         this.brain = new MonsterBrain(def);
         this.thinkTimer = Math.random() * SPAWN_THINK_RAND;
     }
 
     /** 扔出石头的位置（头顶上方） */
-    get throwY() { return groundY(this.pos.x, this.pos.z) + THROW_HEIGHT_PER_SIZE * this.def.size + THROW_HEIGHT_PAD; }
+    get throwY() { return groundY(this.pos.x, this.pos.z) + THROW_HEIGHT_PER_SIZE * this.size + THROW_HEIGHT_PAD; }
 
     /** 离出生点的水平距离（米） */
     get homeDist(): number {
@@ -225,7 +251,7 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     }
 
     /** 身体中心的高度（箭瞄准和命中判定用） */
-    get centerY() { return groundY(this.pos.x, this.pos.z) + 0.5 * this.def.size; }
+    get centerY() { return groundY(this.pos.x, this.pos.z) + 0.5 * this.size; }
 
     /** 挨了一下：扣血、抖一下、想追玩家；返回是否被打死（死亡动画由 die 开始） */
     hurt(damage: number): boolean {
@@ -247,6 +273,8 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     /** 沿 (dx, dz)（已归一化）击退 dist 米：KNOCKBACK_TIME 秒内滑过去，撞墙停下；同时受击僵直 */
     knockback(dx: number, dz: number, dist: number) {
         if (this.dead || !(dist > 0)) return;
+        // 冲刺中不吃击退（3.15）：冲锋一旦冲出去就冲到底，只能靠翻滚躲
+        if (this.brain.dashing) return;
         this.startSlide(dx, dz, dist, KNOCKBACK_TIME);
         this.brain.stagger(HIT_STUN);
         // 被推开后原来的路径可能穿墙，丢掉，下次思考时重新寻路（路上被推不算到达最近处；已经在岸边徘徊的照常计时）
@@ -289,7 +317,7 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         }
 
         let action: MonsterAction = "none";
-        this.windupStarted = ev === "biteStart" || ev === "throwStart";
+        this.windupStarted = ev === "biteStart" || ev === "throwStart" || ev === "chargeStart" || ev === "explodeStart";
         switch (ev) {
             case "biteStart":
                 this.face(player);
@@ -313,14 +341,34 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
             case "cancel":
                 this.releaseTelegraph();
                 break;
+            case "chargeStart":
+                this.face(player);
+                this.showTelegraph(player.x, player.z, CHARGE_TELE_RADIUS);
+                this.path.length = 0;
+                break;
+            case "chargeRelease":
+                this.startDash(player);
+                break;
+            case "explodeStart":
+                this.showTelegraph(this.pos.x, this.pos.z, EXPLODE_RADIUS);
+                this.path.length = 0;
+                break;
+            case "explodeEnd":
+                action = "explode";     // 预警圈在 die() 里收起
+                break;
         }
+        // 冲刺（3.15）：沿锁定方向直线冲，碰到主角报告一次命中
+        if (b.dashing && this.updateDash(dt, player)) action = "chargeHit";
 
         // 前摇中：扑咬锁定朝向和判定圆（身体对着预警圈，侧向翻滚能躲开）；
         // 投石一直转向主角，落点预警圈跟着主角走，出手时停在落点
-        if (b.attack !== null) {
-            if (b.attack === "throw") this.face(player);
+        if (b.attack !== null && !b.dashing) {
+            // 投石、冲锋前摇中一直转向主角，预警圈跟着主角走（冲锋在前摇结束时锁定）；自爆的预警圈跟着自己
+            const track = b.attack === "throw" || b.attack === "charge";
+            if (track) this.face(player);
             if (this.tele) {
-                if (b.attack === "throw") this.tele.moveTo(player.x, player.z);
+                if (track) this.tele.moveTo(player.x, player.z);
+                else if (b.attack === "explode") this.tele.moveTo(this.pos.x, this.pos.z);
                 this.tele.setProgress(b.progress, dt);
             }
         }
@@ -406,6 +454,48 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         if (this.tele) { this.tele.release(); this.tele = null; }
     }
 
+    // ---------------- 冲刺（冲锋，3.15） ----------------
+
+    /** 前摇结束：锁定方向（朝主角）和距离（到主角 + 冲过头的一段，不超过 CHARGE_MAX_DIST） */
+    private startDash(player: Vec2) {
+        this.face(player);
+        const dx = player.x - this.pos.x, dz = player.z - this.pos.z;
+        const d = Math.sqrt(dx * dx + dz * dz);
+        this.dashDx = Math.sin(this.heading);
+        this.dashDz = Math.cos(this.heading);
+        this.dashDone = 0;
+        this.dashLen = Math.min(CHARGE_MAX_DIST, d + CHARGE_OVERSHOOT);
+        this.dashHit = false;
+        this.path.length = 0;
+    }
+
+    /**
+     * 冲一帧：分成不超过 SLIDE_PROBE_RADIUS 的小步，每步检查可走，撞到不可走的格子就停下并眩晕（brain.endCharge(true)）；
+     * 冲满距离 endCharge(false)。每一小步都检查主角在不在 CHARGE_HIT_RADIUS 内（快速冲过时不会穿过去）。
+     * 返回这一帧第一次撞中主角（一次冲刺只命中一次）
+     */
+    private updateDash(dt: number, player: Vec2): boolean {
+        let hit = false, wall = false;
+        const move = Math.min(CHARGE_SPEED * dt, this.dashLen - this.dashDone);
+        const n = Math.max(1, Math.ceil(move / SLIDE_PROBE_RADIUS));
+        const step = move / n;
+        const r2 = CHARGE_HIT_RADIUS * CHARGE_HIT_RADIUS;
+        for (let i = 0; i < n; i++) {
+            const nx = this.pos.x + this.dashDx * step, nz = this.pos.z + this.dashDz * step;
+            if (!this.canStandAt(nx, nz)) { wall = true; break; }
+            this.pos.x = nx;
+            this.pos.z = nz;
+            this.dashDone += step;
+            if (!this.dashHit) {
+                const px = player.x - nx, pz = player.z - nz;
+                if (px * px + pz * pz <= r2) { this.dashHit = true; hit = true; }
+            }
+        }
+        if (wall) { this.brain.endCharge(true); this.releaseTelegraph(); }
+        else if (this.dashDone >= this.dashLen - 1e-6) { this.brain.endCharge(false); this.releaseTelegraph(); }
+        return hit;
+    }
+
     // ---------------- 滑动（击退、前扑） ----------------
 
     private startSlide(dx: number, dz: number, dist: number, time: number) {
@@ -449,9 +539,10 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     /** 挨打的抖动 + 前摇时往下压、出手前弹起 */
     private updateScale(dt: number) {
         const b = this.brain;
-        if (this.hitTimer <= 0 && b.attack === null) {
-            if (this.hitScale.x !== 1 || this.hitScale.y !== 1) {
-                this.hitScale.setValue(1, 1, 1);
+        const m = this.scaleMul;
+        if (this.hitTimer <= 0 && (b.attack === null || b.dashing)) {
+            if (this.hitScale.x !== m || this.hitScale.y !== m) {
+                this.hitScale.setValue(m, m, m);
                 this.node.transform.localScale = this.hitScale;
             }
             return;
@@ -462,14 +553,14 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
             const k = HIT_SQUASH * this.hitTimer / HIT_SHAKE;
             sx += k; sy -= k;
         }
-        if (b.attack !== null) {
+        if (b.attack !== null && !b.dashing) {
             const t = b.progress;
             // 前 WINDUP_SQUASH_PART（75%）慢慢压扁，最后一段猛地拉长
             const P = WINDUP_SQUASH_PART;
             const k = t < P ? -WINDUP_SQUASH * (t / P) : -WINDUP_SQUASH + (WINDUP_SQUASH + WINDUP_STRETCH) * ((t - P) / (1 - P));
             sx -= k * WINDUP_WIDTH_K; sy += k;
         }
-        this.hitScale.setValue(sx, sy, sx);
+        this.hitScale.setValue(sx * m, sy * m, sx * m);
         this.node.transform.localScale = this.hitScale;
     }
 
@@ -525,8 +616,8 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         this.deathT += dt;
         const t = Math.min(1, this.deathT / DEATH_TIME);
         const tilt = Math.min(1, t / DEATH_TILT_PART);
-        const s = 1 - (1 - DEATH_END_SCALE) * t;
-        this.deathPos.setValue(this.pos.x, groundY(this.pos.x, this.pos.z) - DEATH_SINK * this.def.size * t, this.pos.z);
+        const s = (1 - (1 - DEATH_END_SCALE) * t) * this.scaleMul;
+        this.deathPos.setValue(this.pos.x, groundY(this.pos.x, this.pos.z) - DEATH_SINK * this.size * t, this.pos.z);
         this.deathRot.setValue(DEATH_TILT_DEG * tilt * (2 - tilt), this.heading * 180 / Math.PI, 0);
         this.hitScale.setValue(s, s, s);
         this.node.transform.position = this.deathPos;

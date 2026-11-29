@@ -1,3 +1,5 @@
+import { SeededRng } from "../core/Rng";
+import { ELITE_REPLACE_CHANCE, ELITE_ROLL_SALT } from "../data/Monsters";
 import { NavGrid } from "./NavGrid";
 import { hash2 } from "./Noise";
 import { Vec2 } from "./PathFinder";
@@ -20,6 +22,33 @@ export interface SpawnInfo {
     radius: number;
     /** 中心所在块不再刷野外随机怪 */
     clearRandom: boolean;
+    /**
+     * 精英营地（任务 3.15，设计 09 §4、§6）：勾上后这个刷怪点的怪全部是精英（生命 ×4、攻击 ×1.5、经验 ×5、放大 1.3 倍），
+     * 被杀后 30 分钟复活。不勾的普通刷怪点每只有 5% 概率替换成精英（spawnIsElite），复活仍是 5 分钟。不填按 false
+     */
+    elite?: boolean;
+}
+
+/** 刷怪点 id（节点名）→ 32 位整数（FNV-1a），给精英替换的确定性随机用 */
+function idHash(id: string): number {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+    return h | 0;
+}
+
+/**
+ * 刷怪点 s 的第 slot 只、第 generation 次刷出（0 = 第一次；被杀后复活算下一次）是不是精英（任务 3.15）：
+ * - 精英营地（s.elite）：总是精英
+ * - 普通刷怪点：按 (刷怪点 id, 序号, 刷出次数) 的哈希，ELITE_REPLACE_CHANCE（5%）替换成精英（设计 09 §4）
+ * 确定性随机（实现计划 §3.1 第 1 条）：同一只、同一次刷出永远得到同样的结果，块卸载再加载不会变；
+ * 只有被杀、复活之后才重新抽。刷出次数由 MonsterManager 记在内存里，不存档（重开游戏从 0 算，结果和上次开局一样）
+ */
+export function spawnIsElite(s: Pick<SpawnInfo, "id" | "elite">, slot: number, generation: number): boolean {
+    if (s.elite) return true;
+    // 序列编号 = 刷怪点 id 和序号混合；序列里第 generation 个数（只在块加载时调用，new 一个小对象可以接受）
+    const rng = new SeededRng(SEED + ELITE_ROLL_SALT, idHash(s.id) ^ Math.imul(slot + 1, 0x9e3779b1));
+    rng.state = generation;
+    return rng.next() < ELITE_REPLACE_CHANCE;
 }
 
 /**

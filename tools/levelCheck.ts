@@ -13,6 +13,8 @@
  *    从出生点不带能力走得到每个 NPC、巢穴、刷怪点（四邻接，和 lockAudit 同一套走法）
  * 4. 距离：NPC 在所属聚落半径内、两两 ≥ NPC_GAP_MIN；巢穴离聚落中心、出生点 ≥ LAIR_DIST_MIN；刷怪点不在巢穴圈里
  * 5. 主线数量：牧歌坪的狼刷怪点合计 ≥ main1 要杀的狼数；晚枫亭巢穴周围 BUSH_SEARCH_RADIUS 米内的灌木（Cell.Bush）≥ main2 要砍的数
+ * 6. 刷怪点（3.15，3.11 复核建议）：在 scene/layout311.ts 记的小地名；怪物种类在所在区域的怪物表里（AREA_MONSTERS，设计 08）；
+ *    每个区域的精英营地数量不超过 ELITE_CAMPS_PER_AREA（设计 08 §2"精英营地 2"）
  *
  * 只读 Scene.ls，不经过编辑器组件；组件属性等于缺省值时 Laya 不写进文件，这里按编辑器组件的字段初值补（DEFAULTS）。
  */
@@ -31,7 +33,7 @@ import { TownInfo, TownRegistry } from "../src/world/Towns.ts";
 import { CELL, Cell, isWalkableFor, isWalkableKind } from "../src/world/WorldConfig.ts";
 import { setChunkStamp, spawnWorldPoint } from "../src/world/WorldGen.ts";
 import { parseScene } from "./lockAudit.ts";
-import { LOCK_LAYOUT } from "./scene/layout311.ts";
+import { LOCK_LAYOUT, SPAWN_LAYOUT } from "./scene/layout311.ts";
 
 /** NPC 之间的最小间距（米） */
 export const NPC_GAP_MIN = 4;
@@ -44,6 +46,17 @@ export const BUSH_SEARCH_RADIUS = 200;
 
 /** 聚落应在的小地名（设计 08 §4、§5） */
 export const TOWN_PLACE: Readonly<Record<string, string>> = { shili: "十里亭", fenglin: "红叶坡" };
+/**
+ * 每个区域可以刷的怪物种类（设计 08 §4 长风原"狼、小恶魔、野猪"、§5 赤枫丘"林猴、野猪、枫叶精"；
+ * 小恶魔是"全区域野外随机"，设计 09 §3）。表里没有的区域不查
+ */
+export const AREA_MONSTERS: Readonly<Record<string, readonly string[]>> = {
+    长风原: ["wolf", "imp", "boar"],
+    赤枫丘: ["monkey", "boar", "mapleSprite", "imp"],
+};
+/** 每个区域的精英营地上限（个），设计 08 §2"精英营地 2" */
+export const ELITE_CAMPS_PER_AREA = 2;
+
 /** 锁点 id 前缀 → 区域名 */
 const SPOT_AREA_PREFIX: readonly [string, string][] = [["changfeng_", "长风原"], ["chifeng_", "赤枫丘"]];
 
@@ -51,7 +64,7 @@ const SPOT_AREA_PREFIX: readonly [string, string][] = [["changfeng_", "长风原
 const DEFAULTS = {
     npc: { npcId: "postmaster" },
     lair: { bossId: "galeWolfKing", radius: 30 },
-    spawn: { kind: "wolf", count: 3, radius: 8, clearRandom: true },
+    spawn: { kind: "wolf", count: 3, radius: 8, clearRandom: true, elite: false },
 };
 
 export interface NpcNode { name: string; npcId: string; x: number; z: number; }
@@ -98,6 +111,7 @@ export function parseLevel(text: string): LevelContent {
                     count: Math.max(1, Math.round(num(c.count, DEFAULTS.spawn.count))),
                     radius: Math.max(1, num(c.radius, DEFAULTS.spawn.radius)),
                     clearRandom: typeof c.clearRandom === "boolean" ? c.clearRandom : DEFAULTS.spawn.clearRandom,
+                    elite: typeof c.elite === "boolean" ? c.elite : DEFAULTS.spawn.elite,
                 });
             }
         }
@@ -333,8 +347,17 @@ export function checkLevel(text: string): LevelResult {
         }
 
         // ── 刷怪点 ──
+        const spawnPlace = new Map(SPAWN_LAYOUT.map(e => [e.name, e.place]));
+        const camps = new Map<string, number>();
         for (const s of c.spawns) {
             if (!UNIT_DEFS[s.kind]) { errors.push(`刷怪点 ${s.id}：怪物种类 ${s.kind} 不在 data/Units 里`); continue; }
+            // 小地名按摆放表核对（3.11 复核建议；表里没有的刷怪点不查），种类按区域怪物表（3.15）
+            const p = placeOf(s.x, s.z);
+            const want = spawnPlace.get(s.id);
+            if (want && p.place !== want) errors.push(`刷怪点 ${s.id} 在 ${p.area}·${p.place}，应在 ${want}`);
+            const kinds = AREA_MONSTERS[p.area];
+            if (kinds && kinds.indexOf(s.kind) < 0) errors.push(`刷怪点 ${s.id}：${p.area}的怪物表里没有 ${s.kind}（设计 08：${kinds.join("、")}）`);
+            if (s.elite) camps.set(p.area, (camps.get(p.area) ?? 0) + 1);
             const g = cellOf(s.x, s.z);
             if (!isWalkableKind(nav.kind(g.gx, g.gz))) errors.push(`刷怪点 ${s.id} 中心格子 (${g.gx}, ${g.gz}) 不可走`);
             for (let i = 0; i < s.count; i++) if (!spawnPosition(s, i, nav)) errors.push(`刷怪点 ${s.id} 第 ${i} 只找不到可走的出生位置`);
@@ -342,6 +365,11 @@ export function checkLevel(text: string): LevelResult {
                 const d = Math.hypot(s.x - l.x, s.z - l.z);
                 if (d < l.radius + s.radius) errors.push(`刷怪点 ${s.id} 和首领 ${l.bossId} 的巢穴重叠（相距 ${d.toFixed(0)} 米）`);
             }
+        }
+
+        for (const [area, n] of camps) {
+            if (n > ELITE_CAMPS_PER_AREA) errors.push(`${area}有 ${n} 个精英营地，设计 08 §2 每个区域 ${ELITE_CAMPS_PER_AREA} 个`);
+            notes.push(`${area}的精英营地：${n} 个`);
         }
 
         // ── 从出生点不带能力走得到：NPC、巢穴、刷怪点（四邻接广度优先，窗口 = 全部摆放点的包围盒外扩 REACH_PAD 米） ──

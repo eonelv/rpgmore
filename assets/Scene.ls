@@ -947,6 +947,307 @@
                   "clearRandom": true
                 }
               ]
+            },
+            {
+              "_$id": "ec173f1945",
+              "_$type": "Sprite3D",
+              "name": "muge_boar",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -104,
+                  "y": 0,
+                  "z": 300
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "boar",
+                  "count": 1,
+                  "radius": 8,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "6d62ba9db3",
+              "_$type": "Sprite3D",
+              "name": "shili_boars",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 504,
+                  "y": 0,
+                  "z": -292
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "boar",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "7cda78aabd",
+              "_$type": "Sprite3D",
+              "name": "windmill_camp_elite",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 392,
+                  "y": 0,
+                  "z": 172
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "wolf",
+                  "count": 1,
+                  "radius": 6,
+                  "clearRandom": true,
+                  "elite": true
+                }
+              ]
+            },
+            {
+              "_$id": "e9d4464d59",
+              "_$type": "Sprite3D",
+              "name": "windmill_camp_wolves",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 408,
+                  "y": 0,
+                  "z": 172
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "wolf",
+                  "count": 3,
+                  "radius": 8,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "e030da06f6",
+              "_$type": "Sprite3D",
+              "name": "hongye_boars",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -632,
+                  "y": 0,
+                  "z": 1260
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "boar",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "5b6a307d8f",
+              "_$type": "Sprite3D",
+              "name": "hongye_monkeys",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -168,
+                  "y": 0,
+                  "z": 1020
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "monkey",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "957346dcc0",
+              "_$type": "Sprite3D",
+              "name": "jinye_monkeys",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 424,
+                  "y": 0,
+                  "z": 956
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "monkey",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "e3ac4f3c2c",
+              "_$type": "Sprite3D",
+              "name": "jinye_sprites",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 72,
+                  "y": 0,
+                  "z": 1260
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mapleSprite",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "3fda9d03ad",
+              "_$type": "Sprite3D",
+              "name": "jinye_boars",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 712,
+                  "y": 0,
+                  "z": 1020
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "boar",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "233cbc5595",
+              "_$type": "Sprite3D",
+              "name": "xieyang_camp_elite",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -472,
+                  "y": 0,
+                  "z": 1932
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "boar",
+                  "count": 2,
+                  "radius": 8,
+                  "clearRandom": true,
+                  "elite": true
+                }
+              ]
+            },
+            {
+              "_$id": "8662d59075",
+              "_$type": "Sprite3D",
+              "name": "xieyang_monkeys",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -568,
+                  "y": 0,
+                  "z": 2028
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "monkey",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "bd060b9fd5",
+              "_$type": "Sprite3D",
+              "name": "wanfeng_sprites",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 408,
+                  "y": 0,
+                  "z": 1820
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mapleSprite",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "66734d1317",
+              "_$type": "Sprite3D",
+              "name": "wanfeng_monkeys",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 152,
+                  "y": 0,
+                  "z": 1852
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "monkey",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
             }
           ]
         }

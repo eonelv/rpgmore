@@ -30,18 +30,27 @@
  * 任务 3.6（计划修订 #97 ②，只加这一个入口，刷怪逻辑不变）：registerTarget 注册外部目标（首领本体和召唤物）。
  * 外部目标出现在 targets（箭、元素状态）、nearest（自动瞄准）、reactorFor（命中反馈）里；damage 打到它时转给注册方。
  * 没有外部目标时以上行为和 3.6 之前完全一样。
+ *
+ * 任务 3.15（设计 09 §2、§4、§6）：
+ * - 精英：精英营地（SpawnInfo.elite）全是精英；普通刷怪点每只按 world/Spawns 的 spawnIsElite（5%，按刷怪点 id、序号、刷出次数
+ *   确定性随机）替换成精英。精英生命 ×4、攻击 ×1.5（monsterStats 的 tier "elite"，data/Balance 的 MONSTER_TIERS），
+ *   模型放大 1.3 倍；monsterKilled 的 elite 是真实值（经验 ×5、掉落按精英来源，由 XpRewards、Loot 按 elite 处理）。
+ *   刷出次数（generation）每个序号一个，被杀时 +1（不存档），块卸载再加载不变，所以同一只怪不会因为重新加载变成精英或变回普通
+ * - 冲锋撞中主角（chargeHit）和扑咬一样走 hurtPlayer（组装根接 CombatRules.takeHit，翻滚无敌时不扣血）
+ * - 自爆（explode）：前摇结束时主角在 EXPLODE_RADIUS 内就受伤，然后怪物死亡。自爆死亡**不发 monsterKilled**
+ *   （没有经验、掉落、任务计数），但照常进复活计时，见 selfDestruct 的注释和 docs/进度/3.15.md 决定 3
  */
 import { registerReadout } from "../../core/Debug";
 import { events } from "../../core/GameEvents";
 import { Pool } from "../../core/Pool";
 import { quality } from "../../core/Quality";
-import { MONSTER_POOL_FREE_MAX, ROCK_AIM_HEIGHT } from "../../data/Monsters";
+import { EXPLODE_RADIUS, MONSTER_POOL_FREE_MAX, ROCK_AIM_HEIGHT } from "../../data/Monsters";
 import { capsFor } from "../../data/Quality";
 import { RANDOM_KIND, STAGE1_MONSTER_LEVEL, unitDef } from "../../data/Units";
 import { hash2 } from "../../world/Noise";
 import { NavGrid } from "../../world/NavGrid";
 import { PathService, Vec2 } from "../../world/PathFinder";
-import { SpawnRegistry, spawnPosition } from "../../world/Spawns";
+import { SpawnRegistry, spawnIsElite, spawnPosition } from "../../world/Spawns";
 import { HitInfo, TargetSource } from "../../world/Targets";
 import { Telegraph, TelegraphPool } from "../../world/Telegraph";
 import { CELL, CHUNK_CELLS, CHUNK_SIZE, SEED, chunkKey } from "../../world/WorldConfig";
@@ -77,9 +86,6 @@ interface ExternalTarget {
     reactor: HitReactor;
 }
 
-/** 怪物阶段 1 都不是精英（精英在任务 3.x） */
-const STAGE1_ELITE = false;
-
 /** 块加载时算出的一只怪（先算出整块的，再决定刷不刷） */
 interface PlannedSpawn {
     kind: string;
@@ -90,6 +96,8 @@ interface PlannedSpawn {
     spawnId: string | null;
     /** 刷怪点里的序号，野外随机怪为 -1 */
     slot: number;
+    /** 精英（3.15）：精英营地全是，普通刷怪点 5%；野外随机怪不是 */
+    elite: boolean;
 }
 
 /**
@@ -156,6 +164,16 @@ export class MonsterManager implements TargetSource {
     kills = 0;
     /** 怪物攻击命中主角的次数（扑咬，DEBUG 读数） */
     private bites = 0;
+    /** 冲锋撞中主角的次数、自爆的次数（3.15，DEBUG 读数） */
+    private charges = 0;
+    private explosions = 0;
+    /** 刷出过的精英数（3.15，DEBUG 读数） */
+    private elites = 0;
+    /**
+     * 每个刷怪点序号的刷出次数（3.15）：键 "刷怪点 id#序号"，被杀（含自爆）时 +1，下次刷出时重新抽是不是精英。
+     * 不存档：重开游戏从 0 算（和上次开局的结果一样，确定性）；块卸载、读档收回不加
+     */
+    private generations = new Map<string, number>();
     private tmpTarget: Vec2 = { x: 0, z: 0 };
 
     /**
@@ -173,7 +191,8 @@ export class MonsterManager implements TargetSource {
         this.unregister = registerReadout("怪物战斗", () =>
             `活跃 ${this.monsters.length}/${this.gate.max} 推迟块 ${this.gate.count} 补刷 ${this.refilled} ` +
             `追击 ${this.director.slots.count}/${this.director.slots.max} 排队 ${this.director.slots.waiting} 死亡中 ${this.dying.length} ` +
-            `扑咬命中 ${this.bites} 模型池 ${this.describeModels()} 预警圈 ${this.telegraphs.describe()} ` +
+            `扑咬命中 ${this.bites} 冲锋命中 ${this.charges} 自爆 ${this.explosions} 精英 ${this.elites} ` +
+            `模型池 ${this.describeModels()} 预警圈 ${this.telegraphs.describe()} ` +
             `${this.timers.describe()} 读档收回 ${this.purged}`);
     }
 
@@ -206,10 +225,28 @@ export class MonsterManager implements TargetSource {
         const kind = p.kind;
         const m = this.matsFor(kind);
         const def = unitDef(kind);
-        const stats = monsterStats(def, this.levelAt(p.home.x, p.home.z));
+        // 精英：生命 ×4、攻击 ×1.5（设计 02 §3.1）；等级仍是区域等级
+        const stats = monsterStats(def, this.levelAt(p.home.x, p.home.z), p.elite ? "elite" : "normal");
         const model = this.modelPool(kind).get();
         this.monsters.push(new Monster(model, p.pos, this.nav, kind, def, m.idle, m.chase, p.home, p.wander, originKey,
-            this.nextId++, stats, this.telegraphs, p.spawnId, p.slot));
+            this.nextId++, stats, this.telegraphs, p.spawnId, p.slot, p.elite));
+        if (p.elite) this.elites++;
+    }
+
+    /** 刷怪点序号的刷出次数键 */
+    private genKey(spawnId: string, slot: number): string { return spawnId + "#" + slot; }
+
+    /** 这个刷怪点序号已经被杀过几次（= 下一次刷出是第几次，3.15） */
+    generation(spawnId: string, slot: number): number {
+        return this.generations.get(this.genKey(spawnId, slot)) ?? 0;
+    }
+
+    /** 被杀（含自爆）：复活计时 + 刷出次数 +1（下次复活重新抽精英） */
+    private markKilled(m: Monster) {
+        this.timers.killed(m.spawnId, m.spawnSlot);
+        if (m.spawnId === null) return;
+        const k = this.genKey(m.spawnId, m.spawnSlot);
+        this.generations.set(k, (this.generations.get(k) ?? 0) + 1);
     }
 
     /** 回收一只怪：停下、隐藏，模型还回它那种怪物的池 */
@@ -230,7 +267,8 @@ export class MonsterManager implements TargetSource {
             for (let i = 0; i < s.count; i++) {
                 if (this.timers.blocked(s.id, i)) continue;
                 const pos = spawnPosition(s, i, this.nav);
-                if (pos) out.push({ kind: s.kind, pos, home: { x: s.x, z: s.z }, wander: Math.max(2, s.radius), spawnId: s.id, slot: i });
+                if (pos) out.push({ kind: s.kind, pos, home: { x: s.x, z: s.z }, wander: Math.max(2, s.radius), spawnId: s.id, slot: i,
+                    elite: spawnIsElite(s, i, this.generation(s.id, i)) });
             }
         }
         if (points.some(s => s.clearRandom)) return out.length;
@@ -242,7 +280,7 @@ export class MonsterManager implements TargetSource {
             const p = this.nav.nearestWalkable(gx, gz, 6);
             if (!p) continue;
             const pos = { x: (p.gx + 0.5) * CELL, z: (p.gz + 0.5) * CELL };
-            out.push({ kind: RANDOM_KIND, pos, home: pos, wander: 14, spawnId: null, slot: -1 });
+            out.push({ kind: RANDOM_KIND, pos, home: pos, wander: 14, spawnId: null, slot: -1, elite: false });
         }
         return out.length;
     }
@@ -322,10 +360,13 @@ export class MonsterManager implements TargetSource {
     update(dt: number, player: Vec2) {
         this.purgeAfterLoad();
         this.refill(player);
-        for (const m of this.monsters) {
+        for (let i = 0; i < this.monsters.length; i++) {
+            const m = this.monsters[i];
             const act = this.director.step(m, dt, player, this.paths);
             if (act === "biteHit") this.bite(m);
             else if (act === "throw") this.throwRock(m, player);
+            else if (act === "chargeHit") this.chargeHit(m);
+            else if (act === "explode") { this.selfDestruct(m, player); i--; }   // 从 monsters 里移走了
         }
         for (let i = this.dying.length - 1; i >= 0; i--) {
             const m = this.dying[i];
@@ -344,6 +385,30 @@ export class MonsterManager implements TargetSource {
     private bite(m: Monster) {
         this.bites++;
         if (this.hurtPlayer) this.hurtPlayer(this.attackDamage(m), m.pos);
+    }
+
+    /** 冲锋撞中主角（3.15）：和扑咬一样按怪物攻击算伤害，走 hurtPlayer（翻滚无敌由接收方判断） */
+    private chargeHit(m: Monster) {
+        this.charges++;
+        if (this.hurtPlayer) this.hurtPlayer(this.attackDamage(m), m.pos);
+    }
+
+    /**
+     * 自爆（3.15）：前摇结束时主角中心在 EXPLODE_RADIUS 内就受伤（伤害按怪物攻击，枫叶精攻击倍数 2.0），然后怪物死亡（播死亡动画）。
+     * 不发 monsterKilled（没有经验、掉落、任务计数，不算 kills）：不是主角打死的，设计 09 §2 的应对是"远处击杀"，
+     * 让它炸到自己身上还给奖励会鼓励贴脸；首领召唤的枫叶精自爆也不发（3.6，BossController）。
+     * 刷怪点的照常进复活计时（否则块重新加载马上又刷出来），刷出次数 +1
+     */
+    private selfDestruct(m: Monster, player: Vec2) {
+        this.explosions++;
+        const dx = player.x - m.pos.x, dz = player.z - m.pos.z;
+        if (dx * dx + dz * dz <= EXPLODE_RADIUS * EXPLODE_RADIUS && this.hurtPlayer) this.hurtPlayer(this.attackDamage(m), m.pos);
+        const i = this.monsters.indexOf(m);
+        if (i >= 0) this.monsters.splice(i, 1);
+        this.director.remove(m.id);
+        m.die(null);
+        this.dying.push(m);
+        this.markKilled(m);
     }
 
     private throwRock(m: Monster, player: Vec2) {
@@ -383,10 +448,10 @@ export class MonsterManager implements TargetSource {
         m.die(dir);
         this.dying.push(m);
         this.kills++;
-        this.timers.killed(m.spawnId, m.spawnSlot);
+        this.markKilled(m);
         events.emit("monsterKilled", {
             kind: m.kind, spawnId: m.spawnId, pos: { x: m.pos.x, z: m.pos.z },
-            level: m.stats.level, elite: STAGE1_ELITE, dmg: amount, crit, heavy, charged, id: m.id, dir, element, elementStacks,
+            level: m.stats.level, elite: m.elite, dmg: amount, crit, heavy, charged, id: m.id, dir, element, elementStacks,
         });
     }
 

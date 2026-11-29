@@ -17,9 +17,16 @@
  * 寻路、移动、模型、预警圈由 game/actors/Monster.ts 按这里的结果去做。
  *
  * 随机数（攻击冷却的抖动，实现计划 §3.1 第 1 条允许 Math.random）由构造参数传入，测试可以固定。
+ *
+ * 3.15（设计 09 §2）：
+ * - 冲锋 charge：主角进入 CHARGE_START_RANGE 开始前摇 0.6 秒（chargeStart）→ 前摇结束（chargeRelease）进入冲刺（dashing），
+ *   冲刺由 Monster 移动和判定，冲完或撞墙时调用 endCharge(撞墙)；撞墙眩晕 CHARGE_WALL_STUN（2 秒）。冲刺中失去名额也冲完
+ * - 自爆 explode：主角进入 EXPLODE_TRIGGER 开始前摇 1 秒（explodeStart）→ 结束（explodeEnd）时 Monster 报告 "explode"，
+ *   由 MonsterManager 判定范围伤害并让它死掉。前摇中被打死（kill）就不会有 explodeEnd：远处击杀不爆
  */
 import {
-    ATTACK_CD_JITTER, BITE_CD, BITE_HIT_PAD, BITE_REACH, BITE_START_RANGE, BITE_WINDUP, INITIAL_CD_MIN, LOITER_GIVE_UP,
+    ATTACK_CD_JITTER, BITE_CD, BITE_HIT_PAD, BITE_REACH, BITE_START_RANGE, BITE_WINDUP, CHARGE_CD, CHARGE_SPEED, CHARGE_START_RANGE,
+    CHARGE_WALL_STUN, CHARGE_WINDUP, EXPLODE_TRIGGER, EXPLODE_WINDUP, INITIAL_CD_MIN, LOITER_GIVE_UP,
     RETURN_REGEN_RATE, RETURN_TIMEOUT, UNREACHABLE_REAGGRO_CD, UNREACHABLE_REPROVOKE_MAX,
 } from "../../data/Monsters";
 import { AttackKind, THROW_WINDUP, UnitDef } from "../../data/Units";
@@ -33,8 +40,11 @@ export type BrainConfig = Pick<UnitDef, "attacks" | "aggro" | "leash" | "throwRa
  * - biteEnd：扑咬前摇结束，这一帧判定是否咬中
  * - throwRelease：投石前摇结束，这一帧扔出石头
  * - cancel：前摇被打断（失去追击名额），收起预警圈
+ * - chargeStart / chargeRelease：冲锋前摇开始 / 结束（开始冲刺，3.15）
+ * - explodeStart / explodeEnd：自爆前摇开始 / 结束（这一帧爆炸，3.15）
  */
-export type BrainEvent = "none" | "biteStart" | "biteEnd" | "throwStart" | "throwRelease" | "cancel";
+export type BrainEvent = "none" | "biteStart" | "biteEnd" | "throwStart" | "throwRelease" | "cancel"
+    | "chargeStart" | "chargeRelease" | "explodeStart" | "explodeEnd";
 
 export class MonsterBrain {
     /** 这一帧有追击名额、正在追击 */
@@ -72,15 +82,22 @@ export class MonsterBrain {
     stun = 0;
     /** 已死（死亡动画中或已回收）：不再追击、攻击、移动 */
     dead = false;
+    /** 冲锋的冲刺阶段（前摇结束之后、endCharge 之前，3.15）：attack 仍是 "charge"，不能自己移动 */
+    dashing = false;
 
     private biteCd = 0;
     private throwCd: number;
+    private chargeCd = 0;
     private readonly canBite: boolean;
     private readonly canThrow: boolean;
+    private readonly canCharge: boolean;
+    private readonly canExplode: boolean;
 
     constructor(private readonly cfg: BrainConfig, private readonly rand: () => number = Math.random) {
         this.canBite = cfg.attacks.indexOf("bite") >= 0;
         this.canThrow = cfg.attacks.indexOf("throw") >= 0;
+        this.canCharge = cfg.attacks.indexOf("charge") >= 0;
+        this.canExplode = cfg.attacks.indexOf("explode") >= 0;
         // 刚生成时冷却取 冷却 × (0.5 ~ 1)，同一块刷出的怪不会同时扔（沿用原代码）
         this.throwCd = cfg.throwCd * (INITIAL_CD_MIN + rand() * (1 - INITIAL_CD_MIN));
     }
@@ -89,6 +106,8 @@ export class MonsterBrain {
     get windupTime(): number {
         if (this.attack === "bite") return BITE_WINDUP;
         if (this.attack === "throw") return THROW_WINDUP;
+        if (this.attack === "charge") return CHARGE_WINDUP;
+        if (this.attack === "explode") return EXPLODE_WINDUP;
         return 0;
     }
 
@@ -99,6 +118,8 @@ export class MonsterBrain {
      */
     hitDelay(dist: number, rockFlight: (dist: number) => number): number {
         if (this.attack === "throw") return THROW_WINDUP + rockFlight(dist);
+        // 冲锋：前摇 + 按冲刺速度跑完当前距离（3.15）
+        if (this.attack === "charge") return CHARGE_WINDUP + dist / CHARGE_SPEED;
         return this.windupTime;
     }
 
@@ -166,10 +187,24 @@ export class MonsterBrain {
         this.returnTime = 0;
     }
 
+    /**
+     * 冲刺结束（Monster 冲完距离或撞到不可走的格子时调用，3.15）：清掉攻击、开始冲锋冷却；
+     * hitWall = 撞墙，眩晕 CHARGE_WALL_STUN 秒（设计 09 §3 野猪"冲锋撞树会眩晕 2 秒"）。不在冲刺时无效
+     */
+    endCharge(hitWall: boolean) {
+        if (!this.dashing) return;
+        this.dashing = false;
+        this.attack = null;
+        this.windup = 0;
+        this.chargeCd = this.jitter(CHARGE_CD);
+        if (hitWall) this.stagger(CHARGE_WALL_STUN);
+    }
+
     /** 死亡：清掉追击和攻击。返回死时是否正在前摇（调用方要收起预警圈） */
     kill(): boolean {
         const wasAttacking = this.attack !== null;
         this.dead = true;
+        this.dashing = false;
         this.chasing = false;
         this.provoked = false;
         this.returning = false;
@@ -220,6 +255,7 @@ export class MonsterBrain {
         if (this.stun > 0) this.stun = Math.max(0, this.stun - dt);
         this.biteCd -= dt;
         this.throwCd -= dt;
+        this.chargeCd -= dt;
         this.chasing = granted;
         if (this.returning) this.returnTime += dt;
         if (this.calmLeft > 0) {
@@ -229,6 +265,8 @@ export class MonsterBrain {
         if (!granted || this.reachable) this.loiter = 0;
         else if (loitering) this.loiter += dt;
 
+        // 冲刺中（3.15）：一冲到底，失去名额也不停；结束由 Monster 调用 endCharge
+        if (this.dashing) return "none";
         if (this.attack !== null) {
             if (!granted) {
                 this.attack = null;
@@ -244,6 +282,14 @@ export class MonsterBrain {
                 this.biteCd = this.jitter(BITE_CD);
                 return "biteEnd";
             }
+            if (k === "charge") {
+                // 进入冲刺：attack 保持 "charge"、前摇进度停在 1，直到 endCharge
+                this.attack = "charge";
+                this.windup = CHARGE_WINDUP;
+                this.dashing = true;
+                return "chargeRelease";
+            }
+            if (k === "explode") return "explodeEnd";
             this.throwCd = this.jitter(this.cfg.throwCd);
             return "throwRelease";
         }
@@ -260,6 +306,16 @@ export class MonsterBrain {
             this.attack = "throw";
             this.windup = 0;
             return "throwStart";
+        }
+        if (this.canCharge && this.chargeCd <= 0 && dist <= CHARGE_START_RANGE) {
+            this.attack = "charge";
+            this.windup = 0;
+            return "chargeStart";
+        }
+        if (this.canExplode && dist <= EXPLODE_TRIGGER) {
+            this.attack = "explode";
+            this.windup = 0;
+            return "explodeStart";
         }
         return "none";
     }

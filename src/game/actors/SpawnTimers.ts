@@ -17,14 +17,25 @@
  *
  * 刷怪点 id 是编辑器节点名（editor/SpawnPoint.toInfo）。重名或空名的刷怪点无法区分，不计时（按旧逻辑每次加载都刷），
  * 构造时在控制台警告一次。
+ *
+ * 3.15：精英营地（SpawnInfo.elite）的复活时间是 ELITE_CAMP_RESPAWN_SECONDS（30 分钟，设计 09 §6），其余仍是 5 分钟。
+ * 普通刷怪点里按 5% 替换出来的精英不算精英营地，按普通刷怪点 5 分钟复活（设计 09 §6 的"精英营地"一行只说营地）。
+ * 存档格式不变；读档时剩余时间按这个刷怪点自己的复活时间截断。
  */
 import type { Persistent } from "../../core/Save";
-import { SPAWN_RESPAWN_SECONDS, SPAWN_SAVE_MAX, SPAWN_SAVE_PRECISION } from "../../data/Monsters";
+import { ELITE_CAMP_RESPAWN_SECONDS, SPAWN_RESPAWN_SECONDS, SPAWN_SAVE_MAX, SPAWN_SAVE_PRECISION } from "../../data/Monsters";
 
 /** 计时器要知道的刷怪点（world/Spawns 的 SpawnInfo 满足） */
 export interface TimedSpawn {
     readonly id: string;
     readonly count: number;
+    /** 精英营地：复活 30 分钟（3.15）；不填按普通刷怪点 */
+    readonly elite?: boolean;
+}
+
+/** 这个刷怪点被杀后多久复活（秒）：精英营地 30 分钟，其余 5 分钟（设计 09 §6） */
+export function respawnSeconds(s: Pick<TimedSpawn, "elite">): number {
+    return s.elite ? ELITE_CAMP_RESPAWN_SECONDS : SPAWN_RESPAWN_SECONDS;
 }
 
 /** 一个刷怪点的存档记录 */
@@ -53,6 +64,8 @@ export class SpawnTimers implements Persistent<SpawnTimersSave> {
     private entries = new Map<string, Entry>();
     /** 可以计时的刷怪点：id → 怪物数量（重名、空名的不在里面） */
     private known = new Map<string, number>();
+    /** 可以计时的刷怪点：id → 复活时间（秒，3.15） */
+    private respawn = new Map<string, number>();
     /** 重名或空名、不计时的刷怪点 id（DEBUG、测试） */
     readonly untracked: string[] = [];
     /** 每次读档 +1：MonsterManager 据此把读档前已经刷出来、但其实还在计时的怪收回 */
@@ -64,7 +77,11 @@ export class SpawnTimers implements Persistent<SpawnTimersSave> {
         seen.forEach((n, id) => {
             if (id === "" || n > 1) this.untracked.push(id);
         });
-        for (const s of spawns) if (this.untracked.indexOf(s.id) < 0) this.known.set(s.id, s.count);
+        for (const s of spawns) {
+            if (this.untracked.indexOf(s.id) >= 0) continue;
+            this.known.set(s.id, s.count);
+            this.respawn.set(s.id, respawnSeconds(s));
+        }
         if (this.untracked.length > 0) {
             console.warn(`[Spawns] 刷怪点重名或没有名字，不计复活时间（每次块加载都刷）：${this.untracked.map(id => `"${id}"`).join("、")}`);
         }
@@ -89,7 +106,7 @@ export class SpawnTimers implements Persistent<SpawnTimersSave> {
         return e ? e.left : 0;
     }
 
-    /** 刷怪点的第 slot 只被杀：记下序号，剩余时间重设为 5 分钟。野外怪、不计时的刷怪点、越界序号忽略 */
+    /** 刷怪点的第 slot 只被杀：记下序号，剩余时间重设为复活时间（普通 5 分钟、精英营地 30 分钟）。野外怪、不计时的刷怪点、越界序号忽略 */
     killed(spawnId: string | null, slot: number) {
         if (spawnId === null) return;
         const count = this.known.get(spawnId);
@@ -98,7 +115,7 @@ export class SpawnTimers implements Persistent<SpawnTimersSave> {
         if (e) this.entries.delete(spawnId);        // 重新插到最后（存档超过上限时丢最早的）
         else e = { left: 0, killed: new Set<number>() };
         e.killed.add(slot);
-        e.left = SPAWN_RESPAWN_SECONDS;
+        e.left = this.respawn.get(spawnId) ?? SPAWN_RESPAWN_SECONDS;
         this.entries.set(spawnId, e);
     }
 
@@ -130,7 +147,7 @@ export class SpawnTimers implements Persistent<SpawnTimersSave> {
      * 恢复。坏数据逐条丢弃，不抛异常：
      * - 不是对象 → 全部清空；
      * - 刷怪点 id 不在当前场景里（被删、改名）或不计时（重名）→ 丢弃这条，下次保存时就从存档里消失；
-     * - t 不是正的有限数 → 丢弃；t 超过 5 分钟（改过存档或常量调小）→ 截到 5 分钟；
+     * - t 不是正的有限数 → 丢弃；t 超过这个刷怪点的复活时间（改过存档、常量调小、精英营地改回普通）→ 截到复活时间；
      * - k 不是数组 → 丢弃；序号不是整数、越界（刷怪点数量改小）、重复的去掉；去掉后为空 → 丢弃
      */
     deserialize(data: SpawnTimersSave | undefined): void {
@@ -145,7 +162,8 @@ export class SpawnTimers implements Persistent<SpawnTimersSave> {
             const killed = new Set<number>();
             for (const s of r.k) if (finite(s) && Math.floor(s) === s && s >= 0 && s < count) killed.add(s);
             if (killed.size === 0) continue;
-            this.entries.set(id, { left: Math.min(SPAWN_RESPAWN_SECONDS, r.t / SPAWN_SAVE_PRECISION), killed });
+            const max = this.respawn.get(id) ?? SPAWN_RESPAWN_SECONDS;
+            this.entries.set(id, { left: Math.min(max, r.t / SPAWN_SAVE_PRECISION), killed });
         }
     }
 

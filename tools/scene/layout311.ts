@@ -115,8 +115,9 @@ export const LOCK_LAYOUT: readonly LayoutEntry[] = [
 // ───────────────────────── 刷怪点 ─────────────────────────
 
 /**
- * 刷怪点。data/Units 只有 imp、wolf、slime、ghost：设计 08 的野猪、林猴、枫叶精都没有，不摆；赤枫丘因此没有刷怪点。
- * SpawnPoint 没有精英属性，精英营地不摆。
+ * 刷怪点。3.11 摆了长风原的 7 个；3.15 补了野猪（boar）、林猴（monkey）、枫叶精（mapleSprite）和精英营地（elite: true）后，
+ * 加长风原的野猪、赤枫丘的 9 个刷怪点、风车岗外围和斜阳岭的精英营地（设计 08 §4–§5、09 §4、21 §3，坐标来历见 docs/进度/3.15.md）。
+ * elite 不写 = false（和编辑器组件缺省值一样，Laya 不把缺省值写进场景）。
  * wolf_den、slime_pond 是场景里原有的节点：wolf_den 保留名字和 id（复活计时按节点名存档），按设计 21 §3 "望乡坡下 2 只落单的狼"
  * 改成 2 只；slime_pond 改成 imp_trail（设计 21 §3 "小路上小恶魔扔石头"，长风原没有史莱姆）。
  */
@@ -131,6 +132,27 @@ export const SPAWN_LAYOUT: readonly LayoutEntry[] = [
     // 小恶魔：十里亭南边、望乡坡西边
     { name: "shili_imps", x: 300, z: -250, place: "十里亭", props: { kind: "imp", count: 3, radius: 10, clearRandom: true } },
     { name: "wangxiang_imps", x: -300, z: -400, place: "望乡坡", props: { kind: "imp", count: 3, radius: 10, clearRandom: true } },
+    // ── 3.15：长风原的野猪 ──
+    // 设计 21 §3"去牧歌坪的路上 3 只狼 + 1 只野猪"：牧场狼群 muge_wolves_a 东边 72 米
+    { name: "muge_boar", x: -104, z: 300, place: "牧歌坪", props: { kind: "boar", count: 1, radius: 8, clearRandom: true } },
+    { name: "shili_boars", x: 504, z: -292, place: "十里亭", props: { kind: "boar", count: 2, radius: 10, clearRandom: true } },
+    // ── 3.15：风车岗外围的精英营地（设计 21 §3"1 只精英狼 + 3 只狼"）：精英狼一个点、普通狼一个点，相距 16 米；离巢穴中心 283 米 ──
+    { name: "windmill_camp_elite", x: 392, z: 172, place: "风车岗", props: { kind: "wolf", count: 1, radius: 6, clearRandom: true, elite: true } },
+    { name: "windmill_camp_wolves", x: 408, z: 172, place: "风车岗", props: { kind: "wolf", count: 3, radius: 8, clearRandom: true } },
+    // ── 3.15：赤枫丘（设计 08 §5：林猴、野猪、枫叶精） ──
+    // 红叶坡：枫林村西边 200 米的野猪、东边 270 米的林猴
+    { name: "hongye_boars", x: -632, z: 1260, place: "红叶坡", props: { kind: "boar", count: 3, radius: 10, clearRandom: true } },
+    { name: "hongye_monkeys", x: -168, z: 1020, place: "红叶坡", props: { kind: "monkey", count: 3, radius: 10, clearRandom: true } },
+    // 金叶岗：林猴、枫叶精、野猪各一群
+    { name: "jinye_monkeys", x: 424, z: 956, place: "金叶岗", props: { kind: "monkey", count: 3, radius: 10, clearRandom: true } },
+    { name: "jinye_sprites", x: 72, z: 1260, place: "金叶岗", props: { kind: "mapleSprite", count: 3, radius: 10, clearRandom: true } },
+    { name: "jinye_boars", x: 712, z: 1020, place: "金叶岗", props: { kind: "boar", count: 2, radius: 10, clearRandom: true } },
+    // 斜阳岭：精英营地（2 只精英野猪），西北 136 米一群林猴
+    { name: "xieyang_camp_elite", x: -472, z: 1932, place: "斜阳岭", props: { kind: "boar", count: 2, radius: 8, clearRandom: true, elite: true } },
+    { name: "xieyang_monkeys", x: -568, z: 2028, place: "斜阳岭", props: { kind: "monkey", count: 3, radius: 10, clearRandom: true } },
+    // 晚枫亭外围（巢穴圈外）：东边的枫叶精、西边的林猴，离巢穴中心约 160 米
+    { name: "wanfeng_sprites", x: 408, z: 1820, place: "晚枫亭", props: { kind: "mapleSprite", count: 3, radius: 10, clearRandom: true } },
+    { name: "wanfeng_monkeys", x: 152, z: 1852, place: "晚枫亭", props: { kind: "monkey", count: 3, radius: 10, clearRandom: true } },
 ];
 
 /** 原来叫 slime_pond 的节点改名为 imp_trail（保留 _$id） */

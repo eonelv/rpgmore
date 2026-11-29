@@ -84,6 +84,11 @@ export const DROP_TABLES: Readonly<Record<string, DropTable>> = {
     imp: { gold: NORMAL_GOLD, mats: [{ id: "copper", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
     slime: { gold: NORMAL_GOLD, mats: [{ id: "plantain", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
     ghost: { gold: NORMAL_GOLD, mats: [{ id: "oak", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
+    // 3.15：设计 10 §3.1 赤枫丘的素材（猪鬃、枫木、野菊）还不在素材表里（加素材要同时加背包图标），先借用长风原素材：
+    // 野猪 → 狼皮（同是兽材），林猴 → 橡木（树上的猴子），枫叶精 → 车前草（草叶）。以后补赤枫丘素材时改这里
+    boar: { gold: NORMAL_GOLD, mats: [{ id: "wolfHide", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
+    monkey: { gold: NORMAL_GOLD, mats: [{ id: "oak", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
+    mapleSprite: { gold: NORMAL_GOLD, mats: [{ id: "plantain", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
 };
 
 // ───────────────────────── 掉落物实体（game/items/Loot） ─────────────────────────

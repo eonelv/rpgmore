@@ -172,3 +172,48 @@ export const TELEGRAPH_RING_SOFT = 0.3;
 export const TELEGRAPH_DISC_SOFT = 0.08;
 /** 填充最小时的大小（占半径的比例）：进度 0 时也露出一个小点，提示圈心 */
 export const TELEGRAPH_FILL_MIN = 0.08;
+
+// ---- 冲锋（任务 3.15，设计 09 §2"冲锋：直线冲向玩家，前摇 0.6 秒，应对：侧向翻滚"、§3 野猪"冲锋撞树会眩晕 2 秒"） ----
+// 流程：主角进入 CHARGE_START_RANGE 开始前摇（锁定朝向和目标点，目标点画预警圈）→ 前摇结束后沿锁定方向直线冲刺，
+// 冲刺途中身体碰到主角就命中一次；冲到目标点再往前 CHARGE_OVERSHOOT 米停下，途中撞到不可走的格子就停下并眩晕。
+// 设计没写的数值标"3.15 定"，运行验收时按手感调。
+
+/** 冲锋前摇（秒），设计 09 §2 */
+export const CHARGE_WINDUP = 0.6;
+/** 主角进入这个距离（米）开始冲锋前摇。3.15 定：比扑咬远得多，冲锋是"隔一段距离冲过来" */
+export const CHARGE_START_RANGE = 10;
+/** 冲刺速度（米/秒）。3.15 定：10 米约 0.6 秒，主角翻滚 6 米 0.35 秒（data/Player），看到前摇后翻得开 */
+export const CHARGE_SPEED = 16;
+/** 冲过锁定的目标点后再冲多远（米）。3.15 定 */
+export const CHARGE_OVERSHOOT = 3;
+/** 一次冲刺最远（米）。3.15 定：CHARGE_START_RANGE + CHARGE_OVERSHOOT 再留一点 */
+export const CHARGE_MAX_DIST = 14;
+/** 冲刺途中主角中心离怪物中心不超过这么远（米）就算撞中。3.15 定：野猪命中半径 0.8 + 主角身体约 0.4 */
+export const CHARGE_HIT_RADIUS = 1.2;
+/** 冲锋目标点预警圈的半径（米）。3.15 定 */
+export const CHARGE_TELE_RADIUS = 1.5;
+/** 两次冲锋的间隔（秒，实际按 ATTACK_CD_JITTER 浮动）。3.15 定 */
+export const CHARGE_CD = 3.5;
+/** 冲刺途中撞到不可走的格子（树、岩石、山体、水边等）后的眩晕（秒），设计 09 §3 野猪"冲锋撞树会眩晕 2 秒" */
+export const CHARGE_WALL_STUN = 2;
+
+// ---- 自爆（任务 3.15，设计 09 §2"自爆：追上后自爆，范围伤害；应对：远处击杀"） ----
+// 数值和焚枫者召唤的枫叶精（data/Bosses 的 mb_sprites：预警 1 秒、2.8 米起爆、半径 2.5 米）一致，测试核对两边相同
+
+/** 自爆前摇（秒）：和首领召唤物的引爆预警 BOSS_EXPLODE_WINDUP 一样 1 秒 */
+export const EXPLODE_WINDUP = 1.0;
+/** 主角进入这个距离（米）开始引爆（mb_sprites.explodeTrigger） */
+export const EXPLODE_TRIGGER = 2.8;
+/** 爆炸半径（米）：前摇结束时主角中心在圈里就受伤（mb_sprites.explodeRadius） */
+export const EXPLODE_RADIUS = 2.5;
+
+// ---- 精英（任务 3.15，设计 09 §4、§6；生命 ×4、攻击 ×1.5 在 data/Balance 的 MONSTER_TIERS.elite，经验 ×5 是 ELITE_XP_MUL） ----
+
+/** 普通刷怪点的怪替换成精英的概率，设计 09 §4"普通刷怪点 5% 概率替换成精英" */
+export const ELITE_REPLACE_CHANCE = 0.05;
+/** 精英替换的随机种子 salt（SEED + 这个数，world/Spawns 的 spawnIsElite） */
+export const ELITE_ROLL_SALT = 31501;
+/** 精英营地（勾了"精英"的刷怪点）被杀后多久复活（秒，按游玩时间累计），设计 09 §6"精英营地 现实 30 分钟" */
+export const ELITE_CAMP_RESPAWN_SECONDS = 1800;
+/** 精英的体型倍数（模型、命中半径一起放大）。3.15 定：设计 09 §4 的金色描边、头顶名字没做，先用放大 1.3 倍区分 */
+export const ELITE_SIZE_MUL = 1.3;

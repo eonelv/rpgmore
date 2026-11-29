@@ -20,8 +20,10 @@ import { ChaseSlots, MonsterBrain, returnRegen } from "./MonsterBrain";
  * - none：没事
  * - biteHit：扑咬前摇结束，咬中了主角
  * - throw：投石前摇结束，该扔石头了（落点预警圈用 takeTelegraph() 取走）
+ * - chargeHit：冲刺途中撞中主角（3.15，一次冲刺最多一次）
+ * - explode：自爆前摇结束（3.15）：MonsterManager 判定范围伤害，然后让它死掉
  */
-export type MonsterAction = "none" | "biteHit" | "throw";
+export type MonsterAction = "none" | "biteHit" | "throw" | "chargeHit" | "explode";
 
 /** 主角的状态（结构接口，game/actors/Player 满足；计划修订 #28）：倒地时追击它的怪物放弃 */
 export interface MonsterPlayerState {
@@ -171,7 +173,7 @@ export interface DirectedMonster<P> {
  * 每只怪每帧的决策（MonsterManager.update 对每只活怪调用 step）：
  * 1. 想追（brain.wantsChase：放弃距离、徘徊、主角倒地、冷静期）就向 ChaseSlots 申请名额，不想追就当帧释放
  * 2. 调用怪物自己的 update（寻路、移动、攻击）
- * 3. 这一帧开始前摇：通知 onWindup，扑咬 = 前摇，投石 = 前摇 + 石头飞行时间（计划修订 #62）
+ * 3. 这一帧开始前摇：通知 onWindup，扑咬、自爆 = 前摇，投石 = 前摇 + 石头飞行时间（计划修订 #62），冲锋 = 前摇 + 冲过当前距离的时间（3.15）
  * 主角状态（playerState）、即将命中回调（onWindup）由组装根通过 MonsterManager 的同名属性设置。
  */
 export class ChaseDirector {

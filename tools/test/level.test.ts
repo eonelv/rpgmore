@@ -21,7 +21,7 @@ function mutate(fn: (groups: Record<string, { _$child: Record<string, any>[] }>)
     return JSON.stringify(root);
 }
 
-test("场景摆放检查 0 错误：聚落 2、NPC 10、巢穴 2、锁点 13、刷怪点 7", () => {
+test("场景摆放检查 0 错误：聚落 2、NPC 10、巢穴 2、锁点 13、刷怪点 20（3.15 加 13 个）", () => {
     const r = checkLevel(TEXT);
     assert.deepEqual(r.errors, []);
     const c = r.content;
@@ -29,7 +29,29 @@ test("场景摆放检查 0 错误：聚落 2、NPC 10、巢穴 2、锁点 13、�
     assert.equal(c.npcs.length, 10);
     assert.equal(c.lairs.length, 2);
     assert.equal(c.spots.length, 13);
-    assert.equal(c.spawns.length, 7);
+    assert.equal(c.spawns.length, 20);
+});
+
+test("3.15 刷怪点：赤枫丘 9 个（林猴、野猪、枫叶精都有）；精英营地 2 个（风车岗、斜阳岭），长风原有野猪", () => {
+    const c = parseLevel(TEXT);
+    const chifeng = c.spawns.filter(s => /^(hongye|jinye|xieyang|wanfeng)_/.test(s.id));
+    assert.equal(chifeng.length, 9);
+    assert.deepEqual([...new Set(chifeng.map(s => s.kind))].sort(), ["boar", "mapleSprite", "monkey"]);
+    assert.deepEqual(c.spawns.filter(s => s.elite).map(s => s.id).sort(), ["windmill_camp_elite", "xieyang_camp_elite"]);
+    assert.deepEqual(c.spawns.filter(s => s.kind === "boar" && /^(muge|shili)_/.test(s.id)).map(s => s.id).sort(), ["muge_boar", "shili_boars"]);
+    // 原有节点不受影响：缺省 elite = false
+    assert.equal(c.spawns.find(s => s.id === "wolf_den")!.elite, false);
+});
+
+test("变异（3.15）：刷怪点挪到别的小地名、种类不在区域怪物表里、一个区域 3 个精英营地，检查报错", () => {
+    const moved = mutate(g => { g.Spawns._$child.find(n => n.name === "jinye_monkeys")!.transform.localPosition.z = 1932; });
+    assert.ok(checkLevel(moved).errors.some(e => e.startsWith("刷怪点 jinye_monkeys 在") && e.endsWith("应在 金叶岗")));
+    const wrongKind = mutate(g => { g.Spawns._$child.find(n => n.name === "hongye_boars")!._$comp[0].kind = "wolf"; });
+    assert.ok(checkLevel(wrongKind).errors.some(e => e.startsWith("刷怪点 hongye_boars：赤枫丘的怪物表里没有 wolf")));
+    const camps = mutate(g => {
+        for (const name of ["hongye_monkeys", "jinye_boars"]) g.Spawns._$child.find(n => n.name === name)!._$comp[0].elite = true;
+    });
+    assert.ok(checkLevel(camps).errors.includes("赤枫丘有 3 个精英营地，设计 08 §2 每个区域 2 个"));
 });
 
 test("任务引用的 NPC、首领、锁点都在场景里", () => {
