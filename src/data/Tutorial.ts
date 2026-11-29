@@ -62,10 +62,11 @@ export const TUTORIAL_REVISIT_ABILITY = "wind";
  * - enterLair：进入首领巢穴（开战）
  * - revisit：首杀 TUTORIAL_REVISIT_BOSS
  * - death：第一次死亡
+ * - weatherChanged：第一次天气变化（任务 4.2；组装根在 WeatherState.onWeatherChanged 的 prev 不为 null 时转 notify）
  */
 export type TutorialTrigger =
     | "newGame" | "idle" | "wolfNear" | "boarNear" | "eliteNear" | "telegraph" | "enterTown" | "nearWaystone"
-    | "gearGained" | "levelUp" | "spotSeen" | "placeLit" | "lowHp" | "enterLair" | "revisit" | "death";
+    | "gearGained" | "levelUp" | "spotSeen" | "placeLit" | "lowHp" | "enterLair" | "revisit" | "death" | "weatherChanged";
 
 /** 提示级别（见文件头） */
 export type TutorialLevel = "intro" | "op" | "major" | "event";
@@ -143,6 +144,10 @@ export const TUTORIALS: readonly TutorialDef[] = [
     // §4 死亡
     { id: "death", trigger: "death", level: "event", pc: "掉落的金币留在倒下的地方，10 分钟内回去就能拾回",
         touch: "掉落的金币留在倒下的地方，10 分钟内回去就能拾回", button: null, action: null },
+    // 60:00 第一次天气变化（任务 4.2，设计 21 §3；每次换天气的具体影响由组装根另出 Toast，data/Weather 的 weatherChangeText）
+    { id: "weather", trigger: "weatherChanged", level: "event",
+        pc: "天气变了：天气会改变元素伤害，例如下雨时火伤降低、雷伤提高；聚落里的观天石能看接下来的天气",
+        touch: "天气变了：天气会改变元素伤害，例如下雨时火伤降低、雷伤提高；聚落里的观天石能看接下来的天气", button: null, action: null },
 ];
 
 /** 按 id 查提示；没有返回 undefined */

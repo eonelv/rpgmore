@@ -97,11 +97,11 @@ function reload(r: Rig): Rig {
 
 // ───────── 表 ─────────
 
-test("提示表：id 不重复，范围只有 #110 ② 的 18 项，数值是设计值", async () => {
+test("提示表：id 不重复，范围是 #110 ② 的 18 项 + 4.2 的 weather，数值是设计值", async () => {
     const list = TUTORIALS.map(d => d.id);
     assert.equal(new Set(list).size, list.length);
     assert.deepEqual(list, ["intro", "move", "attack", "dodge", "talk", "waystone", "gear", "charge", "levelUp", "skill2",
-        "lockSpot", "placeLit", "elite", "potion", "boss", "revisit", "element", "death"]);
+        "lockSpot", "placeLit", "elite", "potion", "boss", "revisit", "element", "death", "weather"]);
     const d = await import("../../src/data/Tutorial.ts");
     assert.equal(d.TUTORIAL_INTRO_SECONDS, 3);
     assert.equal(d.TUTORIAL_IDLE_SECONDS, 3);
@@ -603,6 +603,6 @@ test("DEBUG：关闭操作提示、重置引导两个开关和读数；destroy �
 
 test("每条提示都有测试覆盖到（表里加了新项要补测试）", () => {
     const covered = ["intro", "move", "attack", "dodge", "talk", "waystone", "gear", "charge", "levelUp", "skill2",
-        "lockSpot", "placeLit", "elite", "potion", "boss", "revisit", "element", "death"];
+        "lockSpot", "placeLit", "elite", "potion", "boss", "revisit", "element", "death", "weather"];   // weather：4.2，用例在 weather2.test.ts
     assert.deepEqual(TUTORIALS.map(d => d.id), covered);
 });

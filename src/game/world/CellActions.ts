@@ -37,6 +37,11 @@ export class CellActions {
     private temps = new Map<string, TempCell>();
     /** 累计融化的格子数（测试和 DEBUG 用） */
     melted = 0;
+    /**
+     * 冰面持续时间倍数（任务 4.2，设计 07 §4.1"雪：冰面持续时间 ×2"）：组装根设为 WeatherState.iceMul，冻的那一下现读。
+     * 为 null 或 1 时和 4.2 之前一样（iceSeconds）。已经冻上的不因天气变化而改剩余时间
+     */
+    iceMul: (() => number) | null = null;
 
     /**
      * @param edits 烧灌木要补长回时间时才需要；只做砍、破、冻时可以不传
@@ -83,7 +88,8 @@ export class CellActions {
             return true;
         }
         if (r.temp) {
-            this.temps.set(k, { gx, gz, before: from, left: this.iceSeconds });
+            const mul = this.iceMul ? this.iceMul() : 1;
+            this.temps.set(k, { gx, gz, before: from, left: mul === 1 || !(mul > 0) ? this.iceSeconds : this.iceSeconds * mul });
             this.nav.setCellTemp(gx, gz, r.to);
             this.changed(gx, gz, from, r.to, action);
             return true;

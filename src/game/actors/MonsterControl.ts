@@ -181,6 +181,8 @@ export class ChaseDirector {
     playerState: MonsterPlayerState | null = null;
     /** 怪物开始攻击前摇时调用，timeToHit 是离命中的秒数（极限闪避） */
     onWindup: ((timeToHit: number) => void) | null = null;
+    /** 仇恨距离倍数（任务 4.2 雾天 0.6，MonsterManager.aggroMul 转进来）；null = 1 */
+    aggroMul: (() => number) | null = null;
     readonly slots: ChaseSlots;
 
     /**
@@ -201,7 +203,10 @@ export class ChaseDirector {
         const playerDead = this.playerState ? this.playerState.dead : false;
         const onWalkable = this.walkable(player.x, player.z);
         let granted = false;
-        if (m.brain.wantsChase(dist, m.homeDist, playerDead, onWalkable)) granted = this.slots.want(m.id);
+        // 雾天（4.2）：仇恨距离 × 倍数，等价于把"到主角的距离"除以倍数（只影响 wantsChase 的仇恨判断：没在追、没被打过的怪才看它）
+        const am = this.aggroMul ? this.aggroMul() : 1;
+        const seen = am === 1 || !(am > 0) ? dist : dist / am;
+        if (m.brain.wantsChase(seen, m.homeDist, playerDead, onWalkable)) granted = this.slots.want(m.id);
         else this.slots.release(m.id);
         const act = m.update(dt, player, dist, paths, granted, onWalkable);
         if (m.windupStarted && this.onWindup) this.onWindup(m.brain.hitDelay(dist, this.rockFlight));

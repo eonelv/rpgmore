@@ -28,6 +28,7 @@ import { ChunkData } from "../../src/world/WorldGen.ts";
 import { Cell } from "../../src/world/WorldConfig.ts";
 import { LockSpots } from "../../src/game/world/LockSpots.ts";
 import { Player } from "../../src/game/actors/Player.ts";
+import { PlayerMovement } from "../../src/game/actors/PlayerMovement.ts";
 import { npcLabelVisibility } from "../../src/game/actors/Npc.ts";
 import { hintLayout } from "../../src/ui/TutorialLayout.ts";
 import { talkPromptRect } from "../../src/ui/panels/TalkPrompt.ts";
@@ -371,4 +372,24 @@ test("操作提示不压\"按 E 交谈\"提示框：三种屏幕 × 电脑/手�
 test("回访提示的锁点名表里的 id 在场景摆放表里都存在", () => {
     const ids = new Set(LOCK_LAYOUT.map(s => String(s.props.spotId)));
     for (const id of Object.keys(REVISIT_SPOT_NAMES)) assert.ok(ids.has(id), `REVISIT_SPOT_NAMES 的 ${id} 不在 layout311`);
+});
+
+// ───────── 4.2 接线：暴风雪移速（规划者） ─────────
+
+test("PlayerMovement.speedMul：注入 0.85 时步长 ×0.85；不设时和原来一样", () => {
+    const mk = () => {
+        const moves: number[] = [];
+        const player = {
+            dead: false, dodging: false, drawing: false, charging: false, pending: false, path: [] as unknown[], speed: 10,
+            moveDirX: 0, moveDirZ: 0, stamina: { drain: () => 0 }, dodgeStep() { },
+            moveFree(dx: number) { moves.push(dx); }, advance() { return false; },
+        };
+        const input = { readMove(o: { x: number; z: number; k: number }) { o.x = 1; o.z = 0; o.k = 1; }, held: () => false };
+        const mv = new PlayerMovement(player as never, input as never, { yaw: 0 } as never, { cancel() { }, continuePartial() { } } as never);
+        return { mv, moves };
+    };
+    const a = mk(); a.mv.update(0.1);
+    near(a.moves[0], 10 * 0.1, 1e-12);
+    const b = mk(); b.mv.speedMul = () => 0.85; b.mv.update(0.1);
+    near(b.moves[0], 10 * 0.85 * 0.1, 1e-12);
 });

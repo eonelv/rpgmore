@@ -1,3 +1,4 @@
+import { PK, PK_COUNT, WEATHER_TRANSITION, WeatherId, weatherDef } from "../data/Weather";
 import { WP, biomeWeather } from "./Biome";
 import { valueNoise } from "./Noise";
 import { SEED } from "./WorldConfig";
@@ -215,8 +216,9 @@ class Layer {
      * cam：镜头位置；right / up：镜头的右、上方向（面片朝镜头展开）；t：时间（秒）
      */
     update(dt: number, target: number, cx: number, by: number, cz: number,
-        cam: Laya.Vector3, right: Laya.Vector3, up: Laya.Vector3, t: number) {
+        cam: Laya.Vector3, right: Laya.Vector3, up: Laya.Vector3, t: number, windMul = 1) {
         const k = this.k;
+        const wind = windMul === 1 ? k.wind : k.wind * windMul;
         this.amount = dt > 0 ? this.amount + (target - this.amount) * (1 - Math.exp(-dt / AMOUNT_T)) : target;
         if (target === 0 && this.amount < 0.01) this.amount = 0;
         const count = Math.min(this.n, Math.round(this.n * this.amount));
@@ -242,7 +244,7 @@ class Layer {
             const p = ph[i];
             let x = px[i], y = py[i], z = pz[i];
             if (x !== x) { x = x0 + Math.random() * S; z = z0 + Math.random() * S; }
-            x += (k.wind + k.sway * Math.sin(t * 0.9 + p * 3)) * dt;
+            x += (wind + k.sway * Math.sin(t * 0.9 + p * 3)) * dt;
             z += k.sway * Math.cos(t * 0.7 + p * 5) * dt;
             if (!k.hover) {
                 y -= k.fall * this.speed[i] * dt;
@@ -338,12 +340,40 @@ export interface WeatherLighting {
     fogStartMul: number;
 }
 
+/**
+ * 当前天气（任务 4.2，设计 07 §4）：world/WeatherState 满足（id 每帧现读）。组装根注入 Weather.state。
+ * 天气变了以后 Weather 自己用 WEATHER_TRANSITION（20 秒）从当时的系数平滑过渡到新天气的系数（data/Weather 的 WEATHERS）
+ */
+export interface WeatherInput {
+    readonly id: WeatherId;
+}
+
+/** 天气系数在 Weather 内部数组里的下标：能见度、环境光、横风，然后是 PK_COUNT 个粒子 mul、PK_COUNT 个粒子 min */
+const WF_SIGHT = 0, WF_AMB = 1, WF_WIND = 2, WF_MUL = 3, WF_MIN = 3 + PK_COUNT, WF_COUNT = 3 + 2 * PK_COUNT;
+
+function writeFactors(id: WeatherId, out: number[]) {
+    const d = weatherDef(id);
+    out[WF_SIGHT] = d.sightMul; out[WF_AMB] = d.ambientMul; out[WF_WIND] = d.windMul;
+    for (let i = 0; i < PK_COUNT; i++) { out[WF_MUL + i] = d.mul[i]; out[WF_MIN + i] = d.min[i]; }
+}
+
+/** 天气下的粒子强度：max(地貌基准 × mul, min)，截到 1 */
+function weathered(base: number, f: readonly number[], k: number): number {
+    const v = Math.max(base * f[WF_MUL + k], f[WF_MIN + k]);
+    return v > 1 ? 1 : v;
+}
+
 export class Weather {
     /**
      * 时段光照系数（任务 4.1）。null = 不乘（和 4.1 之前一样）；白天的系数全是 1，输出也和 null 一样。
      * 每帧现读，DayNight 原地改这个对象即可
      */
     lighting: WeatherLighting | null = null;
+    /**
+     * 当前天气（任务 4.2）。null = 不乘（和 4.2 之前完全一样）。
+     * 注入后：粒子强度 = 天气基准（地貌）× 当前天气，雾全白距离 × 能见度，环境光 × 天气系数，天气变了 20 秒平滑过渡
+     */
+    state: WeatherInput | null = null;
     /** 天气粒子开关（DEBUG 面板里的按钮） */
     particlesOn = true;
     private layers: Record<KindName, Layer>;
@@ -354,6 +384,14 @@ export class Weather {
     private time = 0;
     private fogColor = new Laya.Color(0, 0, 0, 1);
     private ambient = new Laya.Color(0, 0, 0, 1);
+    /** 上一帧设给场景的雾全白距离（米，起雾 + 过渡；3.9 复核建议 4，SpotSight 可以读它） */
+    private _fogEnd = 0;
+    /** 天气系数：过渡起点、终点、当前值（下标见 WF_*），过渡进度（秒），正在过渡到的天气 */
+    private wFrom: number[] = new Array(WF_COUNT).fill(0);
+    private wTo: number[] = new Array(WF_COUNT).fill(0);
+    private wCur: number[] = new Array(WF_COUNT).fill(0);
+    private wT = WEATHER_TRANSITION;
+    private wId: WeatherId | null = null;
     private right = new Laya.Vector3();
     private up = new Laya.Vector3();
 
@@ -377,6 +415,27 @@ export class Weather {
         return n;
     }
 
+    /** 上一帧的雾全白距离（米，= scene.fogStart + fogRange，含天气、时段、雨沙变近；只读） */
+    get fogEnd(): number { return this._fogEnd; }
+
+    /** 天气过渡进度 0~1（1 = 已经完全是当前天气；没注入天气时 1） */
+    get transition(): number { return this.state ? Math.min(1, this.wT / WEATHER_TRANSITION) : 1; }
+
+    /** 推进天气系数：天气变了就从当前值重新开始 20 秒过渡；dt = 0（出生、传送）直接到终点 */
+    private stepWeather(dt: number, id: WeatherId) {
+        const cur = this.wCur;
+        if (id !== this.wId) {
+            if (this.wId === null) writeFactors(id, cur);   // 第一次：直接是这种天气
+            for (let i = 0; i < WF_COUNT; i++) this.wFrom[i] = cur[i];
+            writeFactors(id, this.wTo);
+            this.wId = id;
+            this.wT = 0;
+        }
+        this.wT = dt > 0 ? this.wT + dt : WEATHER_TRANSITION;
+        const k = smooth01(this.wT / WEATHER_TRANSITION);
+        for (let i = 0; i < WF_COUNT; i++) cur[i] = this.wFrom[i] + (this.wTo[i] - this.wFrom[i]) * k;
+    }
+
     /** 每帧调用。(x,z)：主角位置；dt = 0 时直接跳到目标值（出生、传送） */
     update(dt: number, x: number, z: number) {
         this.time += dt;
@@ -393,13 +452,27 @@ export class Weather {
             tg[3] *= lt.fogStartMul;
             tg[5] *= lt.ambientMul; tg[6] *= lt.ambientMul; tg[7] *= lt.ambientMul;
         }
+        // 天气（4.2）：能见度乘在起雾和过渡长度上（全白距离 × 倍数），环境光乘倍数
+        const ws = this.state, wf = this.wCur;
+        if (ws) {
+            this.stepWeather(dt, ws.id);
+            const sm = wf[WF_SIGHT], am = wf[WF_AMB];
+            tg[3] *= sm; tg[4] *= sm;
+            tg[5] *= am; tg[6] *= am; tg[7] *= am;
+        }
         // 阵发：慢变噪声超过阈值的时候才有（阵雨约 40 秒、阵沙约 30 秒一个起伏）
         const rainGust = Math.max(0, (valueNoise(t / 40, 0.5, SEED + 6100) - 0.55) / 0.45);
         const dustGust = Math.max(0, (valueNoise(t / 30, 3.5, SEED + 6200) - 0.5) / 0.5);
-        const snow = w[WP.Snow];
-        const rain = Math.min(1, w[WP.Rain] + w[WP.RainGust] * rainGust);
-        const dust = Math.min(1, w[WP.Dust] + w[WP.DustGust] * dustGust);
-        const firefly = w[WP.Firefly], leaves = w[WP.Leaves];
+        let snow = w[WP.Snow];
+        let rain = Math.min(1, w[WP.Rain] + w[WP.RainGust] * rainGust);
+        let dust = Math.min(1, w[WP.Dust] + w[WP.DustGust] * dustGust);
+        let firefly = w[WP.Firefly], leaves = w[WP.Leaves];
+        // 雨沙让雾变近：按地貌基准算（天气的能见度已经乘在目标值上，不重复算）
+        const baseRain = rain, baseDust = dust;
+        if (ws) {
+            snow = weathered(snow, wf, PK.Snow); rain = weathered(rain, wf, PK.Rain); dust = weathered(dust, wf, PK.Dust);
+            firefly = weathered(firefly, wf, PK.Firefly); leaves = weathered(leaves, wf, PK.Leaves);
+        }
 
         // 雾和环境光：指数逼近目标值
         const c = this.cur;
@@ -407,7 +480,7 @@ export class Weather {
         this.started = true;
         for (let i = 0; i < 8; i++) c[i] += (tg[i] - c[i]) * f;
         // 下雨、风沙时雾更近、更暗
-        const thick = Math.max(rain * 0.35, dust * 0.5);
+        const thick = Math.max(baseRain * 0.35, baseDust * 0.5);
         const dim = 1 - rain * 0.15;
         const start = c[3] * (1 - thick);
         const range = Math.min(c[4], FOG_MAX - start);
@@ -415,6 +488,7 @@ export class Weather {
         this.scene.fogColor = this.fogColor;
         this.scene.fogStart = start;
         this.scene.fogRange = range;
+        this._fogEnd = start + range;
         this.camera.clearColor = this.fogColor;
         this.ambient.setValue(c[5] * dim, c[6] * dim, c[7] * dim, 1);
         this.scene.ambientColor = this.ambient;
@@ -428,17 +502,19 @@ export class Weather {
         const by = groundAt(bx, bz) - 2;
         const on = this.particlesOn;
         const L = this.layers, R = this.right, U = this.up;
-        L.snow.update(dt, on ? snow : 0, bx, by, bz, cam, R, U, t);
+        const wm = ws ? wf[WF_WIND] : 1;   // 横风（暴风雪）、大风落叶加速：只给雪、沙、落叶
+        L.snow.update(dt, on ? snow : 0, bx, by, bz, cam, R, U, t, wm);
         L.rain.update(dt, on ? rain : 0, bx, by, bz, cam, R, U, t);
-        L.dust.update(dt, on ? dust : 0, bx, by, bz, cam, R, U, t);
+        L.dust.update(dt, on ? dust : 0, bx, by, bz, cam, R, U, t, wm);
         L.firefly.update(dt, on ? firefly : 0, bx, by, bz, cam, R, U, t);
-        L.leaves.update(dt, on ? leaves : 0, bx, by, bz, cam, R, U, t);
+        L.leaves.update(dt, on ? leaves : 0, bx, by, bz, cam, R, U, t, wm);
     }
 
     /** HUD 用：这里的天气（文字） */
     describe(x: number, z: number): string {
         const w = biomeWeather(x, z);
         const parts: string[] = [];
+        if (this.state) parts.push(weatherDef(this.state.id).name);   // 4.2：天气名在前；下面仍是地貌的粒子基准
         if (w[WP.Snow] > 0.05) parts.push("雪");
         if (w[WP.Rain] > 0.05) parts.push("雨");
         else if (w[WP.RainGust] > 0.05) parts.push("阵雨");

@@ -85,6 +85,11 @@ export class CombatRules {
      * 为 null 或返回 0 时和 4.1 之前一样。加完不超过暴击率上限（data/DayNight 的 critRateWith）。只影响箭伤（燃烧跳伤、反应伤害不暴击）
      */
     critBonus: (() => number) | null = null;
+    /**
+     * 天气的元素增伤（任务 4.2，设计 07 §4.1：晴火伤 +10%、雨火伤 −30% 雷伤 +20% 等）：组装根设为 WeatherState.weatherBonus，
+     * 每击现读，加进增伤合计（和装备元素增伤相加，设计 02 §4）。箭伤、燃烧跳伤、反应伤害都加。为 null 时为 0（和 4.2 之前一样）
+     */
+    weatherBonus: ((element: string | undefined) => number) | null = null;
     /** 加了暴击率的主角属性（复用一个对象，不每箭 new） */
     private boosted: Stats = null;
 
@@ -119,13 +124,18 @@ export class CombatRules {
             side: "playerHitsMonster",
             rand: Math.random,
             skillMul: shot.skillMul * (shot.perfect ? PERFECT_SHOT_MUL : 1),
-            bonus: (this.status ? this.status.damageTakenBonus(target) : 0) + gearBonus(this.attacker, def, shot.element),
+            bonus: (this.status ? this.status.damageTakenBonus(target) : 0) + gearBonus(this.attacker, def, shot.element) + this.weatherOf(shot.element),
             elemental,
             elementMul: elemental ? resistMul((target as ResistTarget).def, shot.element) : 1,
             forceCrit: shot.perfect || !!shot.crit,
         });
         return { amount: r.amount, crit: r.crit };
     };
+
+    /** 天气元素增伤（没注入为 0） */
+    private weatherOf(element: string | undefined): number {
+        return this.weatherBonus ? this.weatherBonus(element) || 0 : 0;
+    }
 
     /** 箭伤用的主角属性：有暴击率加成时是带加成的副本，否则就是 attacker */
     private attackerWithBonus(): Stats {
@@ -153,7 +163,7 @@ export class CombatRules {
         const raw = damage({
             atk: a.atk,
             skillMul,
-            bonus: bonus + gearBonus(a, def, element),
+            bonus: bonus + gearBonus(a, def, element) + this.weatherOf(element),
             crit: 1,          // 不暴击
             element: elementMul,
             levelFactor: levelFactorOf(a, def, "playerHitsMonster"),

@@ -23,6 +23,8 @@ import type { PlayerNavigator } from "./PlayerNavigator";
 export class PlayerMovement {
     /** 直接移动时调用（在取消路径之前）。原来 WASD 会清空砍树目标，由组装根接到 ChopController.cancel */
     onManualMove: () => void = () => { };
+    /** 移动速度的额外倍数（4.2：暴风雪 −15%），组装根注入、每帧现读；不设时为 1 */
+    speedMul: (() => number) | null = null;
     /** 这一帧在冲刺（HUD、DEBUG 用） */
     sprinting = false;
     private move: MoveInput = { x: 0, z: 0, k: 1 };
@@ -59,7 +61,7 @@ export class PlayerMovement {
         } else if (mx || mz) {
             this.onManualMove();
             if (p.path.length || p.pending) this.navigator.cancel();
-            let mul = speedK;
+            let mul = speedK * (this.speedMul ? this.speedMul() : 1);
             if (p.charging) mul *= CHARGE_MOVE_MUL;
             else if (this.input.held("sprint") && p.stamina.drain(SPRINT_STAMINA_RATE * dt) > 0) {
                 mul *= SPRINT_SPEED_MUL;

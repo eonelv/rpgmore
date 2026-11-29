@@ -97,6 +97,11 @@ interface State extends ElementStateView {
 export class ElementStatus {
     /** 附带伤害的公式（组装根设为 CombatRules.resolveElemental）。为 null 时附带伤害按 1 点（接线前也能运行） */
     resolver: ElementalDamage | null = null;
+    /**
+     * 燃烧持续时间倍数（任务 4.2，设计 07 §4.1"雨：燃烧持续时间减半"）：组装根设为 WeatherState.burnDurationMul，点燃 / 刷新时现读。
+     * 为 null 或 1 时和 4.2 之前一样。已经在烧的不因天气变化而改剩余时间
+     */
+    burnDurationMul: ((element: string) => number) | null = null;
 
     private byId = new Map<number, State>();
     private active: State[] = [];
@@ -284,7 +289,8 @@ export class ElementStatus {
         if (!def || !def.burn) return;
         if (!(s.burnLeft > 0) || s.burnElement !== element) s.burnTick = def.burn.interval;
         s.burnElement = element;
-        s.burnLeft = def.burn.duration;
+        const mul = this.burnDurationMul ? this.burnDurationMul(element) : 1;
+        s.burnLeft = mul === 1 || !(mul > 0) ? def.burn.duration : def.burn.duration * mul;
     }
 
     /** 燃烧的一跳：叠满状态（焚身）时 ×burnMul */

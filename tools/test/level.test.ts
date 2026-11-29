@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { test, assert } from "./run.ts";
 import { checkLevel, parseLevel, questRefs, SCENE_FILE } from "../levelCheck.ts";
 import { auditSpots, parseScene } from "../lockAudit.ts";
-import { WAYSTONE_LAYOUT, applyLayout, formatScene } from "../scene/layout311.ts";
+import { WAYSTONE_LAYOUT, WEATHER_STONE_LAYOUT, applyLayout, formatScene } from "../scene/layout311.ts";
 
 const TEXT = readFileSync(SCENE_FILE, "utf8");
 
@@ -206,4 +206,53 @@ test("Scene.ls 格式：2 空格缩进、CRLF、末尾没有换行（和 IDE 存
     for (const g of s3d._$child.filter((c: any) => ["Towns", "Npcs", "Bosses", "LockSpots", "Spawns"].includes(c.name))) {
         for (const n of g._$child) assert.match(n._$id, /^[0-9a-f]{10}$/, n.name);
     }
+});
+
+// ───────────────────────── 观天石（4.2） ─────────────────────────
+
+/** 临时 uuid：IDE 生成 WeatherStonePoint.ts.meta 之前，把 WEATHER_STONE_LAYOUT 写进内存里的场景（不写文件） */
+const TEMP_WST = { uuid: "00000000-0000-4000-8000-000000004200", path: "../src/editor/WeatherStonePoint.ts" };
+const WST_TEXT = (() => { const root = JSON.parse(TEXT); applyLayout(root, TEMP_WS, TEMP_WST); return JSON.stringify(root); })();
+function mutateWst(fn: (nodes: Record<string, any>[]) => void): string {
+    const root = JSON.parse(WST_TEXT);
+    const s3d = root._$child.find((c: any) => c._$type === "Scene3D");
+    fn(s3d._$child.find((c: any) => c.name === "WeatherStones")._$child);
+    return JSON.stringify(root);
+}
+
+test("观天石（4.2）：表里 2 块（十里亭驿、枫林村圈里各 1），写进场景后检查 0 错误；没有 .meta（传 null）时不写 WeatherStones 组", () => {
+    assert.equal(WEATHER_STONE_LAYOUT.length, 2);
+    const r = checkLevel(WST_TEXT);
+    assert.deepEqual(r.errors, []);
+    assert.deepEqual(r.content.weatherStones.map(w => w.id).sort(), ["changfeng_shili_stone", "chifeng_fenglin_stone"]);
+    assert.equal(r.content.weatherStones.find(w => w.id === "changfeng_shili_stone")!.name, "十里亭驿观天石");
+    assert.ok(r.notes.includes("观天石：2 块"));
+    assert.equal(r.content.waystones.length, 6);
+    const none = JSON.parse(TEXT);
+    applyLayout(none, TEMP_WS, null);
+    const s3d = none._$child.find((c: any) => c._$type === "Scene3D");
+    assert.equal(s3d._$child.some((c: any) => c.name === "WeatherStones"), false);
+    // 组的顺序：Waystones 后面紧跟 WeatherStones
+    const names = JSON.parse(WST_TEXT)._$child.find((c: any) => c._$type === "Scene3D")._$child.map((c: any) => c.name);
+    assert.equal(names.indexOf("WeatherStones"), names.indexOf("Waystones") + 1);
+});
+
+test("变异（4.2）：观天石贴着 NPC、贴着风铃石、挪出聚落、编号重复，检查都报错", () => {
+    const nearNpc = mutateWst(ns => {
+        const n = ns.find(x => x.name === "weatherstone_shili")!;
+        n.transform.localPosition.x = 180; n.transform.localPosition.z = -436;   // 驿丞站在 (180, -440)
+    });
+    assert.ok(checkLevel(nearNpc).errors.includes("观天石 changfeng_shili_stone 离 NPC postmaster 4.0 米，小于 7 米"));
+    const nearWs = mutateWst(ns => {
+        const n = ns.find(x => x.name === "weatherstone_fenglin")!;
+        n.transform.localPosition.x = -428; n.transform.localPosition.z = 1060;   // 枫林村风铃石 (-428, 1064)
+    });
+    assert.ok(checkLevel(nearWs).errors.includes("观天石 chifeng_fenglin_stone 离风铃石 chifeng_fenglin 4.0 米，小于 7 米"));
+    const out = mutateWst(ns => {
+        const n = ns.find(x => x.name === "weatherstone_fenglin")!;
+        n.transform.localPosition.x = -480; n.transform.localPosition.z = 1300;
+    });
+    assert.ok(checkLevel(out).errors.includes("聚落 fenglin 圈里没有观天石"));
+    const dup = mutateWst(ns => { ns[1]._$comp[0].stoneId = "changfeng_shili_stone"; });
+    assert.ok(checkLevel(dup).errors.includes(`观天石编号 "changfeng_shili_stone" 重复或为空（2 个）`));
 });

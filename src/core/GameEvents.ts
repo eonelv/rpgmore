@@ -78,6 +78,11 @@ export interface EventMap {
      * 跳过时间一下跨几个时段也只发一次
      */
     timeOfDay: { period: "dawn" | "day" | "dusk" | "night"; prev: "dawn" | "day" | "dusk" | "night" | null };
+    /**
+     * 主角所在区域的天气变了（4.2 WeatherState 发）：id 是 data/Weather 的 WeatherId；走进天气不同的区域也算。
+     * prev 为 null 是开局或读档后的初始状态（不出提示、音乐不过渡）；areaKey 是区域 key
+     */
+    weatherChanged: { id: string; prev: string | null; areaKey: number };
 }
 
 /** 一个监听记录 */

@@ -109,6 +109,9 @@ import { SpawnRegistry } from "./world/Spawns";
 import { loadWaterShader } from "./world/WaterShader";
 import { Weather } from "./world/Weather";
 import { DayNight } from "./world/DayNight";
+import { WeatherState, nearestStone } from "./world/WeatherState";
+import { WEATHER_IDS, WeatherId, weatherChangeText } from "./data/Weather";
+import { WeatherStoneCollector } from "./editor/WeatherStoneCollector";
 import { SEED } from "./world/WorldConfig";
 import { groundY, setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
 import { TownRegistry } from "./world/Towns";
@@ -163,6 +166,10 @@ export class Game {
     private weather: Weather;
     /** 昼夜（4.1）：时段光照、太阳和月光、夜晚柔光、夜晚怪物 +15%、黄昏暴击 +5% */
     private dayNight: DayNight;
+    /** 天气状态（4.2）：按区域 + 时间段确定性抽取，不存档 */
+    private weatherState: WeatherState;
+    /** 读档后同步天气时为 true：这次变化不出提示 */
+    private weatherSilent = false;
     private chunks: ChunkManager;
     private monsters: MonsterManager;
     private particles: ParticlePool;
@@ -263,6 +270,10 @@ export class Game {
         else console.warn("DayNight: 找不到 Direction Light，没有太阳旋转和月光");
         this.dayNight.attachGlow(scene);
         this.dayNight.onPeriodChanged = (period, prev) => events.emit("timeOfDay", { period, prev });
+        // 天气状态（4.2）：粒子、能见度、环境光按当前天气；切换 20 秒过渡
+        this.weatherState = new WeatherState(this.clock);
+        this.weather.state = this.weatherState;
+        this.weatherState.onWeatherChanged = (id, prev, areaKey) => events.emit("weatherChanged", { id, prev, areaKey });
         camera.farPlane = 200;
         // 多重采样抗锯齿：不开的话模型边缘和小细节是一格格的锯齿。
         // 手机上关掉：多一个全屏的多重采样缓冲和一次解析，叶子的 alpha 裁切在多重采样下也更费
@@ -314,6 +325,7 @@ export class Game {
         this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
         // 先按出生点的地貌和时段设好雾和环境光（不做时间过渡）
         this.dayNight.update(this.player.pos.x, this.player.centerY, this.player.pos.z);
+        this.weatherState.update(this.player.pos.x, this.player.pos.z);
         this.weather.update(0, this.player.pos.x, this.player.pos.z);
 
         this.pathDraw = new PathDebugDraw(scene);
@@ -349,6 +361,7 @@ export class Game {
         this.combat = new PlayerCombat(this.player, this.monsters, this.arrows, this.navigator);
         this.travel = new DebugTravel(this.player, this.navigator);
         this.movement = new PlayerMovement(this.player, this.input, this.cameraRig, this.navigator);
+        this.movement.speedMul = this.weatherState.moveSpeedMul;
         this.playerInput = new PlayerInput(this.input, this.cameraRig, this.navigator, this.chop, this.combat,
             this.travel, this.minimap, blocked);
         // 砍树目标在另外寻路、直接移动、开始拉弓时清空（和原来的清空时机一样）
@@ -377,6 +390,10 @@ export class Game {
         // 昼夜对战斗（4.1）：夜晚普通怪攻击 +15%，黄昏主角暴击率 +5%（都现读时钟）
         this.monsters.monsterAtkMul = this.dayNight.monsterAtkMul;
         this.rules.critBonus = this.dayNight.critBonus;
+        // 天气对战斗（4.2）：元素增伤加进增伤合计、雾天仇恨距离 ×0.6、雨天燃烧减半；暴风雪移速 −15%
+        this.rules.weatherBonus = this.weatherState.weatherBonus;
+        this.monsters.aggroMul = this.weatherState.aggroMul;
+        this.status.burnDurationMul = this.weatherState.burnDurationMul;
         // 首领（3.6）：本体和召唤物通过 registerTarget 进 monsters.targets，箭、元素、命中反馈不用另接
         this.bosses = new BossController({
             scene, nav: this.nav, paths: this.paths, host: this.monsters, player: this.player, lairs,
@@ -467,12 +484,22 @@ export class Game {
         const npcSpawns = TownCollector.collectNpcs(scene);
         this.npcs = new NpcManager(scene, npcSpawns);
         // 交谈（3.8 集成说明第 4 条）：先读任务对话再发 talk，否则这一步已经完成，dialogFor 会返回下一步的对话
-        // 交互键优先级（3.9b）：NPC > 风铃石 > 砍树
+        // 观天石（4.2）：场景里摆的，靠近按 E 看本区域接下来 3 段天气
+        const weatherStones = WeatherStoneCollector.collect(scene);
+        this.input.bind("interact", this, () => {
+            const p = this.player.pos;
+            if (this.npcs.nearest || this.dlg.open || this.waystones.nearestInRange(p.x, p.z) >= 0) return;
+            if (!nearestStone(weatherStones, p.x, p.z)) return;
+            this.toast.event(this.weatherState.stoneForecast(p.x, p.z).text);
+        });
+        // 交互键优先级（3.9b、4.2）：NPC > 风铃石 > 观天石 > 砍树
         this.playerInput.talk = () => {
             const n = this.npcs.nearest;
             const nearStone = this.waystones.nearestInRange(this.player.pos.x, this.player.pos.z) >= 0;
             const what = interactTarget(!!n, this.dlg.open, nearStone);
             if (what === "waystone") { this.waystones.interact(); return true; }
+            // 观天石（4.2）：按住时占住交互键（不砍树），预报在按下的那一下出（见下面 bind("interact")）
+            if (what === "chop" && nearestStone(weatherStones, this.player.pos.x, this.player.pos.z)) return true;
             if (what !== "talk" || !n) return false;
             const override = this.quests.dialogFor(n.def.id);
             this.dlgNpcId = n.def.id;
@@ -560,7 +587,10 @@ export class Game {
             if (r.levelsGained > 0) events.emit("levelUp", { level: this.progression.level });
         };
         this.discovery = new PlaceDiscovery({ home: spawn, areaLevel: areaLevelAt, gainXp: xpGain });
-        this.spotSight = new SpotSight({ locks: this.lockSpots, mask: () => this.abilities.mask(), areaLevel: areaLevelAt, gainXp: xpGain });
+        this.spotSight = new SpotSight({
+            locks: this.lockSpots, mask: () => this.abilities.mask(), areaLevel: areaLevelAt, gainXp: xpGain,
+            fogEnd: () => this.weather.fogEnd,   // 可见距离跟当前天气的雾（3.9 复核建议 4，4.2）
+        });
         this.spotSight.onUnlockHint = text => this.toast.event(text);
         this.minimap.fog = this.discovery;
         this.minimap.spots = this.spotSight;
@@ -578,6 +608,7 @@ export class Game {
             this.player.teleport(x, z);
             this.chunks.warmUp(x, z);
             this.cameraRig.snap(this.player.pos);
+            this.weatherState.update(x, z);
             this.weather.update(0, x, z);
         };
         this.playerInput.onWaystoneClick = i => {
@@ -644,11 +675,22 @@ export class Game {
             this.input.bind(a, this, () => this.tutorial.action(a));
         }
         this.saves.register(this.tutorial);
+        const isWeatherId = (id: string): id is WeatherId => (WEATHER_IDS as readonly string[]).indexOf(id) >= 0;
+        // 出生时 weatherState 已经 update 过（那次 prev 为 null 的事件在这个监听之前），从它的当前区域开始比
+        let weatherArea = this.weatherState.areaKey;
+        events.on("weatherChanged", this, e => {
+            const sameArea = e.areaKey === weatherArea;
+            weatherArea = e.areaKey;
+            if (e.prev === null || !sameArea || this.weatherSilent) return;
+            this.tutorial.notify("weatherChanged");
+            if (isWeatherId(e.id)) this.toast.event(weatherChangeText(e.id));
+        });
         // 音乐路由（4.10）：要在 bosses、life 之后创建。DayNight 开局那次 timeOfDay 已经发过，这里按当前时段手动设一次
         this.musicRouter = new MusicRouter({
             music: this.music, pos: this.player.pos,
             bossActive: () => !!this.bosses.active,
             inCombat: () => !this.life.outOfCombat,
+            raining: () => this.weatherState.id === "rain" || this.weatherState.id === "storm",
         });
         this.musicRouter.setNight(this.clock.phase === "night");
         // 击杀经验、升级事件（1.1）
@@ -672,6 +714,11 @@ export class Game {
         syncElements();
         // 读档恢复了时钟但 DayNight 的第一次 timeOfDay 在读档之前：音乐按读档后的时段重设
         this.musicRouter.setNight(this.clock.phase === "night");
+        // 读档恢复了游戏时钟：天气按读档后的时间同步一次，直接生效、不出"天气变了"的提示（4.2 复核建议）
+        this.weatherSilent = true;
+        this.weatherState.update(this.player.pos.x, this.player.pos.z);
+        this.weatherSilent = false;
+        this.weather.update(0, this.player.pos.x, this.player.pos.z);
         // 读档恢复了任务但不发 questUpdated：指引和任务栏按读档后的状态重画（不出提示）
         refreshGuide();
         this.tracker.refresh(true);
@@ -753,6 +800,7 @@ export class Game {
         this.dlg.setPrompt(this.npcs.nearest ? (this.touch ? "交谈" : "按 E 交谈") : "");
         if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : "砍树");
         this.dayNight.update(p.pos.x, p.centerY, p.pos.z);   // 用上一帧推进后的时钟，晚一帧无所谓
+        this.weatherState.update(p.pos.x, p.pos.z);
         this.weather.update(dt, p.pos.x, p.pos.z);
         this.musicRouter.update();   // 音乐（4.10）：区域、首领、战斗层、夜晚
         this.music.update(dt);
@@ -792,6 +840,7 @@ export class Game {
         this.unregisterArea();
         this.unregisterDayNight();
         this.dayNight?.destroy();
+        this.weatherState?.destroy();
         this.unregisterQuality();
         this.xpRewards?.destroy();
         this.sfx?.destroy();

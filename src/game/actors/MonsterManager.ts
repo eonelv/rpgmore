@@ -384,6 +384,13 @@ export class MonsterManager implements TargetSource {
      */
     monsterAtkMul: ((tier: MonsterTier | undefined) => number) | null = null;
 
+    /**
+     * 怪物仇恨距离倍数（任务 4.2，设计 07 §4.1"雾：怪物仇恨距离 ×0.6"）：组装根设为 WeatherState.aggroMul，每帧现读。
+     * 为 null 或 1 时和 4.2 之前完全一样。只缩"主角进入多远开始追"，已经在追、被打过的怪照常（放弃距离 leash 不变）
+     */
+    get aggroMul(): (() => number) | null { return this.director.aggroMul; }
+    set aggroMul(f: (() => number) | null) { this.director.aggroMul = f; }
+
     /** 怪物打主角的伤害（设计 02 §4，怪打玩家）。随机数用于暴击和 ±5% 浮动（实现计划 §3.1 第 1 条允许） */
     attackDamage(m: Monster): number {
         const mul = this.monsterAtkMul ? this.monsterAtkMul(m.stats.tier) : 1;

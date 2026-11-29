@@ -4,6 +4,7 @@
  * 用法：cd tools && npx tsx scene/layout311.ts            只打印将要写入的节点，不改文件
  *       npx tsx scene/layout311.ts --write                    把表写进 assets/Scene.ls（Towns、Npcs、Bosses、LockSpots、Waystones 整组替换，
  *                                                            Waystones（3.9b）要等 IDE 生成 WaystonePoint.ts.meta 才写，
+ *                                                            WeatherStones（4.2）要等 IDE 生成 WeatherStonePoint.ts.meta 才写，
  *                                                            Spawns 组按节点名更新或追加，组里不在表中的节点保留不动）
  *
  * 坐标的来历、每个点为什么放在这里见 docs/进度/3.11.md。位置都经过 tools/levelCheck.ts 和 tools/lockAudit.ts 检查。
@@ -34,6 +35,17 @@ export function waystoneComp(): { uuid: string; path: string } | null {
     if (!existsSync(WAYSTONE_META)) return null;
     const uuid = (JSON.parse(readFileSync(WAYSTONE_META, "utf8")) as { uuid?: unknown }).uuid;
     return typeof uuid === "string" && uuid ? { uuid, path: WAYSTONE_SCRIPT } : null;
+}
+
+/** 观天石组件的 scriptPath（4.2）。uuid 同样从 IDE 生成的 src/editor/WeatherStonePoint.ts.meta 读 */
+export const WEATHER_STONE_SCRIPT = "../src/editor/WeatherStonePoint.ts";
+export const WEATHER_STONE_META = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "editor", "WeatherStonePoint.ts.meta");
+
+/** 观天石组件的 _$type 和 scriptPath；IDE 还没生成 .meta 时返回 null（applyLayout 跳过 WeatherStones 组） */
+export function weatherStoneComp(): { uuid: string; path: string } | null {
+    if (!existsSync(WEATHER_STONE_META)) return null;
+    const uuid = (JSON.parse(readFileSync(WEATHER_STONE_META, "utf8")) as { uuid?: unknown }).uuid;
+    return typeof uuid === "string" && uuid ? { uuid, path: WEATHER_STONE_SCRIPT } : null;
 }
 
 /** 一个摆放项：节点名、位置、应在的小地名、组件属性 */
@@ -191,6 +203,19 @@ export const WAYSTONE_LAYOUT: readonly LayoutEntry[] = [
     { name: "waystone_jinye", x: 496, z: 1156, place: "金叶岗", props: { waystoneId: "chifeng_jinye", waystoneName: "金叶岗" } },
 ];
 
+// ───────────────────────── 观天石（任务 4.2） ─────────────────────────
+
+/**
+ * 观天石（设计 07 §4.4"聚落里的观天石可以查看本区域接下来 3 段天气"）：十里亭驿、枫林村各 1 块。
+ * 都在聚落圈里，离 NPC、风铃石 7 米以上（交互键不抢）。坐标的来历见 docs/进度/4.2.md
+ */
+export const WEATHER_STONE_LAYOUT: readonly LayoutEntry[] = [
+    // 十里亭驿：中心西北 25 米（风铃石在东北），离牧场主 18 米、风铃石 22 米
+    { name: "weatherstone_shili", x: 165, z: -410, place: "十里亭", props: { stoneId: "changfeng_shili_stone", stoneName: "十里亭驿观天石" } },
+    // 枫林村：中心西北 22 米（风铃石在东南，相距 36 米），离杂货商 12 米、枫林长老 17 米
+    { name: "weatherstone_fenglin", x: -455, z: 1040, place: "红叶坡", props: { stoneId: "chifeng_fenglin_stone", stoneName: "枫林村观天石" } },
+];
+
 /** 原来叫 slime_pond 的节点改名为 imp_trail（保留 _$id） */
 export const RENAMES: Readonly<Record<string, string>> = { slime_pond: "imp_trail" };
 
@@ -242,7 +267,8 @@ function makeNode(e: LayoutEntry, comp: { uuid: string; path: string }, id: stri
  * waystone：风铃石组件（默认读 .meta，waystoneComp()）；为 null 时不动 Waystones 组（IDE 还没生成 .meta，3.9b）。
  * 测试可以传一个临时 uuid
  */
-export function applyLayout(root: Node, waystone: { uuid: string; path: string } | null = waystoneComp()): Node {
+export function applyLayout(root: Node, waystone: { uuid: string; path: string } | null = waystoneComp(),
+    weatherStone: { uuid: string; path: string } | null = weatherStoneComp()): Node {
     const s3d = (root._$child ?? []).find(c => c._$type === "Scene3D");
     if (!s3d) throw new Error("场景里没有 Scene3D 节点");
     s3d._$child ??= [];
@@ -274,6 +300,7 @@ export function applyLayout(root: Node, waystone: { uuid: string; path: string }
     replace("Bosses", LAIR_LAYOUT, COMP.lair);
     replace("LockSpots", LOCK_LAYOUT, COMP.lock);
     if (waystone) replace("Waystones", WAYSTONE_LAYOUT, waystone);
+    if (weatherStone) replace("WeatherStones", WEATHER_STONE_LAYOUT, weatherStone);   // 4.2：没有 .meta 时不动
 
     // 刷怪点：按名字更新（保留 id），没有的追加
     const sg = group("Spawns");
@@ -290,7 +317,8 @@ export function applyLayout(root: Node, waystone: { uuid: string; path: string }
     }
     // 组的顺序：Towns、Npcs、Bosses、LockSpots、Spawns 放在 Scene3D 的末尾（相机、灯光、WorldPreview 在前）
     // 3.9b：Waystones 排在 LockSpots 后面（没有这个组时跳过）
-    const order = ["Towns", "Npcs", "Bosses", "LockSpots", "Waystones", "Spawns"];
+    // 4.2：WeatherStones 排在 Waystones 后面（没有这个组时跳过）
+    const order = ["Towns", "Npcs", "Bosses", "LockSpots", "Waystones", "WeatherStones", "Spawns"];
     const rest = s3d._$child!.filter(c => order.indexOf(c.name ?? "") < 0);
     s3d._$child = [...rest, ...order.map(n => s3d._$child!.find(c => c.name === n)).filter((c): c is Node => !!c)];
     return root;
@@ -305,10 +333,12 @@ export const SCENE_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", ".
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     const root = JSON.parse(readFileSync(SCENE_PATH, "utf8")) as Node;
-    const ws = waystoneComp();
-    applyLayout(root, ws);
+    const ws = waystoneComp(), wst = weatherStoneComp();
+    applyLayout(root, ws, wst);
     if (!ws) console.log("注意：src/editor/WaystonePoint.ts.meta 还没有（要在 IDE 里打开项目让它生成），这次不写风铃石（Waystones 组不动）\n");
-    const all = [...TOWN_LAYOUT, ...NPC_LAYOUT, ...LAIR_LAYOUT, ...LOCK_LAYOUT, ...(ws ? WAYSTONE_LAYOUT : []), ...SPAWN_LAYOUT];
+    if (!wst) console.log("注意：src/editor/WeatherStonePoint.ts.meta 还没有（要在 IDE 里打开项目让它生成），这次不写观天石（WeatherStones 组不动）\n");
+    const all = [...TOWN_LAYOUT, ...NPC_LAYOUT, ...LAIR_LAYOUT, ...LOCK_LAYOUT, ...(ws ? WAYSTONE_LAYOUT : []),
+        ...(wst ? WEATHER_STONE_LAYOUT : []), ...SPAWN_LAYOUT];
     for (const e of all) console.log(`${e.name.padEnd(24)} (${e.x}, ${e.z})  ${e.place}`);
     if (process.argv.indexOf("--write") >= 0) {
         writeFileSync(SCENE_PATH, formatScene(root), "utf8");
