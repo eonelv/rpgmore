@@ -12,6 +12,11 @@
  * snap 把当前偏移加回去，所以下一帧 update 减掉偏移后正好从跟随位置开始插值，不会插值回旧位置；
  * 震动的剩余时间和相位不变，正在进行的震动接着震完（snap 本身不推进震动时间）。
  * 跟随位置的计算拆成纯函数 followPoint / followK，不依赖 Laya，可以在 Node 里测。
+ *
+ * 开场镜头（3.10 新增，设计 21 §3 0:00）：startIntro(seconds, from, look) 之后，updateIntro(dt, p) 代替 update：
+ * 镜头从 from 朝 look 看，seconds 秒内位置平滑地移到跟随 p 的位置、视线从 look 转回角色（introPose，纯函数）。
+ * 跟随位置每帧按当前的 p 算，角色在镜头放的时候照常能走；放完（或 skipIntro）后 updateIntro 返回 false，
+ * 组装根改调 update，镜头正好在跟随位置上，不跳。放镜头期间没有震动（不叠加偏移）。只加了方法，原有方法的行为不变。
  */
 import { SHAKE_FREQ, SHAKE_MAX } from "../data/Feedback";
 import { Vec2 } from "./PathFinder";
@@ -47,6 +52,41 @@ export function followK(dt: number): number {
     return 1 - Math.exp(-dt * 8);
 }
 
+/** 开场镜头的插值：smoothstep，t 限制在 0~1 */
+export function introEase(t: number): number {
+    const u = t <= 0 ? 0 : t >= 1 ? 1 : t;
+    return u * u * (3 - 2 * u);
+}
+
+/**
+ * 开场镜头的一帧（纯函数）：k = introEase(进度)。
+ * 位置从 from 插值到 follow，看的点从 look 插值到 target（角色头顶）。结果写进 pos、at
+ */
+export function introPose(k: number, from: CamPoint, look: CamPoint, follow: CamPoint, target: CamPoint,
+    pos: CamPoint, at: CamPoint) {
+    pos.x = from.x + (follow.x - from.x) * k;
+    pos.y = from.y + (follow.y - from.y) * k;
+    pos.z = from.z + (follow.z - from.z) * k;
+    at.x = look.x + (target.x - look.x) * k;
+    at.y = look.y + (target.y - look.y) * k;
+    at.z = look.z + (target.z - look.z) * k;
+}
+
+/**
+ * 开场镜头的起点（纯函数）：角色 (px, pz) 背向 look 方向退 back 米、离角色脚下地面 height 米。
+ * look 和角色重合时朝 -Z 退
+ */
+export function introStart(px: number, pz: number, look: { x: number; z: number }, back: number, height: number,
+    ground: (x: number, z: number) => number, out: CamPoint): CamPoint {
+    let dx = look.x - px, dz = look.z - pz;
+    const len = Math.hypot(dx, dz);
+    if (len > 1e-6) { dx /= len; dz /= len; } else { dx = 0; dz = -1; }
+    out.x = px - dx * back;
+    out.z = pz - dz * back;
+    out.y = ground(px, pz) + height;
+    return out;
+}
+
 export class CameraRig {
     private camDist = 26;
     /** 镜头绕角色的水平角（弧度）：0 = 镜头在角色的 +Z 方向，朝 -Z 看 */
@@ -71,6 +111,14 @@ export class CameraRig {
     private camUp = new Laya.Vector3();
     /** followPoint 的输出，复用，不在帧循环里 new */
     private follow: CamPoint = { x: 0, y: 0, z: 0 };
+    /** 开场镜头（3.10）：总时长、已放时长（introT < introDur 时在放）、起点、开始看的点；复用对象 */
+    private introDur = 0;
+    private introT = 0;
+    private introFrom: CamPoint = { x: 0, y: 0, z: 0 };
+    private introLook: CamPoint = { x: 0, y: 0, z: 0 };
+    private introPos: CamPoint = { x: 0, y: 0, z: 0 };
+    private introAt: CamPoint = { x: 0, y: 0, z: 0 };
+    private introTarget: CamPoint = { x: 0, y: 0, z: 0 };
 
     constructor(private camera: Laya.Camera) { }
 
@@ -130,6 +178,48 @@ export class CameraRig {
         this.shakeAmp = Math.min(SHAKE_MAX, Math.max(cur, strength));
         this.shakeDur = left;
         this.shakeLeft = left;
+    }
+
+    /**
+     * 开场镜头（3.10）：从 from 朝 look 看，seconds 秒内拉回跟随位置。之后每帧调 updateIntro 代替 update。
+     * seconds ≤ 0 时不放
+     */
+    startIntro(seconds: number, from: CamPoint, look: CamPoint) {
+        if (!(seconds > 0)) { this.introDur = 0; this.introT = 0; return; }
+        this.introDur = seconds;
+        this.introT = 0;
+        this.introFrom.x = from.x; this.introFrom.y = from.y; this.introFrom.z = from.z;
+        this.introLook.x = look.x; this.introLook.y = look.y; this.introLook.z = look.z;
+    }
+
+    /** 跳过开场镜头（任意键、点击）：下一次 updateIntro 返回 false，镜头从当前位置照常插值到跟随位置 */
+    skipIntro() { this.introT = this.introDur; }
+
+    /** 开场镜头还在放 */
+    get introActive(): boolean { return this.introT < this.introDur; }
+
+    /** 开场镜头已放的比例 0~1（没在放时 1，测试、DEBUG 用） */
+    get introProgress(): number { return this.introDur > 0 ? Math.min(1, this.introT / this.introDur) : 1; }
+
+    /**
+     * 开场镜头的一帧（dt 用真实时间）：在放就摆镜头、返回 true；没在放返回 false（组装根这一帧改调 update）。
+     * 最后一帧正好摆在跟随位置上
+     */
+    updateIntro(dt: number, p: Vec2): boolean {
+        if (!this.introActive) return false;
+        this.introT = Math.min(this.introDur, this.introT + (dt > 0 ? dt : 0));
+        const py = groundY(p.x, p.z);
+        const f = followPoint(p.x, p.z, this.camDist, this.camYaw, this.camPitch, groundY, this.follow);
+        const tg = this.introTarget;
+        tg.x = p.x; tg.y = py + 1; tg.z = p.z;
+        const pos = this.introPos, at = this.introAt;
+        introPose(introEase(this.introT / this.introDur), this.introFrom, this.introLook, f, tg, pos, at);
+        this.shakeOff.setValue(0, 0, 0);
+        this.camPos.setValue(pos.x, pos.y, pos.z);
+        this.camera.transform.position = this.camPos;
+        this.camTarget.setValue(at.x, at.y, at.z);
+        this.camera.transform.lookAt(this.camTarget, this.up, false, true);
+        return true;
     }
 
     /** 当前是否在震动（DEBUG 用） */

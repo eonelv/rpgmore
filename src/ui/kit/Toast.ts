@@ -163,6 +163,8 @@ export class ToastModel {
     readonly picks = new Lane(PICKUP_MAX_VISIBLE, PICKUP_QUEUE_MAX);
     /** 显示列表变化的计数（视图据此判断要不要重排） */
     revision = 0;
+    /** setEventMax 给的同屏上限（fitEvents 只临时收紧 events.maxShown） */
+    private eventCap = EVENT_MAX_VISIBLE;
 
     /**
      * 事件级提示（右上卡片，10 秒）。同一条文字正在显示或在排队时不加入，返回 false
@@ -220,9 +222,32 @@ export class ToastModel {
      */
     setEventMax(n: number) {
         const v = n >= 1 && isFinite(n) ? Math.min(EVENT_MAX_VISIBLE, Math.floor(n)) : EVENT_MAX_VISIBLE;
+        this.eventCap = v;
         if (v === this.events.maxShown) return;
         this.events.setMaxShown(v);
         this.revision++;
+    }
+
+    /**
+     * 按实际高度少排（3.10，计划修订 #106 ①）：显示的卡片超过 n 张时，多出的（最新显示的）退回排队最前面。
+     * 只临时收紧 events.maxShown，不改 setEventMax 记下的上限 eventMax；restoreEventMax 恢复
+     */
+    fitEvents(n: number) {
+        const v = Math.max(1, Math.floor(n));
+        if (v >= this.events.maxShown) return;
+        this.events.setMaxShown(v);
+        this.revision++;
+    }
+
+    /** setEventMax 记下的上限（fitEvents 收紧前） */
+    get eventMax(): number { return this.eventCap; }
+
+    /** 恢复 fitEvents 收紧前的上限，并从排队里补（返回有没有收紧过） */
+    restoreEventMax(): boolean {
+        if (this.events.maxShown >= this.eventCap) return false;
+        this.events.setMaxShown(this.eventCap);
+        if (this.events.update(0)) this.revision++;
+        return true;
     }
 
     clear() {
@@ -334,7 +359,10 @@ export class Toast {
     /** 每帧调用，dt 是真实时间（秒） */
     update(dt: number) {
         const m = this.model;
+        const before = m.events.shown.length;
         m.update(dt);
+        // 按高度少排过（#106 ①）：有卡片到期后恢复上限，从排队里补，relayout 再按高度量一次
+        if (m.events.shown.length < before && m.events.maxShown < m.eventMax) m.restoreEventMax();
         if (m.revision !== this.shownRev) this.relayout();
         for (const c of this.cards) if (c.entry) c.box.alpha = toastAlpha(c.entry.age, c.entry.life);
         const picks = m.picks.shown;
@@ -359,6 +387,9 @@ export class Toast {
         const cardRight = this.eventRight !== null ? this.eventRight : W - CARD_RIGHT;
         let y = this.eventTop;
         const events = m.events.shown;
+        // 卡片区的底边（#106 ①）：setEventArea 给的张数按单行卡片算出的高度。多行卡片累计超过底边时少排一张
+        const bottom = this.eventRight !== null ? this.eventTop + m.eventMax * (EVENT_CARD_H + CARD_GAP) - CARD_GAP : Infinity;
+        let fit = events.length;
         for (let i = 0; i < this.cards.length; i++) {
             const c = this.cards[i], e = events[i] || null;
             c.entry = e;
@@ -376,8 +407,19 @@ export class Toast {
                 g.clear();
                 g.drawRect(0, 0, cardW, h, FALLBACK.tooltip, FALLBACK.panelLine, 1);
             }
+            if (i >= fit || (i > 0 && y + h > bottom)) {
+                // 这张放不下：它和后面的退回排队（fitEvents），这一次先藏起来
+                if (fit > i) fit = i;
+                c.box.visible = false;
+                c.entry = null;
+                continue;
+            }
             c.box.pos(cardRight - cardW, y);
             y += h + CARD_GAP;
+        }
+        if (fit < events.length) {
+            m.fitEvents(fit);
+            this.shownRev = m.revision;
         }
         const picks = m.picks.shown;
         const top = Math.round(H * PICK_TOP_FRAC);

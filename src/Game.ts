@@ -20,7 +20,7 @@ import { InputMap } from "./core/InputMap";
 import { quality } from "./core/Quality";
 import { TimeScale } from "./core/TimeScale";
 import { SFX_LIST } from "./data/Audio";
-import { INPUT_BINDINGS } from "./data/Input";
+import { INPUT_BINDINGS, TouchButtonId } from "./data/Input";
 import { ABILITIES } from "./data/Abilities";
 import { BOSSES } from "./data/Bosses";
 import { GOLD_ID } from "./data/Drops";
@@ -63,6 +63,13 @@ import { SfxRouter } from "./game/SfxRouter";
 import { SeenDialogs } from "./game/quest/SeenDialogs";
 import { QuestManager } from "./game/quest/QuestManager";
 import { QuestGuide } from "./game/quest/QuestGuide";
+import { TutorialManager, questsStarted } from "./game/quest/Tutorial";
+import { TUTORIAL_INTRO_BACK, TUTORIAL_INTRO_HEIGHT, TUTORIAL_INTRO_PEAK, TUTORIAL_INTRO_SECONDS } from "./data/Tutorial";
+import { Hint } from "./ui/kit/Hint";
+import { MajorBanner, rectsOverlap } from "./ui/kit/MajorBanner";
+import { CastBar } from "./ui/CastBar";
+import { castBarLayout, hintLayout, majorLayout } from "./ui/TutorialLayout";
+import { CamPoint, introStart } from "./world/CameraRig";
 import { Abilities } from "./game/world/Abilities";
 import { LockSpots } from "./game/world/LockSpots";
 import { CellEdits } from "./game/world/CellEdits";
@@ -100,7 +107,7 @@ import { SpawnRegistry } from "./world/Spawns";
 import { loadWaterShader } from "./world/WaterShader";
 import { Weather } from "./world/Weather";
 import { SEED } from "./world/WorldConfig";
-import { setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
+import { groundY, setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
 import { TownRegistry } from "./world/Towns";
 import { LockStampRegistry } from "./world/LockStamps";
 
@@ -189,6 +196,11 @@ export class Game {
     private spotSight: SpotSight;
     /** 风铃石（3.9b，存档 "waystones"）：激活、传送读条、复活点、补药瓶 */
     private waystones: Waystones;
+    /** 新手引导（3.10，存档 "tutorial"）和它的三种提示界面：操作提示、重大横幅、传送读条 */
+    private tutorial: TutorialManager;
+    private hint: Hint;
+    private major: MajorBanner;
+    private castBar: CastBar;
     /** 当前对话的 NPC id（dialogAction 事件用） */
     private dlgNpcId = "";
     private player: Player;
@@ -534,7 +546,7 @@ export class Game {
             this.toast.event(waystoneActivatedText(name));
             events.emit("saveRequested", { reason: "waystone" });
         };
-        this.waystones.onCastStart = () => this.toast.event("传送中…");
+        // 读条由 CastBar 显示（#109 ⑤），不再出"传送中…"卡片
         this.waystones.onCastCancel = r => this.toast.event(teleportBlockText(r));
         this.waystones.onTeleport = (x, z) => {
             this.navigator.cancel();
@@ -563,6 +575,51 @@ export class Game {
         });
         this.saves.register(this.discovery);
         this.saves.register(this.spotSight);
+        // 新手引导（3.10）：读档之前创建并注册；各种"第一次"的查询都现读
+        const W = () => Laya.stage.width, H = () => Laya.stage.height, touch = !!this.touch;
+        this.hint = new Hint(() => hintLayout(W(), H(), touch, inset));
+        // 手机上高亮对应按钮：id 来自 data/Tutorial 的表，先按触屏按钮表核对（表外的 id 忽略）
+        const isButton = (id: string): id is TouchButtonId => INPUT_BINDINGS.touch.some(b => b.id === id);
+        this.hint.model.onButton = (id, on) => { if (this.touch && isButton(id)) this.touch.highlight(id, on); };
+        this.major = new MajorBanner(() => majorLayout(W(), H(), touch, inset));
+        this.castBar = new CastBar(this.waystones, () => castBarLayout(W(), H(), touch, inset));
+        this.tutorial = new TutorialManager({
+            pos: this.player.pos, touch, level: () => this.progression.level,
+            questProgress: () => questsStarted(this.quests.serialize()),
+            monsters: this.monsters.monsters, telegraphs: () => this.monsters.telegraphCount,
+            hpFrac: () => this.player.hp / this.player.maxHp, dead: () => this.life.downed, potions: () => this.life.potions,
+            towns: towns.all, waystones: this.waystones.markers, bossFight: () => this.bosses.active !== null,
+            locks: this.lockSpots, mask: () => this.abilities.mask(), introPlaying: () => this.cameraRig.introActive,
+        });
+        this.tutorial.onShow = t => {
+            if (t.level === "op") this.hint.show(t.id, t.text, t.button, t.action);
+            else if (t.level === "major") this.major.show(t.text);
+            else this.toast.event(t.text);
+        };
+        this.tutorial.onAction = a => this.hint.done(a);
+        this.tutorial.onClear = () => { this.hint.clear(); this.major.clear(); };
+        // 开场镜头：从主角身后高处朝苍龙岭雪顶看，3 秒拉回；任意键或点击跳过，按键照常生效
+        this.tutorial.onIntro = () => {
+            const p = this.player.pos, peak = TUTORIAL_INTRO_PEAK;
+            const from: CamPoint = { x: 0, y: 0, z: 0 };
+            introStart(p.x, p.z, peak, TUTORIAL_INTRO_BACK, TUTORIAL_INTRO_HEIGHT, groundY, from);
+            this.cameraRig.startIntro(TUTORIAL_INTRO_SECONDS, from, { x: peak.x, y: groundY(peak.x, peak.z), z: peak.z });
+        };
+        const skipIntro = () => { if (this.cameraRig.introActive) this.cameraRig.skipIntro(); };
+        Laya.stage.on(Laya.Event.KEY_DOWN, this, skipIntro);
+        Laya.stage.on(Laya.Event.MOUSE_DOWN, this, skipIntro);
+        // 没有事件的触发转给 notify（原有回调保留）
+        const onSeen = this.spotSight.onSeen;
+        this.spotSight.onSeen = id => { if (onSeen) onSeen(id); this.tutorial.notify("spotSeen"); };
+        const onLit = this.discovery.onLit;
+        this.discovery.onLit = info => { if (onLit) onLit(info); this.tutorial.notify("placeLit"); };
+        const onLair = this.bosses.onLair;
+        this.bosses.onLair = (id, closed, lair) => { if (onLair) onLair(id, closed, lair); if (closed) this.tutorial.notify("enterLair"); };
+        // 做了对应操作：操作提示消失（attack、charge 由事件自动报，move 按位置判断）
+        for (const a of ["dodge", "interact", "bag", "character", "potion", "skill2", "element"] as const) {
+            this.input.bind(a, this, () => this.tutorial.action(a));
+        }
+        this.saves.register(this.tutorial);
         // 击杀经验、升级事件（1.1）
         this.xpRewards = new XpRewards(this.progression);
         this.unregisterTime = registerReadout("时间", () => this.clock.describe());
@@ -615,7 +672,7 @@ export class Game {
      * 15. 横幅、提示（2.7a）、任务（3.8）、任务指引和距离（3.16）  AreaBanner、Toast、QuestManager、QuestGuide  dt
      * 15b. NPC（3.7，转身用真实 dt）、对话提示、手机砍树按钮改"交谈"  NpcManager、DialogPanel
      * 16. 天气                                          Weather
-     * 17. HUD、状态条、受击方向（1.8）、技能栏、首领血条（3.14）  Hud、PlayerBars、HitDirection、SkillBarHud、BossBar   dt
+     * 17. HUD、状态条、受击方向（1.8）、技能栏、首领血条（3.14）、引导和提示（3.10）  Hud、PlayerBars、HitDirection、SkillBarHud、BossBar、TutorialManager（gdt）、Hint、MajorBanner、CastBar   dt
      * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）；存档计时 AutoSave.tick（2.4）、刷怪点和首领复活计时   dt
      * 1.3 新增：帧开头 TimeScale.tick；伤害数字放在镜头之后（投影要用这一帧镜头的最终位置，含震动）。
      * dt 分工（实现计划 §3.1 第 11 条）：gdt = 玩法（只受顿帧）、edt = 敌人（顿帧 + 子弹时间）、dt = 真实时间
@@ -648,7 +705,7 @@ export class Game {
         this.loot.update(gdt);
         this.hurtFlash.update(dt);
         this.chunks.update(p.pos.x, p.pos.z);
-        this.cameraRig.update(dt, p.pos);
+        if (!this.cameraRig.updateIntro(dt, p.pos)) this.cameraRig.update(dt, p.pos);   // 开场镜头（3.10）放完后照常跟随
         this.damageText.update(dt);
         this.pathDraw.update(p, this.monsters.monsters);
         this.minimap.update(p.pos, p.heading, this.monsters.monsters, this.navigator.markerTarget);
@@ -666,6 +723,12 @@ export class Game {
         this.playerBars.update(dt);
         this.hitDir.update(dt);
         this.skillBar.update(dt);
+        // 引导提示（3.10）：判断用玩法 dt（暂停时不触发），界面用真实 dt；读条或重大横幅压住时操作提示让开
+        this.tutorial.update(gdt);
+        this.castBar.update();
+        this.major.update(dt);
+        this.hint.setCovered(this.castBar.showing || (this.major.showing && rectsOverlap(this.hint.place, this.major.place)));
+        this.hint.update(dt);
         this.bossBar.update(dt);
         this.clock.advance(dt);
         // 跳过时间：现实 1 秒再推进游戏 60 秒（1 分钟）。只动游戏时钟，玩法 dt 不变
@@ -725,6 +788,10 @@ export class Game {
         this.npcs?.destroy();
         this.quests?.destroy();
         this.spotSight?.destroy();
+        this.tutorial?.destroy();
+        this.hint?.destroy();
+        this.major?.destroy();
+        this.castBar?.destroy();
         this.waystones?.destroy();
         this.abilities?.destroy();
         events.offAll(this);

@@ -39,8 +39,12 @@ export function npcMarkColor(mark: NpcMarkKind): string | null {
 }
 
 /** 名字、感叹号显不显示（纯函数）：dist 是离主角的水平距离（米），正好在范围上算显示 */
-export function npcLabelVisibility(dist: number, mark: NpcMarkKind): { name: boolean; mark: boolean } {
-    return { name: dist <= NPC_NAME_RANGE, mark: mark !== null && dist <= NPC_MARK_RANGE };
+export function npcLabelVisibility(dist: number, mark: NpcMarkKind,
+    out: { name: boolean; mark: boolean } = { name: false, mark: false }): { name: boolean; mark: boolean } {
+    // out：每帧调用时传复用对象，不分配（计划修订 #106 ②）
+    out.name = dist <= NPC_NAME_RANGE;
+    out.mark = mark !== null && dist <= NPC_MARK_RANGE;
+    return out;
 }
 
 /** 头顶的 2D 名字和感叹号（Npc 用） */
@@ -50,6 +54,8 @@ class NpcLabel {
     private markText = new Laya.Text();
     private wp = new Laya.Vector3();
     private sp = new Laya.Vector4();
+    /** npcLabelVisibility 的复用输出 */
+    private vis = { name: false, mark: false };
     mark: NpcMarkKind = null;
 
     constructor(parent: Laya.Sprite, name: string) {
@@ -87,7 +93,7 @@ class NpcLabel {
 
     /** 每帧：按距离显隐，投影到舞台坐标（镜头背后时隐藏） */
     place(camera: Laya.Camera, x: number, y: number, z: number, dist: number) {
-        const v = npcLabelVisibility(dist, this.mark);
+        const v = npcLabelVisibility(dist, this.mark, this.vis);
         if (!v.name && !v.mark) { this.root.visible = false; return; }
         this.wp.setValue(x, y, z);
         camera.worldToViewportPoint(this.wp, this.sp);

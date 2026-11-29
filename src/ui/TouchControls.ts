@@ -53,6 +53,8 @@ interface Btn {
     id: TouchButton; label: string; x: number; y: number; r: number; view: Laya.Sprite; text: Laya.Text; held: number | null;
     /** 开关面板的按钮（动作在 PANEL_ACTIONS 里）：suspended 时也响应，用来关面板（2.7b） */
     panelKey: boolean;
+    /** 操作提示高亮（3.10，highlight） */
+    hi?: boolean;
 }
 
 /** 一根手指当前在干什么 */
@@ -70,6 +72,8 @@ interface Finger {
 /** 手指移动不超过这么多像素、按下不超过 TAP_TIME 毫秒算一次点击（点地面寻路、点树砍树） */
 const TAP_MOVE = 15;
 const TAP_TIME = 350;
+/** 操作提示高亮的描边颜色（3.10） */
+const HIGHLIGHT_LINE = "#ffd75a";
 /** 摇杆死区（摇杆半径的比例） */
 const DEADZONE = 0.15;
 
@@ -173,6 +177,22 @@ export class TouchControls {
         if (b.r > 0) b.text.fontSize = this.labelSize(b);
     }
 
+    /**
+     * 高亮一个按钮（任务 3.10 新手引导：手机上的操作提示指着这个按钮）。高亮时描边换成金色、加粗、不透明度提高；
+     * on = false 恢复。同一时间可以高亮多个（组装根只高亮操作提示指的那一个）。没有这个按钮时忽略
+     */
+    highlight(id: TouchButton, on: boolean) {
+        const b = this.buttons.find(x => x.id === id);
+        if (!b || !!b.hi === on) return;
+        b.hi = on;
+        if (b.r > 0) this.drawButton(b);
+    }
+
+    /** 这个按钮现在是不是高亮着（测试、DEBUG） */
+    highlighted(id: TouchButton): boolean {
+        return this.buttons.some(b => b.id === id && !!b.hi);
+    }
+
     /** 按钮文字的字号：按按钮半径和文字长度缩放，长文字缩小以免超出 */
     private labelSize(b: Btn): number {
         return Math.round(Math.min(b.r * 0.55, b.r * 1.6 / b.label.length));
@@ -225,6 +245,11 @@ export class TouchControls {
         g.clear();
         const on = b.held !== null;
         const fill = b.id === "attack" ? (on ? "#e05a3a" : "#a8402a") : (on ? "#4a90d0" : "#2c5f8f");
+        if (b.hi) {
+            g.drawCircle(b.x, b.y, b.r, fill, HIGHLIGHT_LINE, 5);
+            b.view.alpha = on ? 0.95 : 0.85;
+            return;
+        }
         g.drawCircle(b.x, b.y, b.r, fill, "#ffffff", 3);
         b.view.alpha = on ? 0.85 : 0.55;
     }

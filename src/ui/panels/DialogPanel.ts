@@ -18,6 +18,7 @@ import { DIALOGS, DialogDef, DialogTable, SPEAKER_NARRATOR, SPEAKER_PLAYER } fro
 import { NPCS, NpcDef, portraitUrl } from "../../data/Npcs";
 import { Dialog } from "../../game/quest/Dialog";
 import { UI_Z } from "../Layers";
+import { TALK_PROMPT_H, talkPromptRect } from "./TalkPrompt";
 import { UiAssets, paintSkin, paintTexture } from "../kit/Assets";
 import { Panel } from "../kit/Panel";
 import { FALLBACK, TEXT_COLOR } from "../kit/Skins";
@@ -43,7 +44,7 @@ const CHOICE_GAP = 10;
 /** 继续提示的字号 */
 const HINT_FONT = 14;
 /** 靠近提示的高度、字号（屏幕下方居中） */
-const PROMPT_H = 34;
+const PROMPT_H = TALK_PROMPT_H;
 const PROMPT_FONT = 16;
 
 /** 主角、旁白的显示名和占位色 */
@@ -262,9 +263,8 @@ export class DialogPanel {
     }
 
     private placePrompt() {
-        const W = Laya.stage.width, H = Laya.stage.height;
-        const w = 160;
-        this.prompt.pos(Math.round((W - w) / 2), H - PROMPT_H - 90);
+        const r = talkPromptRect(Laya.stage.width, Laya.stage.height), w = r.w;
+        this.prompt.pos(r.x, r.y);
         this.prompt.size(w, PROMPT_H);
         this.promptText.size(w, PROMPT_H);
         const g = this.prompt.graphics;

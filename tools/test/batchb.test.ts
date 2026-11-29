@@ -28,6 +28,11 @@ import { ChunkData } from "../../src/world/WorldGen.ts";
 import { Cell } from "../../src/world/WorldConfig.ts";
 import { LockSpots } from "../../src/game/world/LockSpots.ts";
 import { Player } from "../../src/game/actors/Player.ts";
+import { npcLabelVisibility } from "../../src/game/actors/Npc.ts";
+import { hintLayout } from "../../src/ui/TutorialLayout.ts";
+import { talkPromptRect } from "../../src/ui/panels/TalkPrompt.ts";
+import { REVISIT_SPOT_NAMES } from "../../src/data/Tutorial.ts";
+import { LOCK_LAYOUT } from "../scene/layout311.ts";
 import { PlayerInput } from "../../src/game/actors/PlayerInput.ts";
 import { CombatRules, gearBonus } from "../../src/game/combat/CombatRules.ts";
 import { monsterStats } from "../../src/game/combat/Stats.ts";
@@ -342,4 +347,28 @@ test("PlayerInput.pickWaystone：点中已激活风铃石时交给 onWaystoneCli
     assert.equal(pick.call({ map: {}, onWaystoneClick: () => got.push(9) }, 5, 0), false, "地图不支持风铃石：照旧寻路");
     assert.equal(pick.call({ map: self.map, onWaystoneClick: null }, 5, 0), false, "没接回调：照旧寻路");
     assert.deepEqual(got, [2]);
+});
+
+test("npcLabelVisibility 传复用对象时写进同一个对象并返回它（计划修订 #106 ②）", () => {
+    const out = { name: false, mark: false };
+    assert.equal(npcLabelVisibility(5, "main", out), out);
+    assert.deepEqual(out, { name: true, mark: true });
+    assert.equal(npcLabelVisibility(200, null, out), out);
+    assert.deepEqual(out, { name: false, mark: false });
+});
+
+// ───────── 3.10 复核建议（规划者补） ─────────
+
+test("操作提示不压\"按 E 交谈\"提示框：三种屏幕 × 电脑/手机 × DEBUG 底部 0/54", () => {
+    const screens = [[375, 667], [1080, 2340], [1334, 750]];
+    for (const [W, H] of screens) for (const touch of [false, true]) for (const inset of [0, 54]) {
+        const h = hintLayout(W, H, touch, inset), t = talkPromptRect(W, H);
+        const overlap = h.x < t.x + t.w && t.x < h.x + h.w && h.y < t.y + t.h && t.y < h.y + h.h;
+        assert.equal(overlap, false, `${W}×${H} touch=${touch} inset=${inset}：提示 y ${h.y}~${h.y + h.h}，交谈 y ${t.y}~${t.y + t.h}`);
+    }
+});
+
+test("回访提示的锁点名表里的 id 在场景摆放表里都存在", () => {
+    const ids = new Set(LOCK_LAYOUT.map(s => String(s.props.spotId)));
+    for (const id of Object.keys(REVISIT_SPOT_NAMES)) assert.ok(ids.has(id), `REVISIT_SPOT_NAMES 的 ${id} 不在 layout311`);
 });
