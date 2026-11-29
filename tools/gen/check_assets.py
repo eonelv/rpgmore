@@ -29,8 +29,10 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets"
-SPECS = [ROOT / "docs" / "素材需求" / "S2-UI与图标.md", ROOT / "docs" / "素材需求" / "S3-第一章.md"]
-S3_SPEC = SPECS[1]
+SPECS = [ROOT / "docs" / "素材需求" / "S2-UI与图标.md", ROOT / "docs" / "素材需求" / "S3-第一章.md",
+         ROOT / "docs" / "素材需求" / "S4-世界会变.md"]
+# 有音乐表的需求单（4.12 起 S4 也有；两张单子里同一个文件只登记一次）
+MUSIC_SPECS = [SPECS[1], SPECS[2]]
 MUSIC_DIR = ASSETS / "audio" / "music"
 LICENSES = ASSETS / "LICENSES.md"
 
@@ -58,12 +60,14 @@ def parse_spec(errors: list[str]) -> dict[str, tuple[int, int]]:
 
 
 def check_music(errors: list[str]) -> set[str]:
-    """S3 §2 音乐行的格式检查；返回表里登记的音乐文件（相对 assets/）"""
+    """S3 §2、S4 音乐行的格式检查；返回表里登记的音乐文件（相对 assets/）"""
     files: set[str] = set()
-    if not S3_SPEC.is_file():
-        return files
     rows = 0
-    for line in S3_SPEC.read_text(encoding="utf-8").splitlines():
+    lines: list[str] = []
+    for spec in MUSIC_SPECS:
+        if spec.is_file():
+            lines += spec.read_text(encoding="utf-8").splitlines()
+    for line in lines:
         m = MUSIC_ROW_RE.match(line)
         if not m:
             continue
@@ -72,39 +76,39 @@ def check_music(errors: list[str]) -> set[str]:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         # 列：# | 文件 | 时长 | 循环 | 循环点 | 响度 | BPM | 乐器 | 情绪 | 用途 | 提示词
         if len(cells) != 11:
-            errors.append(f"S3 音乐 {tag}：应有 11 列，实际 {len(cells)} 列")
+            errors.append(f"音乐 {tag}：应有 11 列，实际 {len(cells)} 列")
             continue
         _, fcell, dur, loop, loop_pt, lufs, bpm, inst, mood, use, prompt = cells
         paths = re.findall(r"`([^`]+)`", fcell)
         oggs = [x for x in paths if x.endswith(".ogg")]
         m4as = [x for x in paths if x.endswith(".m4a")]
         if len(paths) != 2 or len(oggs) != 1 or len(m4as) != 1 or oggs[0][:-4] != m4as[0][:-4]                 or not oggs[0].startswith("audio/music/"):
-            errors.append(f"S3 音乐 {tag}：文件列应为同名的 `audio/music/<名>.ogg` 和 `.m4a`")
+            errors.append(f"音乐 {tag}：文件列应为同名的 `audio/music/<名>.ogg` 和 `.m4a`")
         files.update(paths)
         if not re.fullmatch(r"\d+:[0-5]\d", dur):
-            errors.append(f"S3 音乐 {tag}：时长 {dur!r} 应写成 m:ss")
+            errors.append(f"音乐 {tag}：时长 {dur!r} 应写成 m:ss")
         if loop not in ("是", "否"):
-            errors.append(f"S3 音乐 {tag}：循环列应为 是/否，实际 {loop!r}")
+            errors.append(f"音乐 {tag}：循环列应为 是/否，实际 {loop!r}")
         if loop == "是" and not loop_pt:
-            errors.append(f"S3 音乐 {tag}：可循环但没写循环点")
+            errors.append(f"音乐 {tag}：可循环但没写循环点")
         if lufs.replace("-", "−") != "−16 LUFS":
-            errors.append(f"S3 音乐 {tag}：响度 {lufs!r}，音乐应为 −16 LUFS（设计 22 §5）")
+            errors.append(f"音乐 {tag}：响度 {lufs!r}，音乐应为 −16 LUFS（设计 22 §5）")
         if not bpm.isdigit():
-            errors.append(f"S3 音乐 {tag}：BPM {bpm!r} 应为整数")
+            errors.append(f"音乐 {tag}：BPM {bpm!r} 应为整数")
         for name, v in (("乐器", inst), ("情绪", mood), ("用途", use)):
             if not v:
-                errors.append(f"S3 音乐 {tag}：{name}为空")
+                errors.append(f"音乐 {tag}：{name}为空")
         pm = re.fullmatch(r"`([^`]+)`", prompt)
         if not pm:
-            errors.append(f"S3 音乐 {tag}：提示词应整格用反引号包住")
+            errors.append(f"音乐 {tag}：提示词应整格用反引号包住")
         else:
             text = pm.group(1)
             if "no vocals" not in text:
-                errors.append(f"S3 音乐 {tag}：提示词缺 \"no vocals\"")
+                errors.append(f"音乐 {tag}：提示词缺 \"no vocals\"")
             if bpm.isdigit() and f"{bpm} BPM" not in text:
-                errors.append(f"S3 音乐 {tag}：提示词里没有 \"{bpm} BPM\"，和 BPM 列不一致")
+                errors.append(f"音乐 {tag}：提示词里没有 \"{bpm} BPM\"，和 BPM 列不一致")
     if rows == 0:
-        errors.append(f"S3 需求单里没解析到音乐行（编号 M1、M2……）：{S3_SPEC}")
+        errors.append(f"需求单里没解析到音乐行（编号 M1、M2……）：{[str(p) for p in MUSIC_SPECS]}")
     return files
 
 
@@ -221,7 +225,7 @@ def main() -> int:
             errors.append(f"LICENSES.md 没有覆盖：{rel}")
 
     n_png = sum(1 for r in gen_files if r.endswith(".png"))
-    print(f"需求单图像 {len(spec)} 个；S3 音乐 {len(music) // 2} 首（文件未交付 {len(music) - len(music_files)} 个，不算错误）；"
+    print(f"需求单图像 {len(spec)} 个；音乐 {len(music) // 2} 首（文件未交付 {len(music) - len(music_files)} 个，不算错误）；"
           f"assets/gen 下文件 {len(gen_files)} 个（PNG {n_png}）；LICENSES 路径 {len(pats)} 条")
     for e in errors:
         print("错误：" + e)
