@@ -45,6 +45,8 @@ export interface ShotInfo {
 export interface TargetStats {
     readonly level: number;
     readonly def: number;
+    /** 怪物档次（计划修订 #107，"normal" / "elite" / 首领档次）：对精英/首领增伤用 */
+    readonly tier?: string;
 }
 
 /** 一次命中的结果（DamageResolver 算出，交给 TargetSource.damage） */

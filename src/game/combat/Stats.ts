@@ -47,13 +47,18 @@ export interface Stats {
     cdr: number;
     /**
      * 元素增伤、对精英/首领增伤（比例，来自装备词条，任务 2.2 加）。只有 recalc 填写；
-     * 伤害公式（Damage.calc）暂时不读取，等元素和技能系统（阶段 5）接入。怪物和 playerStats 不填（视为 0）
+     * CombatRules 的 gearBonus 读取（计划修订 #107：箭伤和元素附带伤害的增伤合计）。怪物和 playerStats 不填（视为 0）
      */
     fireDmg?: number;
     iceDmg?: number;
     thunderDmg?: number;
     windDmg?: number;
     eliteDmg?: number;
+    /**
+     * 怪物档次（计划修订 #107）：monsterStats 填写，"normal" / "elite" / 首领档次。
+     * 主角的"对精英/首领增伤"（eliteDmg）按它判断；玩家属性不填
+     */
+    tier?: MonsterTier;
 }
 
 /** 主角当前属性的来源（CombatRules、PlayerLife 注入它；组装根用 recalc(等级, 装备) 实现） */
@@ -119,7 +124,7 @@ export function playerStats(level: number, gear: GearMul = NO_GEAR, bonus: StatB
  *   乘区的基数含装备主属性（2.1 复核建议 6，已写进设计 02 §3）。
  * - 暴击率、暴击伤害 = 设计 02 §2 的基础 + 饰品主属性 + 词条；元素精通 = 饰品主属性 + 词条。
  * - 攻速、移速、冷却缩减 = 词条；灵息上限 = 基础 + 词条。
- * - 元素增伤（火、冰、雷、风）、对精英/首领增伤 = 词条，存进 Stats 的可选字段（伤害公式暂不读取）。
+ * - 元素增伤（火、冰、雷、风）、对精英/首领增伤 = 词条，存进 Stats 的可选字段（CombatRules.gearBonus 读取，计划修订 #107）。
  * itemAffixTotals 的结果不能直接当 StatBonus 传给 playerStats（2.1 复核建议 1）：其中的 atkPct、hpPct、defPct
  * 和增伤会被静默丢掉，所以这里逐个字段处理。最后按设计 02 §2 的上限截断。
  * equipped 为空时等于 playerStats(level)（基础值 ×1）。不修改传入的装备。
@@ -171,5 +176,6 @@ export function monsterStats(def: Pick<UnitDef, "hpMul" | "atkMul">, level: numb
         moveSpeed: 0,
         maxStamina: 0,
         cdr: 0,
+        tier,
     };
 }

@@ -58,6 +58,22 @@ export interface CombatStatus {
 /** 箭的目标上可能有的元素抗性（Monster.def 是 UnitDef，带 affinity、weakness；ArrowTarget 只声明了 size） */
 type ResistTarget = { readonly def?: ElementResist };
 
+/**
+ * 装备词条的增伤（计划修订 #107，设计 02 §4"增伤合计相加"）：
+ * 对精英/首领增伤（目标 tier 不是 normal 时）+ 这一击元素对应的元素增伤（风、火、冰、雷）
+ */
+export function gearBonus(a: Readonly<Stats>, target: { readonly tier?: string }, element: string | undefined): number {
+    let b = 0;
+    if (target.tier !== undefined && target.tier !== "normal") b += a.eliteDmg ?? 0;
+    switch (element) {
+        case "fire": b += a.fireDmg ?? 0; break;
+        case "wind": b += a.windDmg ?? 0; break;
+        case "ice": b += a.iceDmg ?? 0; break;
+        case "thunder": b += a.thunderDmg ?? 0; break;
+    }
+    return b;
+}
+
 export class CombatRules {
     /** 主角当前属性（升级时重算，不必每箭都算） */
     private attacker: Stats;
@@ -95,7 +111,7 @@ export class CombatRules {
             side: "playerHitsMonster",
             rand: Math.random,
             skillMul: shot.skillMul * (shot.perfect ? PERFECT_SHOT_MUL : 1),
-            bonus: this.status ? this.status.damageTakenBonus(target) : 0,
+            bonus: (this.status ? this.status.damageTakenBonus(target) : 0) + gearBonus(this.attacker, def, shot.element),
             elemental,
             elementMul: elemental ? resistMul((target as ResistTarget).def, shot.element) : 1,
             forceCrit: shot.perfect || !!shot.crit,
@@ -119,7 +135,7 @@ export class CombatRules {
         const raw = damage({
             atk: a.atk,
             skillMul,
-            bonus,
+            bonus: bonus + gearBonus(a, def, element),
             crit: 1,          // 不暴击
             element: elementMul,
             levelFactor: levelFactorOf(a, def, "playerHitsMonster"),

@@ -105,15 +105,15 @@ test("对比：用 recalc 算整体属性，攻击% 词条按乘区算（不只�
     near(r.deltas[0].delta, 2.59775, 1e-9);
 });
 
-test("对比：空槽装上饰品；未生效的属性灰色并标注", () => {
+test("对比：空槽装上饰品；元素精通已生效（3.4），不再标注", () => {
     const inv = freshInv();
     // 暴击率饰品白装 4%：5% → 9%
     let lines = compareLines(trinket(100), asView(inv), RULES);
     assert.deepEqual(texts(lines), ["铜戒", "对比 饰品 1：空", "暴击率 +4%"]);
-    // 元素精通 40：现在没有元素伤害，未生效
+    // 元素精通 40：3.4 起元素伤害读取，已生效（计划修订 #107 移出未生效表）
     lines = compareLines(trinket(101, { mainOption: "mastery" }), asView(inv), RULES);
-    assert.deepEqual(texts(lines).slice(2), ["元素精通 +40（未生效）"]);
-    assert.equal(lines[2].color, PANEL_COLOR.dim);
+    assert.deepEqual(texts(lines).slice(2), ["元素精通 +40"]);
+    assert.equal(lines[2].color, PANEL_COLOR.up);
 });
 
 test("对比：饰品选哪个槽比（先找空槽，都满比饰品 1，可以指定）", () => {
@@ -210,28 +210,28 @@ test("详情：名字、品质行、主属性、词条；未生效的标注（#8
     const lines = itemLines(it, RULES);
     // 攻击 7.7 × 1.05^11 × 1.5 × 1.2 = 23.705…；攻击% 5% × 1.5 = 7.5%
     assert.deepEqual(texts(lines), [
-        "长风弓 +5", "史诗 · 弓 · 等级 12", "攻击 23.7", "攻击 +7.5%", "火伤 +8%（未生效）", "三连：每第 5 次普攻射出 3 支箭（未生效）",
+        "长风弓 +5", "史诗 · 弓 · 等级 12", "攻击 23.7", "攻击 +7.5%", "火伤 +8%", "三连：每第 5 次普攻射出 3 支箭（未生效）",
     ]);
     assert.equal(lines[0].color, "#B36BFF");
     assert.equal(lines[3].color, PANEL_COLOR.up);
-    assert.equal(lines[4].color, PANEL_COLOR.dim);
+    assert.equal(lines[4].color, PANEL_COLOR.up);    // 火伤 3.4 起生效（#107）
     assert.equal(lines[5].color, PANEL_COLOR.dim);
 });
 
-test("详情：衣服两项主属性；饰品的元素精通、对精英增伤、攻速、移速、冷却、灵息标注未生效", () => {
+test("详情：衣服两项主属性；饰品的攻速、移速、灵息标注未生效（精通、对精英增伤、冷却已生效）", () => {
     assert.deepEqual(texts(itemLines(armor(1), RULES)).slice(2), ["生命 64", "防御 11.7"]);
     const t = trinket(2, {
         mainOption: "mastery", quality: "blue",
         affixes: [{ id: "eliteDmg", value: 0.05, boosts: 0 }, { id: "maxStamina", value: 10, boosts: 0 }],
     });
     // 精通 40 × 1.3 = 52
-    assert.deepEqual(texts(itemLines(t, RULES)).slice(2), ["元素精通 52（未生效）", "对精英/首领增伤 +5%（未生效）", "灵息上限 +10（未生效）"]);
+    assert.deepEqual(texts(itemLines(t, RULES)).slice(2), ["元素精通 52", "对精英/首领增伤 +5%", "灵息上限 +10（未生效）"]);
     const c = trinket(3, { affixes: [{ id: "critDmg", value: 0.06, boosts: 0 }, { id: "cdr", value: 0.03, boosts: 0 }] });
-    assert.deepEqual(texts(itemLines(c, RULES)).slice(2), ["暴击率 4%", "暴击伤害 +6%", "冷却缩减 +3%（未生效）"]);
+    assert.deepEqual(texts(itemLines(c, RULES)).slice(2), ["暴击率 4%", "暴击伤害 +6%", "冷却缩减 +3%"]);
 });
 
-test("未生效的属性表：元素增伤、对精英增伤、精通、攻速、移速、冷却、灵息上限", () => {
-    assert.deepEqual([...UNAPPLIED_STATS].sort(), ["attackSpeed", "cdr", "eliteDmg", "fireDmg", "iceDmg", "mastery", "maxStamina", "moveSpeed", "thunderDmg", "windDmg"]);
+test("未生效的属性表：攻速、移速、灵息上限（#107 移出元素增伤、对精英增伤、精通、冷却）", () => {
+    assert.deepEqual([...UNAPPLIED_STATS].sort(), ["attackSpeed", "maxStamina", "moveSpeed"]);
 });
 
 test("名字：没强化不写 +0；模板未知写 id", () => {
@@ -263,7 +263,7 @@ test("格式化：点数 1 位小数（100 以上取整）、百分比 1 位小�
 test("属性列表：设计 02 §2 的 10 项，1 级裸装的字面量", () => {
     assert.deepEqual(texts(statLines(recalc(1, []))), [
         "攻击  20", "生命  200", "防御  18", "暴击率  5%", "暴击伤害  150%",
-        "元素精通  0（未生效）", "攻速  +0%（未生效）", "移速  +0%（未生效）", "冷却缩减  0%（未生效）", "灵息上限  100（未生效）",
+        "元素精通  0", "攻速  +0%（未生效）", "移速  +0%（未生效）", "冷却缩减  0%", "灵息上限  100（未生效）",
     ]);
 });
 
@@ -777,8 +777,8 @@ for (const [name, W, H] of STAGES) {
         // 手算：攻击 27.7 × 0.1 = +2.77 → +2.8；生命 round(264 × 1.1) − 264 = 290 − 264 = +26
         const expect = [
             "铜戒",
-            "对比 饰品 1：铜戒", "攻击 +2.8", "生命 +26", "暴击率 -7%", "元素精通 +70（未生效）", "攻速 -3%（未生效）", "移速 -2%（未生效）",
-            "对比 饰品 2：护身符", "攻击 +2.8", "生命 +26", "暴击伤害 -17.5%", "元素精通 +70（未生效）", "冷却缩减 -3%（未生效）", "灵息上限 -10（未生效）",
+            "对比 饰品 1：铜戒", "攻击 +2.8", "生命 +26", "暴击率 -7%", "元素精通 +70", "攻速 -3%（未生效）", "移速 -2%（未生效）",
+            "对比 饰品 2：护身符", "攻击 +2.8", "生命 +26", "暴击伤害 -17.5%", "元素精通 +70", "冷却缩减 -3%", "灵息上限 -10（未生效）",
         ];
         withLaya(stage => {
             (stage as any).width = W; (stage as any).height = H;

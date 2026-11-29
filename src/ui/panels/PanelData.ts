@@ -125,8 +125,8 @@ export const PANEL_COLOR = {
 
 /** 游戏里还没有代码读取的属性键（词条属性键和 Stats 字段同名；见文件头） */
 export const UNAPPLIED_STATS: readonly string[] = [
-    "mastery", "attackSpeed", "moveSpeed", "cdr", "maxStamina",
-    "fireDmg", "iceDmg", "thunderDmg", "windDmg", "eliteDmg",
+    // mastery（3.4 元素伤害）、cdr（3.5 技能冷却）、元素增伤和对精英/首领增伤（计划修订 #107）已生效，移出
+    "attackSpeed", "moveSpeed", "maxStamina",
 ];
 
 /** 这个属性现在有没有效果 */

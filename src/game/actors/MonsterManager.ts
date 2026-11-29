@@ -439,7 +439,7 @@ export class MonsterManager implements TargetSource {
         // 元素字段（3.4，批次 A 接线）：HitInfo 原样转进事件，给命中反馈的风击退和伤害数字颜色
         const element = hit ? hit.element : undefined, elementStacks = hit ? hit.elementStacks : undefined;
         if (!m.hurt(amount)) {
-            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: amount, crit, heavy, charged, id: m.id, dir, element, elementStacks });
+            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: amount, crit, heavy, charged, id: m.id, dir, element, elementStacks, elite: m.elite });
             return;
         }
         const i = this.monsters.indexOf(m);

@@ -27,6 +27,8 @@ import { SpawnRegistry } from "../../src/world/Spawns.ts";
 import { ChunkData } from "../../src/world/WorldGen.ts";
 import { Cell } from "../../src/world/WorldConfig.ts";
 import { LockSpots } from "../../src/game/world/LockSpots.ts";
+import { CombatRules, gearBonus } from "../../src/game/combat/CombatRules.ts";
+import { monsterStats } from "../../src/game/combat/Stats.ts";
 
 const SWIM = 4;
 
@@ -249,3 +251,60 @@ test("LockSpots.update 带 mask：缺灵视时站在灵视锁点上不发 reachS
         assert.deepEqual(got, ["open", "well", "well"], "不传 mask 不检查能力");
     } finally { events.offAll(owner); }
 });
+
+// ───────── 装备增伤（计划修订 #107） ─────────
+
+test("gearBonus：对精英/首领增伤只对 elite、首领档次生效；元素增伤按这一击的元素；两者相加", () => {
+    const a = { ...playerStats(10), eliteDmg: 0.1, fireDmg: 0.08, windDmg: 0.05 };
+    const unit = { hpMul: 1, atkMul: 1 };
+    const normal = monsterStats(unit, 10, "normal"), elite = monsterStats(unit, 10, "elite"), boss = monsterStats(unit, 10, "areaBoss");
+    near(gearBonus(a, normal, undefined), 0, 1e-9);
+    near(gearBonus(a, elite, undefined), 0.1, 1e-9);
+    near(gearBonus(a, boss, undefined), 0.1, 1e-9);
+    near(gearBonus(a, normal, "fire"), 0.08, 1e-9);
+    near(gearBonus(a, elite, "wind"), 0.15, 1e-9);
+    near(gearBonus(a, { level: 1, def: 0 }, "fire"), 0.08, 1e-9);   // 没有 tier（旧目标）：只有元素增伤
+    near(gearBonus(playerStats(10), elite, "fire"), 0, 1e-9);        // 没有词条：0
+});
+
+test("CombatRules：箭伤和元素附带伤害都吃对精英增伤（+50% 时对精英 ×1.5，对普通怪不变）", () => {
+    const withAffix = { ...playerStats(10), eliteDmg: 0.5 };
+    const mk = (st: any) => new CombatRules(
+        { invulnerable: false, hurt: () => { }, incomingHit() { } },
+        { hurtPlayer: null, defender: null as any },
+        { onArrowFired: () => { }, onChargeFull: () => { }, onBowDraw: () => { } },
+        () => st);
+    const plain = mk(playerStats(10)), boosted = mk(withAffix);
+    const unit = { hpMul: 100, atkMul: 1 };
+    const elite = { pos: { x: 0, z: 0 }, centerY: 1, dead: false, def: { size: 1 }, stats: monsterStats(unit, 10, "elite") };
+    const normal = { ...elite, stats: monsterStats(unit, 10, "normal") };
+    const shot = { skillMul: 10, perfect: false, charge: 0, crit: false } as any;
+    const rnd = Math.random;
+    Math.random = () => 0.5;   // 不暴击、浮动固定
+    try {
+        const ratio = (t: any) => boosted.resolveArrow(t, shot).amount / plain.resolveArrow(t, shot).amount;
+        near(ratio(elite), 1.5, 0.02);
+        near(ratio(normal), 1, 0.02);
+        near(boosted.resolveElemental(elite as any, 10, "fire", 0) / plain.resolveElemental(elite as any, 10, "fire", 0), 1.5, 0.02);
+    } finally { Math.random = rnd; plain.destroy(); boosted.destroy(); }
+});
+
+test("monsterHit 带 elite：精英营地的怪被打中时 elite: true，普通刷怪点 false（计划修订 #107）", () => withFakeLaya(() => {
+    const nav = new Field();
+    const paths = new PathService(nav, 1000);
+    const reg = new SpawnRegistry();
+    reg.add({ id: "e", kind: "wolf", x: 10, z: 10, count: 1, radius: 0.5, clearRandom: true, elite: true } as any);
+    // id "plain" 第 0 次刷出不会被 5% 抽中（spawnIsElite 确定性）；"n" 恰好会
+    reg.add({ id: "plain", kind: "wolf", x: 30, z: 10, count: 1, radius: 0.5, clearRandom: true } as any);
+    const mm = new MonsterManager(LAYA_STUB, nav, paths, reg);
+    const owner = {};
+    const got: (boolean | undefined)[] = [];
+    events.on("monsterHit", owner, e => got.push(e.elite));
+    try {
+        mm.spawnForChunk(0, 0);
+        const e = mm.monsters.find(m => m.spawnId === "e")!, n = mm.monsters.find(m => m.spawnId === "plain")!;
+        mm.damage(e, 1);
+        mm.damage(n, 1);
+        assert.deepEqual(got, [true, false]);
+    } finally { events.offAll(owner); mm.destroy(); clearDebug(); }
+}));

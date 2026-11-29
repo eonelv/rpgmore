@@ -37,7 +37,9 @@ export interface EventMap {
         elementStacks?: number };
     /** 怪物被命中（未死）。pos 是命中时怪物的位置（米）。可选字段含义同 monsterKilled */
     monsterHit: { kind: string; pos: Vec2; dmg: number; crit?: boolean; heavy?: boolean; charged?: boolean; id?: number; dir?: Vec2;
-        element?: string; elementStacks?: number };
+        element?: string; elementStacks?: number;
+        /** 精英（计划修订 #107，和 monsterKilled 的 elite 相同）：命中反馈、音效区分用 */
+        elite?: boolean };
     /** 主角升级。level 是升级后的等级（一次获得大量经验可能连升，只发一次，带最终等级） */
     levelUp: { level: number };
     /** 放出一箭（1.2）。charge 是蓄力秒数（0 = 普攻），perfect 是完美射击 */
