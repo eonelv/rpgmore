@@ -115,6 +115,9 @@ import { WeatherStoneCollector } from "./editor/WeatherStoneCollector";
 import { ResourceCollector } from "./editor/ResourceCollector";
 import { Resources, interactPriority } from "./game/world/Resources";
 import { ResourceRender } from "./world/ResourceRender";
+import { Fishing } from "./game/world/Fishing";
+import { FishingHud, fishingLayout } from "./ui/FishingHud";
+import { fishDef } from "./data/Fish";
 import { SEED } from "./world/WorldConfig";
 import { groundY, setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
 import { TownRegistry } from "./world/Towns";
@@ -174,6 +177,9 @@ export class Game {
     /** 资源点（4.3，存档 "resources"）：草药、矿脉、宝箱、稀有素材点；画面由 ResourceRender 画 */
     private resources: Resources;
     private resourceRender: ResourceRender;
+    /** 钓鱼（4.4）：抛竿、上钩、拉力条，单键完成；界面占操作提示的位置 */
+    private fishing: Fishing;
+    private fishingHud: FishingHud | null = null;
     /** 读档后同步天气时为 true：这次变化不出提示 */
     private weatherSilent = false;
     private chunks: ChunkManager;
@@ -339,6 +345,13 @@ export class Game {
                 || locks.all.some(l => { const r = outerRadius(l) + 4; return (l.x - x) ** 2 + (l.z - z) ** 2 <= r * r; }),
         });
         this.resourceRender = new ResourceRender(scene);
+        // 钓鱼（4.4）：战斗中、对话或面板开着、暂停时不能钓（闭包运行时才取 life、dlg）
+        this.fishing = new Fishing({
+            pos: this.player.pos, kindAt: (gx, gz) => this.nav.kind(gx, gz), clock: this.clock, materials: this.inventory,
+            seed: SEED + 4404, weatherAt: (x, z) => this.weatherState.current(x, z),
+            inCombat: () => !this.life.outOfCombat,
+            blocked: () => (!!this.dlg && this.dlg.open) || Panel.anyOpen || this.timeScale.paused,
+        });
         this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
         // 先按出生点的地貌和时段设好雾和环境光（不做时间过渡）
         this.dayNight.update(this.player.pos.x, this.player.centerY, this.player.pos.z);
@@ -512,6 +525,7 @@ export class Game {
             const p = this.player.pos, what = interactNow();
             if (what === "weatherStone") this.toast.event(this.weatherState.stoneForecast(p.x, p.z).text);
             else if (what === "resource") this.resources.interact(p.x, p.z);
+            else if (what === "fish") this.fishing.press(p.x, p.z);
         });
         // 交互键优先级（3.9b、4.2、4.3）：NPC > 风铃石 > 观天石 > 资源点 > 砍树（Resources.interactPriority）
         const interactNow = () => {
@@ -521,6 +535,7 @@ export class Game {
                 nearWaystone: this.waystones.nearestInRange(p.x, p.z) >= 0,
                 nearWeatherStone: !!nearestStone(weatherStones, p.x, p.z),
                 nearResource: this.resources.canInteract(p.x, p.z),
+                nearWater: this.fishing.canStart(p.x, p.z), fishing: this.fishing.active,
             });
         };
         // PlayerInput 按住交互键时每帧问 talk：返回 true 就不砍树
@@ -530,7 +545,7 @@ export class Game {
             if (what === "waystone") { this.waystones.interact(); return true; }
             // 观天石、资源点：按住时占住交互键（不砍树），动作只在按下的那一下做（见下面 bind("interact")），
             // 否则按住 E 会每帧采一株、把附近的草药一扫而空。采完 0.4 秒内（holding）也占住，免得紧接着砍旁边的树
-            if (what === "weatherStone" || what === "resource") return true;
+            if (what === "weatherStone" || what === "resource" || what === "fish") return true;
             // 采完 0.4 秒内也占住（不砍旁边的树），但旁边有 NPC 时照常交谈（第 2 次复核建议 3）
             if (what !== "talk" || !n) return this.resources.holding;
             const override = this.quests.dialogFor(n.def.id);
@@ -671,6 +686,12 @@ export class Game {
         this.hint.model.onButton = (id, on) => { if (this.touch && isButton(id)) this.touch.highlight(id, on); };
         this.major = new MajorBanner(() => majorLayout(W(), H(), touch, inset));
         this.castBar = new CastBar(this.waystones, () => castBarLayout(W(), H(), touch, inset));
+        this.fishingHud = new FishingHud({ view: this.fishing, layout: () => fishingLayout(W(), H(), touch, inset), touch, assets: this.uiAssets });
+        this.fishing.onCaught = (id, got, lost) => {
+            const name = materialDef(id)?.name ?? fishDef(id)?.name ?? id;
+            if (got > 0) { this.toast.pickup(id, name, got); events.emit("itemGained", { id, count: got, source: "fish" }); }
+            if (lost > 0) this.toast.pickupText(`${name}已满（上限 999），多出的已丢弃`);
+        };
         this.tutorial = new TutorialManager({
             pos: this.player.pos, touch, level: () => this.progression.level,
             questProgress: () => questsStarted(this.quests.serialize()),
@@ -708,6 +729,9 @@ export class Game {
             this.input.bind(a, this, () => this.tutorial.action(a));
         }
         this.saves.register(this.tutorial);
+        this.fishing.onNearWater = () => this.tutorial.notify("nearWater");
+        // 冰面融化、砍树等改了岸边：钓鱼的水边判断马上重算（4.4 复核建议）
+        events.on("cellChanged", this, () => this.fishing.invalidate());
         const isWeatherId = (id: string): id is WeatherId => (WEATHER_IDS as readonly string[]).indexOf(id) >= 0;
         // 出生时 weatherState 已经 update 过（那次 prev 为 null 的事件在这个监听之前），从它的当前区域开始比
         let weatherArea = this.weatherState.areaKey;
@@ -802,6 +826,7 @@ export class Game {
         this.movement.update(gdt);
         this.chop.update(gdt);
         this.playerInput.update();
+        this.fishing.update(gdt, this.input.held("interact"));   // 钓鱼（4.4）：按住 = 收线
         this.paths.update();
         this.lockSpots.update(p.pos, this.abilities.mask());   // 能力不够时走到也不算到达（#102）
         this.discovery.update(p.pos.x, p.pos.z);
@@ -834,7 +859,7 @@ export class Game {
         this.bagPanel.update(dt);   // 长按对比计时（真实 dt，面板关着时直接返回）
         this.npcs.update(dt, p.pos);
         this.dlg.setPrompt(this.npcs.nearest ? (this.touch ? "交谈" : "按 E 交谈") : "");
-        if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : this.resources.canInteract(p.pos.x, p.pos.z) ? "采集" : "砍树");
+        if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : this.resources.canInteract(p.pos.x, p.pos.z) ? "采集" : this.fishing.active || this.fishing.canStart(p.pos.x, p.pos.z) ? "钓鱼" : "砍树");
         this.dayNight.update(p.pos.x, p.centerY, p.pos.z);   // 用上一帧推进后的时钟，晚一帧无所谓
         this.weatherState.update(p.pos.x, p.pos.z);
         this.weather.update(dt, p.pos.x, p.pos.z);
@@ -847,8 +872,9 @@ export class Game {
         // 引导提示（3.10）：判断用玩法 dt（暂停时不触发），界面用真实 dt；读条或重大横幅压住时操作提示让开
         this.tutorial.update(gdt);
         this.castBar.update();
+        if (this.fishingHud) this.fishingHud.update();
         this.major.update(dt);
-        this.hint.setCovered(this.castBar.showing || (this.major.showing && rectsOverlap(this.hint.place, this.major.place)));
+        this.hint.setCovered(this.castBar.showing || (!!this.fishingHud && this.fishingHud.showing) || (this.major.showing && rectsOverlap(this.hint.place, this.major.place)));
         this.hint.update(dt);
         this.bossBar.update(dt);
         this.clock.advance(dt);
@@ -895,6 +921,8 @@ export class Game {
         this.combat?.destroy();
         this.bosses?.destroy();   // 要在 monsters 之前：先注销外部目标
         this.resourceRender?.destroy();
+        this.fishingHud?.destroy();
+        this.fishing?.destroy();
         this.resources?.destroy();   // 同上：注销矿脉箭靶
         this.monsters?.destroy();
         this.damageText?.destroy();

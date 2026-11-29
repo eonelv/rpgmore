@@ -183,7 +183,8 @@ export function gatherYield(kind: GatherKind, base: number, phase: string, weath
 }
 
 /** 交互键这一下做什么（4.3 的完整顺序） */
-export type InteractAction = "none" | "talk" | "waystone" | "weatherStone" | "resource" | "chop";
+/** 4.4 加了 "fish"（钓鱼：开始抛竿，或者钓鱼进行中的收线） */
+export type InteractAction = "none" | "talk" | "waystone" | "weatherStone" | "resource" | "fish" | "chop";
 
 /** interactPriority 的输入 */
 export interface InteractNear {
@@ -192,19 +193,28 @@ export interface InteractNear {
     nearWaystone: boolean;
     nearWeatherStone: boolean;
     nearResource: boolean;
+    /** 4.4：站在能钓鱼的水边（game/world/Fishing 的 canStart）；不传 = false */
+    nearWater?: boolean;
+    /** 4.4：钓鱼进行中（Fishing.active）：交互键只给钓鱼用；不传 = false */
+    fishing?: boolean;
 }
 
 /**
- * 交互键的优先级（纯函数）：对话开着 → 什么都不做；NPC > 风铃石 > 观天石 > 资源点（草药、宝箱、稀有素材）> 砍树。
+ * 交互键的优先级（纯函数）：对话开着 → 什么都不做；NPC > 风铃石 > 观天石 > 资源点（草药、宝箱、稀有素材）> 钓鱼（水边，4.4）> 砍树。
+ * 钓鱼进行中（fishing）时除了对话开着，一律返回 "fish"。nearWater、fishing 不传时返回值和 4.3 一样。
  * game/explore/Waystones 的 interactTarget 只认识 NPC、风铃石、砍树（加了可选的 nearResource），观天石由组装根另判，
  * 所以完整顺序写在这里，组装根按它接（见 docs/进度/4.3.md 集成说明）。
  */
 export function interactPriority(n: InteractNear): InteractAction {
     if (n.dialogOpen) return "none";
+    // 4.4：钓鱼进行中，交互键只给钓鱼用（按下收线、按住拉线），旁边有 NPC、草药也不抢
+    if (n.fishing) return "fish";
     if (n.nearNpc) return "talk";
     if (n.nearWaystone) return "waystone";
     if (n.nearWeatherStone) return "weatherStone";
     if (n.nearResource) return "resource";
+    // 4.4：水边，排在资源点之后、砍树之前
+    if (n.nearWater) return "fish";
     return "chop";
 }
 

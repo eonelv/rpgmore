@@ -83,6 +83,12 @@ function buildSkins(): Record<SkinId, SkinDef> {
 /** 全部 UI 皮肤（Laya 顺序的 9 宫格） */
 export const SKINS: Readonly<Record<SkinId, SkinDef>> = buildSkins();
 
+/**
+ * 钓鱼拉力条（4.4，ui/FishingHud）用的皮肤：没有单独素材，复用 S2 的条（S4 需求单 4.12 复核建议 4）。
+ * 绿区、指针由代码画。图片没加载时 paintSkin 画纯色块
+ */
+export const FISH_BAR_SKINS: Readonly<{ bg: SkinId; progress: SkinId }> = { bg: "bar_bg", progress: "bar_fill_spirit" };
+
 /** 品质框的原图边长（像素，需求单 §3：64×64，中间 48×48 透明，整图不拉伸） */
 export const QUALITY_FRAME_SIZE = 64;
 

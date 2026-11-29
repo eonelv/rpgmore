@@ -63,10 +63,13 @@ export const TUTORIAL_REVISIT_ABILITY = "wind";
  * - revisit：首杀 TUTORIAL_REVISIT_BOSS
  * - death：第一次死亡
  * - weatherChanged：第一次天气变化（任务 4.2；组装根在 WeatherState.onWeatherChanged 的 prev 不为 null 时转 notify）
+ * - nearWater：第一次站在能钓鱼的水边（任务 4.4；组装根把 game/world/Fishing 的 onNearWater 转 notify。
+ *   onNearWater 只在"不能钓 → 能钓"时报：站在可走格、2 米内有水格、这里有鱼（阶段 4 是长风原、赤枫丘）、不在战斗中、面板没开）
  */
 export type TutorialTrigger =
     | "newGame" | "idle" | "wolfNear" | "boarNear" | "eliteNear" | "telegraph" | "enterTown" | "nearWaystone"
-    | "gearGained" | "levelUp" | "spotSeen" | "placeLit" | "lowHp" | "enterLair" | "revisit" | "death" | "weatherChanged";
+    | "gearGained" | "levelUp" | "spotSeen" | "placeLit" | "lowHp" | "enterLair" | "revisit" | "death" | "weatherChanged"
+    | "nearWater";
 
 /** 提示级别（见文件头） */
 export type TutorialLevel = "intro" | "op" | "major" | "event";
@@ -144,6 +147,9 @@ export const TUTORIALS: readonly TutorialDef[] = [
     // §4 死亡
     { id: "death", trigger: "death", level: "event", pc: "掉落的金币留在倒下的地方，10 分钟内回去就能拾回",
         touch: "掉落的金币留在倒下的地方，10 分钟内回去就能拾回", button: null, action: null },
+    // 第一次站在能钓鱼的水边（任务 4.4，设计 10 §2.1、§8：手机单键完成，高亮交互按钮）。排在 weather 前面（weather2.test 要求 weather 在最后）
+    { id: "fish", trigger: "nearWater", level: "op", pc: "水边可以钓鱼：按 E 抛竿，上钩时再按 E，之后按住收线、松开放线，让指针留在绿区",
+        touch: "水边可以钓鱼：点交互键抛竿，上钩时再点，之后按住收线、松开放线，让指针留在绿区", button: "chop", action: "interact" },
     // 60:00 第一次天气变化（任务 4.2，设计 21 §3；每次换天气的具体影响由组装根另出 Toast，data/Weather 的 weatherChangeText）
     { id: "weather", trigger: "weatherChanged", level: "event",
         pc: "天气变了：天气会改变元素伤害，例如下雨时火伤降低、雷伤提高；聚落里的观天石能看接下来的天气",

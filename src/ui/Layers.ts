@@ -14,6 +14,7 @@
  *   40  debugText  DEBUG 文字（Hud：FPS、位置、操作说明）
  *   45  questTracker 任务追踪栏（3.14，ui/QuestTracker：右侧，标题栏可点击折叠；根节点直接加到舞台才点得到），大地图打开时被盖住
  *   50  minimap    小地图 / 大地图（大地图打开时盖住条和 DEBUG 文字）
+ *   54  fishing    钓鱼（4.4，ui/FishingHud：屏幕下方居中、操作提示上面的"上钩了！"和拉力条，不接收鼠标）
  *   55  toast      提示组件（2.7a，ui/kit/Toast：右上"事件"卡片、左侧"拾取"列表），盖住小地图，不盖触屏按钮
  *   56  hint       操作提示（3.10，ui/kit/Hint：屏幕下方居中，不接收鼠标）
  *   57  castBar    传送读条（3.10，ui/CastBar：和操作提示共用下方的位置，读条时操作提示让开）
@@ -39,6 +40,7 @@ export const UI_Z = {
     debugText: 40,
     questTracker: 45,
     minimap: 50,
+    fishing: 54,
     toast: 55,
     hint: 56,
     castBar: 57,
