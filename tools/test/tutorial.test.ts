@@ -620,6 +620,8 @@ test("4.11 宝箱、草药：进入交互范围（resourceNear）各出一次操
     assert.deepEqual(ids(r), ["chest"]);
     assert.ok(r.shown[0].text.includes("按 E"), r.shown[0].text);
     assert.equal(r.shown[0].action, "interact");
+    r.t.action("interact");
+    assert.ok(r.actions.includes("interact"), "按 E 后转给 onAction（Hint.done 让提示消失）");
     near = "herb";
     r.run(0.5);
     near = "chest";
@@ -658,8 +660,6 @@ test("4.11 驯马：notify stableBuilt 出事件提示（指向牧歌坪）；no
     assert.equal(r.shown[1].level, "op");
     assert.equal(r.shown[1].button, "mount", "手机坐骑键");
     assert.equal(r.shown[1].action, "mount");
-    r.t.action("mount");
-    assert.ok(r.actions.includes("mount"));
     r.t.notify("stableBuilt"); r.t.notify("tamed"); r.run(0.5);
     assert.equal(r.shown.length, 2, "只出一次");
     const pc = tutorialDef("mount")!;

@@ -158,12 +158,12 @@ export const TUTORIALS: readonly TutorialDef[] = [
         touch: "水边可以钓鱼：点交互键抛竿，上钩时再点，之后按住收线、松开放线，让指针留在绿区", button: "chop", action: "interact" },
     // 10:00 第一个普通宝箱、草药（任务 4.11，设计 21 §3"交互、采集"；靠近 = 进入交互范围，正好按 E）
     { id: "chest", trigger: "nearChest", level: "op", pc: "宝箱：按 E 打开", touch: "宝箱：点交互键打开", button: "chop", action: "interact" },
-    { id: "herb", trigger: "nearHerb", level: "op", pc: "草药：按 E 采集，家园营火能拿它做料理；清晨和雨天采得更多",
-        touch: "草药：点交互键采集，家园营火能拿它做料理；清晨和雨天采得更多", button: "chop", action: "interact" },
+    { id: "herb", trigger: "nearHerb", level: "op", pc: "草药：按 E 采集，清晨和雨天采得更多；车前草能在家园营火做草药汤",
+        touch: "草药：点交互键采集，清晨和雨天采得更多；车前草能在家园营火做草药汤", button: "chop", action: "interact" },
     // 45:00 进入家园：营火休息跳时间、建筑（任务 4.11，设计 21 §3、13 §3）
     { id: "home", trigger: "enterHome", level: "op",
-        pc: "这是你的家园：靠近营火按 E 休息（跳过时间、补满药瓶），素材够了可以盖仓库、工坊、马厩",
-        touch: "这是你的家园：靠近营火点交互键休息（跳过时间、补满药瓶），素材够了可以盖仓库、工坊、马厩", button: "chop", action: "interact" },
+        pc: "这是你的家园：靠近营火按 E，在面板里选休息（跳过时间、补满药瓶），素材够了可以盖仓库、工坊、马厩",
+        touch: "这是你的家园：靠近营火点交互键，在面板里选休息（跳过时间、补满药瓶），素材够了可以盖仓库、工坊、马厩", button: "chop", action: "interact" },
     // 50:00 马厩 1 级后 → 驯马（任务 4.11，设计 21 §3、06 §2）
     { id: "tame", trigger: "stableBuilt", level: "event", pc: "马厩建好了：去牧歌坪找野马，靠近按 E 跳上去，按提示的方向保持平衡就能驯服",
         touch: "马厩建好了：去牧歌坪找野马，靠近点交互键跳上去，用摇杆按提示的方向保持平衡就能驯服", button: null, action: null },
