@@ -17,6 +17,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { HOME_RADIUS, HOME_TOWN_ID, HOME_X, HOME_Z, HOME_PLACE } from "../../src/data/Home.ts";
 
 /** 组件 _$type（脚本 .meta 里的 uuid）和 scriptPath */
 export const COMP = {
@@ -67,6 +68,14 @@ export const TOWN_LAYOUT: readonly LayoutEntry[] = [
     { name: "town_shili", x: 180, z: -430, place: "十里亭", props: { townId: "shili", radius: 30, paved: false } },
     // 红叶坡北部，南半边压着一段道路；圈内没有水和山
     { name: "town_fenglin", x: -437, z: 1052, place: "红叶坡", props: { townId: "fenglin", radius: 30, paved: false } },
+];
+
+/**
+ * 家园（4.5，设计 13 §2"长风原望乡坡下约 120 × 120 米空地，TownArea 印章改成平地"）：复用 TownArea 组件，聚落 id "home"，
+ * 位置和半径取 data/Home（levelCheck 核对两边一致）。和聚落放在同一个 Towns 组里。坐标的来历见 docs/进度/4.5.md
+ */
+export const HOME_LAYOUT: readonly LayoutEntry[] = [
+    { name: "town_home", x: HOME_X, z: HOME_Z, place: HOME_PLACE, props: { townId: HOME_TOWN_ID, radius: HOME_RADIUS, paved: false } },
 ];
 
 // ───────────────────────── NPC ─────────────────────────
@@ -321,7 +330,7 @@ export function applyLayout(root: Node, waystone: { uuid: string; path: string }
             return makeNode(e, comp, id);
         });
     };
-    replace("Towns", TOWN_LAYOUT, COMP.town);
+    replace("Towns", [...TOWN_LAYOUT, ...HOME_LAYOUT], COMP.town);   // 4.5：家园跟在聚落后面
     replace("Npcs", NPC_LAYOUT, COMP.npc);
     replace("Bosses", LAIR_LAYOUT, COMP.lair);
     replace("LockSpots", LOCK_LAYOUT, COMP.lock);
@@ -366,7 +375,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     if (!ws) console.log("注意：src/editor/WaystonePoint.ts.meta 还没有（要在 IDE 里打开项目让它生成），这次不写风铃石（Waystones 组不动）\n");
     if (!wst) console.log("注意：src/editor/WeatherStonePoint.ts.meta 还没有（要在 IDE 里打开项目让它生成），这次不写观天石（WeatherStones 组不动）\n");
     if (!rp) console.log("注意：src/editor/ResourcePoint.ts.meta 还没有（要在 IDE 里打开项目让它生成），这次不写稀有素材点（ResourcePoints 组不动）\n");
-    const all = [...TOWN_LAYOUT, ...NPC_LAYOUT, ...LAIR_LAYOUT, ...LOCK_LAYOUT, ...(ws ? WAYSTONE_LAYOUT : []),
+    const all = [...TOWN_LAYOUT, ...HOME_LAYOUT, ...NPC_LAYOUT, ...LAIR_LAYOUT, ...LOCK_LAYOUT, ...(ws ? WAYSTONE_LAYOUT : []),
         ...(wst ? WEATHER_STONE_LAYOUT : []), ...(rp ? RESOURCE_POINT_LAYOUT : []), ...SPAWN_LAYOUT];
     for (const e of all) console.log(`${e.name.padEnd(24)} (${e.x}, ${e.z})  ${e.place}`);
     if (process.argv.indexOf("--write") >= 0) {

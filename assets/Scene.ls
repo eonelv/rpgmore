@@ -163,6 +163,28 @@
                   "paved": false
                 }
               ]
+            },
+            {
+              "_$id": "01b495d4d3",
+              "_$type": "Sprite3D",
+              "name": "town_home",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -150,
+                  "y": 0,
+                  "z": -140
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "e0d55a5c-97a8-44de-b8bb-11afc530d3ff",
+                  "scriptPath": "../src/editor/TownArea.ts",
+                  "townId": "home",
+                  "radius": 60,
+                  "paved": false
+                }
+              ]
             }
           ]
         },

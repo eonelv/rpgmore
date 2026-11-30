@@ -56,7 +56,7 @@ import { Progression } from "./game/combat/Progression";
 import { XpRewards } from "./game/combat/XpRewards";
 import { recalc } from "./game/combat/Stats";
 import { Inventory } from "./game/items/Inventory";
-import { ItemInstance, affixEffectiveValue, itemMainStat } from "./game/items/Item";
+import { ItemInstance, affixEffectiveValue, itemMainStat, parseItem, serializeItem } from "./game/items/Item";
 import { Loot, LootBeams } from "./game/items/Loot";
 import { Wallet } from "./game/items/Wallet";
 import { AutoSave } from "./game/AutoSave";
@@ -118,6 +118,10 @@ import { ResourceRender } from "./world/ResourceRender";
 import { Fishing } from "./game/world/Fishing";
 import { FishingHud, fishingLayout } from "./ui/FishingHud";
 import { fishDef } from "./data/Fish";
+import { Home, withHome } from "./game/home/Home";
+import { HOME_NAME, HOME_OPENED_TEXT, HOME_TOWN_ID, homeTeleportText, inHomeArea } from "./data/Home";
+import { HomeRender } from "./world/HomeRender";
+import { HomePanel } from "./ui/panels/HomePanel";
 import { SEED } from "./world/WorldConfig";
 import { groundY, setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
 import { TownRegistry } from "./world/Towns";
@@ -180,6 +184,11 @@ export class Game {
     /** 钓鱼（4.4）：抛竿、上钩、拉力条，单键完成；界面占操作提示的位置 */
     private fishing: Fishing;
     private fishingHud: FishingHud | null = null;
+    /** 家园（4.5，存档 "home"）：建筑、营火休息、仓库、药瓶架、回家传送；画面和面板 */
+    private home: Home<ItemInstance>;
+    private homeRender: HomeRender;
+    private homePanel: HomePanel;
+    private homeCast: CastBar;
     /** 读档后同步天气时为 true：这次变化不出提示 */
     private weatherSilent = false;
     private chunks: ChunkManager;
@@ -314,6 +323,7 @@ export class Game {
         this.lockSpots = new LockSpots(locks.all);
         // 怪物等级按刷怪点所在区域（3.1）；精英不加等级，掉落读到的 level 就是区域等级
         this.monsters = new MonsterManager(scene, this.nav, this.paths, this.spawns, undefined, areaLevelAt);
+        this.monsters.randomExclude = inHomeArea;   // 家园圈里不刷野外随机怪（4.5，设计 13 §9）
         this.particles = new ParticlePool(scene, camera);
         // 元素状态（3.4）：箭命中时叠层。用 wrap 包一层，扣血仍由 MonsterManager 做，不要在 damage 里再调 onHit（会叠两次）
         this.status = new ElementStatus(this.monsters);
@@ -463,9 +473,19 @@ export class Game {
             pos: this.player.pos, inCombat: () => !this.life.outOfCombat,
             dead: () => this.player.dead || this.life.downed, refill: () => this.life.refillPotions(),
         });
+        // 家园（4.5）：要在 PlayerLife 之前创建（药瓶上限、复活点）；补药、战斗、倒地、首领记录用闭包现读
+        this.home = new Home<ItemInstance>({
+            pos: this.player.pos, bag: this.inventory, wallet: this.wallet, clock: this.clock,
+            refill: () => this.life.refillPotions(), inCombat: () => !this.life.outOfCombat,
+            dead: () => this.player.dead || this.life.downed, bossDefeated: id => this.bosses.records.defeated(id),
+            parseItem: raw => parseItem(raw).item, saveItem: serializeItem,
+        });
+        this.homeRender = new HomeRender(scene, this.home);
         this.life = new PlayerLife({
             player: this.player, wallet: this.wallet, spawn, view: this.deathMarkerView, stats: this.playerStatsNow,
-            respawnAt: (x, z) => this.waystones.respawnAt(x, z),   // 复活在最近的已激活风铃石（计划修订 #66），没有时出生点
+            // 复活点：最近的已激活风铃石和家园里离死亡位置近的（计划修订 #66、4.5），都没有时出生点
+            respawnAt: (x, z) => this.home.respawnAt(x, z, this.waystones.respawnAt(x, z)),
+            potionBonus: () => this.home.potionBonus,   // 药瓶架：3 → 4 → 5 格
         });
         // 换装后重算属性（2.2）：攻击、怪物看到的防御、生命上限（按比例保留当前生命）
         // 背包、角色面板（2.7b）：ui 只认结构接口，物品规则和属性计算从这里注入
@@ -484,7 +504,8 @@ export class Game {
         });
         // 打开时：取消蓄力（不放箭）、寻路、砍树目标和点击缓冲，再暂停玩法、屏蔽游戏输入；关闭时恢复（同一时间只开一个面板）
         const syncPanels = () => { this.input.blocked = Panel.anyOpen; if (this.touch) this.touch.suspended = Panel.anyOpen; };
-        for (const panel of [this.bagPanel.panel, this.charPanel.panel]) {
+        this.homePanel = new HomePanel({ assets: this.uiAssets, home: this.home, bag: this.inventory, gold: this.wallet });
+        for (const panel of [this.bagPanel.panel, this.charPanel.panel, this.homePanel.panel]) {
             panel.onOpen = () => {
                 this.combat.cancelCharge();
                 this.navigator.cancel();
@@ -526,16 +547,20 @@ export class Game {
             if (what === "weatherStone") this.toast.event(this.weatherState.stoneForecast(p.x, p.z).text);
             else if (what === "resource") this.resources.interact(p.x, p.z);
             else if (what === "fish") this.fishing.press(p.x, p.z);
+            else if (what === "home") this.homePanel.openFor(this.home.nearestBuilding(p.x, p.z));
         });
         // 交互键优先级（3.9b、4.2、4.3）：NPC > 风铃石 > 观天石 > 资源点 > 砍树（Resources.interactPriority）
         const interactNow = () => {
             const p = this.player.pos;
-            return interactPriority({
+            return withHome(interactPriority({
                 dialogOpen: this.dlg.open, nearNpc: !!this.npcs.nearest,
                 nearWaystone: this.waystones.nearestInRange(p.x, p.z) >= 0,
                 nearWeatherStone: !!nearestStone(weatherStones, p.x, p.z),
                 nearResource: this.resources.canInteract(p.x, p.z),
                 nearWater: this.fishing.canStart(p.x, p.z), fishing: this.fishing.active,
+            }), {
+                dialogOpen: this.dlg.open, fishing: this.fishing.active, nearNpc: !!this.npcs.nearest,
+                nearHome: !!this.home.nearestBuilding(p.x, p.z),
             });
         };
         // PlayerInput 按住交互键时每帧问 talk：返回 true 就不砍树
@@ -545,7 +570,7 @@ export class Game {
             if (what === "waystone") { this.waystones.interact(); return true; }
             // 观天石、资源点：按住时占住交互键（不砍树），动作只在按下的那一下做（见下面 bind("interact")），
             // 否则按住 E 会每帧采一株、把附近的草药一扫而空。采完 0.4 秒内（holding）也占住，免得紧接着砍旁边的树
-            if (what === "weatherStone" || what === "resource" || what === "fish") return true;
+            if (what === "weatherStone" || what === "resource" || what === "fish" || what === "home") return true;
             // 采完 0.4 秒内也占住（不砍旁边的树），但旁边有 NPC 时照常交谈（第 2 次复核建议 3）
             if (what !== "talk" || !n) return this.resources.holding;
             const override = this.quests.dialogFor(n.def.id);
@@ -612,6 +637,7 @@ export class Game {
         this.saves.register(this.quests);
         this.saves.register(this.waystones);
         this.saves.register(this.resources);
+        this.saves.register(this.home);
         // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
         const inset = RenderDebugPanel.reservedHeight();
         this.tracker = new QuestTracker(this.quests, !!this.touch, inset);
@@ -624,7 +650,7 @@ export class Game {
         });
         this.minimap.quests = this.guide;
         this.minimap.setLandmarks(
-            towns.all.map(t => ({ x: t.x, z: t.z, label: t.name })),
+            towns.all.map(t => ({ x: t.x, z: t.z, label: t.id === HOME_TOWN_ID ? HOME_NAME : t.name })),
             lairs.map(l => ({ x: l.x, z: l.z, label: BOSSES[l.bossId]?.name })),
         );
         this.tracker.distances = this.guide;
@@ -659,6 +685,30 @@ export class Game {
             this.weatherState.update(x, z);
             this.weather.update(0, x, z);
         };
+        // 家园（4.5）：开放、建成、休息、回家读条
+        const landAt = (x: number, z: number) => {
+            this.navigator.cancel();
+            this.chop.cancel();
+            this.player.teleport(x, z);
+            this.chunks.warmUp(x, z);
+            this.cameraRig.snap(this.player.pos);
+            this.weatherState.update(x, z);
+            this.weather.update(0, x, z);
+        };
+        this.home.onOpened = () => { this.toast.event(HOME_OPENED_TEXT); events.emit("saveRequested", { reason: "homeOpened" }); };
+        this.home.onBuilt = (id, level) => {
+            events.emit("homeBuilt", { id, level });
+            if (id === "potionRack") this.life.refillPotions();   // 新上限补满
+            events.emit("saveRequested", { reason: "homeBuilt" });
+        };
+        this.home.onRested = () => {   // 跳过时间后天气、昼夜按新时间直接生效
+            this.weatherState.update(this.player.pos.x, this.player.pos.z);
+            this.weather.update(0, this.player.pos.x, this.player.pos.z);
+            events.emit("saveRequested", { reason: "rest" });
+        };
+        this.home.onCastCancel = r => this.toast.event(homeTeleportText(r));
+        this.home.onTeleportBlocked = (r, left) => this.toast.event(homeTeleportText(r, left));
+        this.home.onTeleport = (x, z) => landAt(x, z);
         this.playerInput.onWaystoneClick = i => {
             const r = this.waystones.requestTeleport(i);
             if (r) this.toast.event(teleportBlockText(r));
@@ -686,6 +736,7 @@ export class Game {
         this.hint.model.onButton = (id, on) => { if (this.touch && isButton(id)) this.touch.highlight(id, on); };
         this.major = new MajorBanner(() => majorLayout(W(), H(), touch, inset));
         this.castBar = new CastBar(this.waystones, () => castBarLayout(W(), H(), touch, inset));
+        this.homeCast = new CastBar(this.home, () => castBarLayout(W(), H(), touch, inset));
         this.fishingHud = new FishingHud({ view: this.fishing, layout: () => fishingLayout(W(), H(), touch, inset), touch, assets: this.uiAssets });
         this.fishing.onCaught = (id, got, lost) => {
             const name = materialDef(id)?.name ?? fishDef(id)?.name ?? id;
@@ -697,7 +748,7 @@ export class Game {
             questProgress: () => questsStarted(this.quests.serialize()),
             monsters: this.monsters.monsters, telegraphs: () => this.monsters.telegraphCount,
             hpFrac: () => this.player.hp / this.player.maxHp, dead: () => this.life.downed, potions: () => this.life.potions,
-            towns: towns.all, waystones: this.waystones.markers, bossFight: () => this.bosses.active !== null,
+            towns: towns.all.filter(t => t.id !== HOME_TOWN_ID), waystones: this.waystones.markers, bossFight: () => this.bosses.active !== null,
             locks: this.lockSpots, mask: () => this.abilities.mask(), introPlaying: () => this.cameraRig.introActive,
         });
         this.tutorial.onShow = t => {
@@ -748,6 +799,7 @@ export class Game {
             bossActive: () => !!this.bosses.active,
             inCombat: () => !this.life.outOfCombat,
             raining: () => this.weatherState.id === "rain" || this.weatherState.id === "storm",
+            atHome: () => this.home.atHome(this.player.pos.x, this.player.pos.z),
         });
         this.musicRouter.setNight(this.clock.phase === "night");
         // 击杀经验、升级事件（1.1）
@@ -769,6 +821,8 @@ export class Game {
         this.life.refresh();
         // 读档恢复了能力但不发 abilityGained：元素解锁按读档后的状态重算
         syncElements();
+        // 家园（4.5）：已经打完第 1 章的旧存档读档后也开放（读档不发 questUpdated）
+        this.home.syncOpen(this.quests.status("main1") === "done");
         // 读档恢复了时钟但 DayNight 的第一次 timeOfDay 在读档之前：音乐按读档后的时段重设
         this.musicRouter.setNight(this.clock.phase === "night");
         // 读档恢复了游戏时钟：天气按读档后的时间同步一次，直接生效、不出"天气变了"的提示（4.2 复核建议）
@@ -827,6 +881,7 @@ export class Game {
         this.chop.update(gdt);
         this.playerInput.update();
         this.fishing.update(gdt, this.input.held("interact"));   // 钓鱼（4.4）：按住 = 收线
+        this.home.update(gdt, dt);                              // 家园（4.5）：营火补药、回家读条和冷却（现实时间）
         this.paths.update();
         this.lockSpots.update(p.pos, this.abilities.mask());   // 能力不够时走到也不算到达（#102）
         this.discovery.update(p.pos.x, p.pos.z);
@@ -859,7 +914,7 @@ export class Game {
         this.bagPanel.update(dt);   // 长按对比计时（真实 dt，面板关着时直接返回）
         this.npcs.update(dt, p.pos);
         this.dlg.setPrompt(this.npcs.nearest ? (this.touch ? "交谈" : "按 E 交谈") : "");
-        if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : this.resources.canInteract(p.pos.x, p.pos.z) ? "采集" : this.fishing.active || this.fishing.canStart(p.pos.x, p.pos.z) ? "钓鱼" : "砍树");
+        if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : this.home.nearestBuilding(p.pos.x, p.pos.z) ? "家园" : this.resources.canInteract(p.pos.x, p.pos.z) ? "采集" : this.fishing.active || this.fishing.canStart(p.pos.x, p.pos.z) ? "钓鱼" : "砍树");
         this.dayNight.update(p.pos.x, p.centerY, p.pos.z);   // 用上一帧推进后的时钟，晚一帧无所谓
         this.weatherState.update(p.pos.x, p.pos.z);
         this.weather.update(dt, p.pos.x, p.pos.z);
@@ -872,9 +927,11 @@ export class Game {
         // 引导提示（3.10）：判断用玩法 dt（暂停时不触发），界面用真实 dt；读条或重大横幅压住时操作提示让开
         this.tutorial.update(gdt);
         this.castBar.update();
+        this.homeCast.update();
+        this.homeRender.update(p.pos.x, p.pos.z);
         if (this.fishingHud) this.fishingHud.update();
         this.major.update(dt);
-        this.hint.setCovered(this.castBar.showing || (!!this.fishingHud && this.fishingHud.showing) || (this.major.showing && rectsOverlap(this.hint.place, this.major.place)));
+        this.hint.setCovered(this.castBar.showing || this.homeCast.showing || (!!this.fishingHud && this.fishingHud.showing) || (this.major.showing && rectsOverlap(this.hint.place, this.major.place)));
         this.hint.update(dt);
         this.bossBar.update(dt);
         this.clock.advance(dt);
@@ -922,6 +979,10 @@ export class Game {
         this.bosses?.destroy();   // 要在 monsters 之前：先注销外部目标
         this.resourceRender?.destroy();
         this.fishingHud?.destroy();
+        this.homeCast?.destroy();
+        this.homePanel?.destroy();
+        this.homeRender?.destroy();
+        this.home?.destroy();
         this.fishing?.destroy();
         this.resources?.destroy();   // 同上：注销矿脉箭靶
         this.monsters?.destroy();

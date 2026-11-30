@@ -393,3 +393,22 @@ test("PlayerMovement.speedMul：注入 0.85 时步长 ×0.85；不设时和原�
     const b = mk(); b.mv.speedMul = () => 0.85; b.mv.update(0.1);
     near(b.moves[0], 10 * 0.85 * 0.1, 1e-12);
 });
+
+// ───────── 4.5 接线：家园圈里不刷野外随机怪（规划者） ─────────
+
+test("MonsterManager.randomExclude：排除区域里不刷野外随机怪；不设时和原来一样", () => withFakeLaya(() => {
+    const count = (ex: ((x: number, z: number) => boolean) | null) => {
+        const nav = new Field();
+        const mm = new MonsterManager(LAYA_STUB, nav, new PathService(nav, 1000), new SpawnRegistry());
+        mm.randomExclude = ex;
+        let n = 0;
+        for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 3; cz++) mm.spawnForChunk(cx, cz);
+        n = mm.monsters.length;
+        mm.destroy();
+        return n;
+    };
+    const all = count(null);
+    assert.ok(all > 0, "附近应该有野外随机怪");
+    assert.equal(count(() => true), 0, "全部排除时一只都不刷");
+    assert.equal(count(() => false), all, "什么都不排除时和不设一样");
+}));

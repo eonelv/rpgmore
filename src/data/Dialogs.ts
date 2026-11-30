@@ -194,6 +194,8 @@ export const DIALOGS: Readonly<Record<string, DialogDef>> = {
             { who: "postmaster", text: "风车又转起来了，我在驿站都听得见。" },
             { who: "narrator", text: "箭簇微微发烫，像是收下了什么。" },
             { who: "postmaster", text: "听说赤枫丘那边也不太平。歇够了，就往东南走走吧。" },
+            // 4.5：驿丞把望乡坡下的荒地交给主角（设计 13 §2），这段对话结束时 main1 完成、家园开放
+            { who: "postmaster", text: "望乡坡下那片荒地，当年就是在那儿捡到你的。往后那里就是你的家，搭个营火，落脚吧。" },
         ],
     },
     postmaster_town1_well: {

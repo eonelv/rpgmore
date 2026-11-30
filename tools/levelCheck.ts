@@ -23,6 +23,10 @@
  * 9. 稀有素材点（4.3）：编号唯一；素材在素材表里且是稀有素材；天气、时段是合法值且至少有一项；在 scene/layout311.ts 记的小地名；
  *    半径内全部可走；从出生点不带能力走得到；离 NPC、风铃石、观天石 ≥ WAYSTONE_NPC_GAP_MIN；不在巢穴圈里。
  *    场景里一个都没有时只记一条注（等 .meta）
+ * 10. 家园（4.5）：场景里恰好一个聚落 id 为 HOME_TOWN_ID 的 TownArea（不在 TOWNS 里，不按聚落查 NPC），位置和半径和 data/Home 一致、
+ *    在 HOME_PLACE（望乡坡）；盖章前圈内全是自然地貌（没有道路、桥、水、山，印章不压道路），盖章后全部可走；
+ *    锁点（含外环）、巢穴、刷怪点、风铃石、观天石、稀有素材点、其他聚落都不和家园圈重叠；每个建筑槽位在圈内、可走、
+ *    两两相距 > 2 × HOME_INTERACT_RANGE；从出生点不带能力走得到落点
  *
  * 只读 Scene.ls，不经过编辑器组件；组件属性等于缺省值时 Laya 不写进文件，这里按编辑器组件的字段初值补（DEFAULTS）。
  */
@@ -45,6 +49,7 @@ import { LOCK_LAYOUT, RESOURCE_POINT_LAYOUT, SPAWN_LAYOUT, WAYSTONE_LAYOUT, WEAT
 import { WEATHER_IDS, WEATHER_STONE_DEFAULTS, WeatherStoneInfo } from "../src/data/Weather.ts";
 import { MATERIALS } from "../src/data/Materials.ts";
 import { RESOURCE_POINT_DEFAULTS, RarePointInfo } from "../src/data/World.ts";
+import { HOME_BUILDINGS, HOME_INTERACT_RANGE, HOME_LANDING, HOME_PLACE, HOME_RADIUS, HOME_TOWN_ID, HOME_X, HOME_Z } from "../src/data/Home.ts";
 import { WAYSTONES_PER_AREA, WAYSTONE_DEFAULTS, WAYSTONE_INTERACT_RANGE, WAYSTONE_REFILL_RANGE, WaystoneInfo } from "../src/data/Explore.ts";
 
 /** NPC 之间的最小间距（米） */
@@ -278,7 +283,9 @@ export function checkLevel(text: string): LevelResult {
     for (const id of Object.keys(TOWNS)) if ((townN.get(id) ?? 0) !== 1) errors.push(`聚落 ${id}：场景里有 ${townN.get(id) ?? 0} 个，应为 1 个`);
     for (const id of Object.keys(NPCS)) if ((npcN.get(id) ?? 0) !== 1) errors.push(`NPC ${id}：场景里有 ${npcN.get(id) ?? 0} 个，应为 1 个`);
     for (const id of Object.keys(BOSSES)) if ((lairN.get(id) ?? 0) !== 1) errors.push(`首领 ${id}：场景里有 ${lairN.get(id) ?? 0} 个巢穴，应为 1 个`);
-    for (const [id, n] of townN) if (!TOWNS[id]) errors.push(`聚落 ${id} 不在 data/Npcs 的 TOWNS 里（${n} 个）`);
+    for (const [id, n] of townN) if (!TOWNS[id] && id !== HOME_TOWN_ID) errors.push(`聚落 ${id} 不在 data/Npcs 的 TOWNS 里（${n} 个）`);
+    // 家园（4.5）：恰好一个
+    if ((townN.get(HOME_TOWN_ID) ?? 0) !== 1) errors.push(`家园（聚落 ${HOME_TOWN_ID}）：场景里有 ${townN.get(HOME_TOWN_ID) ?? 0} 个，应为 1 个`);
     for (const [id, n] of npcN) if (!NPCS[id]) errors.push(`NPC ${id} 不在 data/Npcs 的 NPCS 里（${n} 个）`);
     for (const [id, n] of lairN) if (!BOSSES[id]) errors.push(`首领 ${id} 不在 data/Bosses 里（${n} 个）`);
     for (const [id, n] of spotN) if (n > 1) errors.push(`锁点编号 ${id} 重复 ${n} 次`);
@@ -300,6 +307,7 @@ export function checkLevel(text: string): LevelResult {
 
         // ── 聚落 ──
         for (const t of c.towns) {
+            if (t.id === HOME_TOWN_ID) continue;   // 家园另查（4.5，见下面）
             const p = placeOf(t.x, t.z);
             const want = TOWN_PLACE[t.id];
             if (want && p.place !== want) errors.push(`聚落 ${t.id} 在 ${p.area}·${p.place}，应在 ${want}`);
@@ -508,6 +516,61 @@ export function checkLevel(text: string): LevelResult {
         if (c.rarePoints.length) notes.push(`稀有素材点：${c.rarePoints.length} 个`);
         else notes.push("场景里还没有稀有素材点（4.3：等 IDE 生成 ResourcePoint.ts.meta 后跑 layout311 --write）");
 
+        // ── 家园（4.5） ──
+        const home = c.towns.find(t => t.id === HOME_TOWN_ID);
+        if (home) {
+            if (Math.abs(home.x - HOME_X) > 0.01 || Math.abs(home.z - HOME_Z) > 0.01 || home.radius !== HOME_RADIUS)
+                errors.push(`家园在 (${home.x}, ${home.z}) 半径 ${home.radius}，data/Home 写的是 (${HOME_X}, ${HOME_Z}) 半径 ${HOME_RADIUS}`);
+            const hp = placeOf(home.x, home.z);
+            if (hp.place !== HOME_PLACE) errors.push(`家园在 ${hp.area}·${hp.place}，应在 ${HOME_PLACE}`);
+            const open = openRatio(nav, home.x, home.z, home.radius);
+            if (open < 1) errors.push(`家园圈内可走 ${(open * 100).toFixed(1)}%，应全部可走`);
+            const r = home.radius;
+            const overlap = (label: string, x: number, z: number, rr: number) => {
+                const d = Math.hypot(x - home.x, z - home.z);
+                if (d < r + rr) errors.push(`${label} 和家园重叠（离家园中心 ${d.toFixed(0)} 米）`);
+            };
+            for (const s of c.spots) overlap(`锁点 ${s.id}`, s.x, s.z, outerRadius(s));
+            for (const l of c.lairs) overlap(`首领 ${l.bossId} 的巢穴`, l.x, l.z, l.radius);
+            for (const s of c.spawns) overlap(`刷怪点 ${s.id}`, s.x, s.z, s.radius);
+            for (const w of c.waystones) overlap(`风铃石 ${w.id}`, w.x, w.z, 0);
+            for (const w of c.weatherStones) overlap(`观天石 ${w.id}`, w.x, w.z, 0);
+            for (const p of c.rarePoints) overlap(`稀有素材点 ${p.id}`, p.x, p.z, p.radius);
+            for (const t of c.towns) if (t !== home) overlap(`聚落 ${t.id}`, t.x, t.z, t.radius);
+            for (const n of c.npcs) overlap(`NPC ${n.npcId}`, n.x, n.z, 0);
+            for (const b of HOME_BUILDINGS) {
+                const x = home.x + b.slot.x, z = home.z + b.slot.z;
+                if (Math.hypot(b.slot.x, b.slot.z) + b.footprint / 2 > r) errors.push(`家园建筑 ${b.id} 的槽位超出家园圈`);
+                const g = cellOf(x, z);
+                if (!isWalkableKind(nav.kind(g.gx, g.gz))) errors.push(`家园建筑 ${b.id} 的槽位 (${g.gx}, ${g.gz}) 不可走`);
+            }
+            for (let i = 0; i < HOME_BUILDINGS.length; i++) for (let j = i + 1; j < HOME_BUILDINGS.length; j++) {
+                const a = HOME_BUILDINGS[i].slot, b = HOME_BUILDINGS[j].slot, d = Math.hypot(a.x - b.x, a.z - b.z);
+                if (d <= HOME_INTERACT_RANGE * 2) errors.push(`家园建筑 ${HOME_BUILDINGS[i].id} 和 ${HOME_BUILDINGS[j].id} 相距 ${d.toFixed(1)} 米，交互范围会重叠`);
+            }
+            notes.push(`家园：${hp.area}·${hp.place} (${home.x}, ${home.z}) 半径 ${r}，圈内可走 ${(open * 100).toFixed(1)}%，离出生点 ${Math.hypot(home.x - spawn.x, home.z - spawn.z).toFixed(0)} 米`);
+        }
+        // 家园印章不能盖掉道路、桥、水、山：盖章前圈内只能是自然地貌（和 Towns 的 STAMP_OVER 一致）
+        if (home) {
+            setChunkStamp(null);
+            try {
+                const raw = new NavGrid();
+                const NATURAL = [Cell.Grass, Cell.Sand, Cell.Tree, Cell.Bush, Cell.Rock, Cell.Stump];
+                let bad = 0;
+                const r = home.radius;
+                for (let gz = Math.floor((home.z - r) / CELL); gz <= Math.floor((home.z + r) / CELL); gz++) {
+                    for (let gx = Math.floor((home.x - r) / CELL); gx <= Math.floor((home.x + r) / CELL); gx++) {
+                        const cx = (gx + 0.5) * CELL - home.x, cz = (gz + 0.5) * CELL - home.z;
+                        if (cx * cx + cz * cz > r * r) continue;
+                        if (NATURAL.indexOf(raw.kind(gx, gz)) < 0) bad++;
+                    }
+                }
+                if (bad > 0) errors.push(`家园圈内有 ${bad} 格不是自然地貌（道路、桥、水、山等），印章盖不掉或会压断道路`);
+            } finally {
+                setChunkStamp([tr.stamp, lr.stamp]);
+            }
+        }
+
         // ── 从出生点不带能力走得到：NPC、巢穴、刷怪点（四邻接广度优先，窗口 = 全部摆放点的包围盒外扩 REACH_PAD 米） ──
         const pts: { label: string; x: number; z: number }[] = [
             ...c.npcs.map(n => ({ label: `NPC ${n.npcId}`, x: n.x, z: n.z })),
@@ -516,6 +579,7 @@ export function checkLevel(text: string): LevelResult {
             ...c.waystones.map(w => ({ label: `风铃石 ${w.id}`, x: w.x, z: w.z })),
             ...c.weatherStones.map(w => ({ label: `观天石 ${w.id}`, x: w.x, z: w.z })),
             ...c.rarePoints.map(r => ({ label: `稀有素材点 ${r.id}`, x: r.x, z: r.z })),
+            ...(home ? [{ label: "家园的落点", x: home.x + HOME_LANDING.x, z: home.z + HOME_LANDING.z }] : []),
         ];
         for (const label of unreachableFromSpawn(nav, spawn, pts)) errors.push(`${label}：从出生点不带能力走不到`);
 

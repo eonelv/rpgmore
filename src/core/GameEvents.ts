@@ -83,6 +83,8 @@ export interface EventMap {
      * prev 为 null 是开局或读档后的初始状态（不出提示、音乐不过渡）；areaKey 是区域 key
      */
     weatherChanged: { id: string; prev: string | null; areaKey: number };
+    /** 家园建筑建成或升级（4.5 Home 发）：id 是 data/Home 的 HomeBuildingId，level 是升级后的等级 */
+    homeBuilt: { id: string; level: number };
 }
 
 /** 一个监听记录 */

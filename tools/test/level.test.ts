@@ -21,11 +21,12 @@ function mutate(fn: (groups: Record<string, { _$child: Record<string, any>[] }>)
     return JSON.stringify(root);
 }
 
-test("场景摆放检查 0 错误：聚落 2、NPC 10、巢穴 2、锁点 13、刷怪点 20（3.15 加 13 个）", () => {
+test("场景摆放检查 0 错误：聚落 2 + 家园 1（4.5）、NPC 10、巢穴 2、锁点 13、刷怪点 20（3.15 加 13 个）", () => {
     const r = checkLevel(TEXT);
     assert.deepEqual(r.errors, []);
     const c = r.content;
-    assert.equal(c.towns.length, 2);
+    assert.equal(c.towns.length, 3);
+    assert.deepEqual(c.towns.map(t => t.id), ["shili", "fenglin", "home"]);
     assert.equal(c.npcs.length, 10);
     assert.equal(c.lairs.length, 2);
     assert.equal(c.spots.length, 13);
@@ -295,4 +296,36 @@ test("变异（4.3）：稀有素材点换成普通素材、没有条件、挪�
     assert.ok(checkLevel(out).errors.some(e => e.startsWith("稀有素材点 chifeng_mapleHeart 在 赤枫丘·") && e.endsWith("应在 斜阳岭")));
     const dup = mutateRp(ns => { ns[1]._$comp[0].pointId = "changfeng_windbell"; });
     assert.ok(checkLevel(dup).errors.includes(`稀有素材点编号 "changfeng_windbell" 重复或为空（2 个）`));
+});
+
+// ───────────────────────── 家园（4.5） ─────────────────────────
+
+/** 改家园节点（Towns 组里的 town_home） */
+function mutateHome(fn: (node: Record<string, any>, groups: Record<string, { _$child: Record<string, any>[] }>) => void): string {
+    return mutate(g => fn(g.Towns._$child.find(n => n.name === "town_home")!, g));
+}
+
+test("家园（4.5）：望乡坡 (-150, -140) 半径 60 的 TownArea，圈内全部可走、离出生点 267 米", () => {
+    const r = checkLevel(TEXT);
+    const home = r.content.towns.find(t => t.id === "home")!;
+    assert.equal(home.x, -150); assert.equal(home.z, -140); assert.equal(home.radius, 60);
+    assert.equal(home.ground, 0, "草地");
+    assert.ok(r.notes.includes("家园：长风原·望乡坡 (-150, -140) 半径 60，圈内可走 100.0%，离出生点 267 米"));
+    // 摆放表写两次结果相同（家园节点的 id 保持）
+    assert.equal(formatScene(applyLayout(JSON.parse(TEXT), TEMP_WS, TEMP_WST, TEMP_RP)), formatScene(applyLayout(JSON.parse(RP_TEXT), TEMP_WS, TEMP_WST, TEMP_RP)));
+});
+
+test("变异（4.5）：删掉家园、挪到道路上、和刷怪点重叠、半径和 data/Home 不一致，检查都报错", () => {
+    const gone = mutate(g => { g.Towns._$child = g.Towns._$child.filter(n => n.name !== "town_home"); });
+    assert.ok(checkLevel(gone).errors.includes("家园（聚落 home）：场景里有 0 个，应为 1 个"));
+    // 挪到望乡坡风铃石旁的主干道（-376, -518）：圈内有道路，和风铃石重叠
+    const road = mutateHome(n => { n.transform.localPosition.x = -376; n.transform.localPosition.z = -504; });
+    const re = checkLevel(road).errors;
+    assert.ok(re.some(e => e.startsWith("家园在 (-376, -504) 半径 60，data/Home 写的是 (-150, -140)")));
+    assert.ok(re.some(e => e.startsWith("家园圈内有 ") && e.endsWith("印章盖不掉或会压断道路")), re.join("\n"));
+    assert.ok(re.some(e => e.startsWith("风铃石 changfeng_wangxiang 和家园重叠")));
+    const spawn = mutate(g => { const s = g.Spawns._$child.find(n => n.name === "imp_trail")!; s.transform.localPosition.x = -150; s.transform.localPosition.z = -120; });
+    assert.ok(checkLevel(spawn).errors.some(e => e.startsWith("刷怪点 imp_trail 和家园重叠")));
+    const radius = mutateHome(n => { n._$comp[0].radius = 40; });
+    assert.ok(checkLevel(radius).errors.includes("家园在 (-150, -140) 半径 40，data/Home 写的是 (-150, -140) 半径 60"));
 });

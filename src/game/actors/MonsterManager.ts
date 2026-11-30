@@ -281,6 +281,12 @@ export class MonsterManager implements TargetSource {
      * 算出这个块要刷的怪（写进 this.planned，返回数量）。位置完全由种子和导航网格决定（和 1.4 之前相同的公式）；
      * 刷怪点里还没到复活时间的序号跳过（2.6），其余序号的位置不变。野外随机怪不看复活计时
      */
+    /**
+     * 野外随机怪不刷的地方（4.5：家园圈，设计 13 §9"家园不被怪物攻击"）。组装根注入；不设时和原来一样。
+     * 只在块加载时查，不进帧循环。刷怪点（摆放的）不受影响
+     */
+    randomExclude: ((x: number, z: number) => boolean) | null = null;
+
     private plan(cx: number, cz: number): number {
         const out = this.planned;
         out.length = 0;
@@ -302,6 +308,7 @@ export class MonsterManager implements TargetSource {
             const p = this.nav.nearestWalkable(gx, gz, 6);
             if (!p) continue;
             const pos = { x: (p.gx + 0.5) * CELL, z: (p.gz + 0.5) * CELL };
+            if (this.randomExclude && this.randomExclude(pos.x, pos.z)) continue;
             out.push({ kind: RANDOM_KIND, pos, home: pos, wander: 14, spawnId: null, slot: -1, elite: false });
         }
         return out.length;

@@ -7,6 +7,7 @@
  *   每秒回 REGEN_PCT_PER_SEC（3%）生命上限。跨过 5 秒的那一帧只算 5 秒之后的部分。
  * - 药瓶：POTION_SLOTS（3）格，每格回 POTION_HEAL_PCT（40%）生命上限；空了、满血、死亡中不能喝。复活时补满；
  *   3.9b 起走到已激活的风铃石旁边也补满（refillPotions，由 game/explore/Waystones 调，计划修订 #66）。
+ *   4.5：上限可以由注入的 potionBonus（家园药瓶架）加 1~2 格，不注入时固定 3 格。
  * - 死亡：Player.hurt 把生命扣到 0 时 Player 自己进入死亡状态（动作全部锁定），并照常 emit playerHurt；这里收到后：
  *   扣身上金币的 DEATH_GOLD_LOSS（10%）→ 在死亡位置记遗落标记 → 倒地 DEATH_DOWN_TIME 秒 → 在复活点复活（生命、灵息回满，药瓶补满）。
  *   复活点（3.9b）：respawnAt(死亡位置) 给的位置（离死亡位置最近的已激活风铃石旁边）；没有已激活的风铃石或没给 respawnAt 时出生点。
@@ -98,7 +99,15 @@ export interface PlayerLifeOptions {
     view?: MarkerView | null;
     /** 不监听 GameEvents、不注册 DEBUG 读数（测试时直接调用 onHurt / onDealtDamage / refresh） */
     noEvents?: boolean;
+    /**
+     * 药瓶上限的加成（4.5，家园药瓶架：game/home/Home 的 potionBonus，0/1/2）。上限 = POTION_SLOTS + 加成（负数、非法值按 0）。
+     * 不给时上限固定 POTION_SLOTS（和 4.5 之前完全一样）
+     */
+    potionBonus?: (() => number) | null;
 }
+
+/** 有药瓶架加成注入时，读档先最多保留 POTION_SLOTS + 这么多格（家园药瓶架最多 +2），见 deserialize */
+const POTION_BONUS_READ_MAX = 2;
 
 /** 合法的有限数 */
 function finite(v: unknown): v is number {
@@ -109,8 +118,11 @@ function finite(v: unknown): v is number {
 
 export class PlayerLife implements Persistent<LifeSave> {
     readonly saveKey = "life";
-    /** 药瓶上限（格）。家园升级（阶段 4）时改这里 */
-    readonly maxPotions = POTION_SLOTS;
+    /** 药瓶上限（格）：POTION_SLOTS + 注入的药瓶架加成（4.5；不注入时就是 POTION_SLOTS） */
+    get maxPotions(): number {
+        const b = this.potionBonus ? this.potionBonus() : 0;
+        return POTION_SLOTS + (finite(b) && b > 0 ? Math.floor(b) : 0);
+    }
 
     /** 拾回遗落金币时调用：组装根在这里 emit itemGained { id, count, source } */
     onItemGained: ((id: string, count: number, source: string) => void) | null = null;
@@ -131,6 +143,7 @@ export class PlayerLife implements Persistent<LifeSave> {
     private stats: StatsSource;
     private view: MarkerView | null;
     private _potions = POTION_SLOTS;
+    private potionBonus: (() => number) | null;
     /** 距离上一次受到或造成伤害过了多久（玩法秒）。开局视为已脱战 */
     private sinceCombat = OUT_OF_COMBAT_DELAY;
     /** 倒地剩余时间（秒）；< 0 = 没在倒地 */
@@ -146,6 +159,7 @@ export class PlayerLife implements Persistent<LifeSave> {
         this.respawnAt = opts.respawnAt || null;
         this.stats = opts.stats;
         this.view = opts.view || null;
+        this.potionBonus = opts.potionBonus || null;
         if (!opts.noEvents) {
             events.on("playerHurt", this, () => this.onHurt());
             events.on("monsterHit", this, () => this.onDealtDamage());
@@ -162,7 +176,7 @@ export class PlayerLife implements Persistent<LifeSave> {
     }
 
     /** 药瓶剩余格数（HUD 读，计划修订 #64 的 HudLifeView） */
-    get potions(): number { return this._potions; }
+    get potions(): number { return this.normPotions(); }
     /** 正在倒地（死亡后、复活前） */
     get downed(): boolean { return this.downLeft >= 0; }
     /** 脱战中（正在或可以自然回血） */
@@ -197,7 +211,7 @@ export class PlayerLife implements Persistent<LifeSave> {
     /** F 键 / 手机药按钮：喝一格药，回 40% 生命上限。没有药、满血、死亡中返回 false（满血不喝，免得浪费） */
     drinkPotion(): boolean {
         const p = this.player;
-        if (p.dead || this.downLeft >= 0 || this._potions <= 0 || p.hp >= p.maxHp) return false;
+        if (p.dead || this.downLeft >= 0 || this.normPotions() <= 0 || p.hp >= p.maxHp) return false;
         this._potions--;
         p.hp = Math.min(p.maxHp, p.hp + p.maxHp * POTION_HEAL_PCT);
         if (this.onPotion) this.onPotion();
@@ -253,7 +267,7 @@ export class PlayerLife implements Persistent<LifeSave> {
         const p = this.player, m = this.mark;
         const down = p.dead || this.downLeft >= 0;
         return {
-            potions: down ? this.maxPotions : this._potions,
+            potions: down ? this.maxPotions : this.normPotions(),
             hp: down || !(p.maxHp > 0) ? 1 : Math.min(1, Math.max(0, p.hp / p.maxHp)),
             marker: m.active ? { x: m.x, z: m.z, gold: m.gold, left: m.left } : null,
         };
@@ -272,7 +286,10 @@ export class PlayerLife implements Persistent<LifeSave> {
         let ratio = 1;
         if (data && typeof data === "object") {
             const n = data.potions;
-            if (finite(n) && n >= 0) this._potions = Math.min(this.maxPotions, Math.floor(n));
+            // 注入了药瓶架加成时先按 POTION_SLOTS + POTION_BONUS_READ_MAX 截：存档系统按注册顺序恢复，家园可能在生存之后恢复，
+            // 这时加成还是 0；多出的部分在下一次读 potions 时按当时的上限截掉（normPotions）。不注入时和 4.5 之前一样
+            const cap = this.potionBonus ? POTION_SLOTS + POTION_BONUS_READ_MAX : this.maxPotions;
+            if (finite(n) && n >= 0) this._potions = Math.min(cap, Math.floor(n));
             // 生命比例 0（或负数）不合法：活着的主角至少有一点血，读档总是从出生点活着开始
             if (finite(data.hp) && data.hp > 0) ratio = Math.min(1, data.hp);
             const m = data.marker;
@@ -291,6 +308,13 @@ export class PlayerLife implements Persistent<LifeSave> {
     }
 
     // ── 内部 ──
+
+    /** 当前药瓶数截到上限（读档时加成可能还没恢复，见 deserialize） */
+    private normPotions(): number {
+        const max = this.maxPotions;
+        if (this._potions > max) this._potions = max;
+        return this._potions;
+    }
 
     /** 死亡：扣金币、记标记（旧标记作废）、开始倒地 */
     private die() {
