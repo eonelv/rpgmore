@@ -7,7 +7,8 @@
  * - 组装根注入的查询（结构接口，不 import 别的 game 子目录的类，计划修订 #28）：主角位置、怪物列表、预警圈数量、生命比例、
  *   聚落、风铃石、首领战、锁点和能力。帧 dt 累计到 TUTORIAL_CHECK_INTERVAL（0.25 秒）检查一次，不每帧查。
  * - notify(trigger)：组装根把没有事件的回调转进来（SpotSight.onSeen → "spotSeen"，PlaceDiscovery.onLit → "placeLit"，
- *   BossController.onLair 开战 → "enterLair"）。收到的触发先记下，下一次检查时处理。
+ *   BossController.onLair 开战 → "enterLair"；4.11：Home.onBuilt 马厩 → "stableBuilt"，Taming.onTamed → "tamed"）。
+ *   收到的触发先记下，下一次检查时处理。宝箱、草药、家园（4.11）用注入的查询 resourceNear、atHome 判断。
  * - action(name)：玩家做了某个操作（组装根把 InputMap 的 bind 转进来；移动由这里按位置自己判断）。
  *   对应的操作提示消失（onAction 回调，组装根转给 ui/kit/Hint.done）；标了 skipIfKnown 的提示，触发前已经做过就不出（照样记为已触发）。
  *
@@ -99,6 +100,10 @@ export interface TutorialOptions {
     /** 锁点和能力（回访用） */
     locks?: TutorialLockSource;
     mask?: () => number;
+    /** 交互范围内能按键采的资源（4.11，game/world/Resources.nearestInteractable 的 kind；没有 = null）。nearChest / nearHerb 用 */
+    resourceNear?: () => string | null;
+    /** 在家园圈里（4.11，Home.atHome；家园没开放时 false）。enterHome 用 */
+    atHome?: () => boolean;
     /** 开场镜头还在放（CameraRig.introActive）。不给时按 3 秒自己计 */
     introPlaying?: () => boolean;
     /** 不监听 GameEvents（测试直接调 onEvent 系列方法） */
@@ -174,6 +179,8 @@ export class TutorialManager implements Persistent<TutorialSave> {
     private lastX = 0;
     private lastZ = 0;
     private moved = false;
+    /** 这次检查时附近的资源种类（resourceNear 的结果） */
+    private near: string | null = null;
     private show: TutorialShow = { id: "", level: "op", text: "", button: null, action: null };
     private unregister: (() => void)[] = [];
 
@@ -309,6 +316,8 @@ export class TutorialManager implements Persistent<TutorialSave> {
             if (dx * dx + dz * dz > TUTORIAL_MOVE_EPS * TUTORIAL_MOVE_EPS) this.moved = true;
             else this.idleT += step;
         }
+        // 附近的资源：每次检查只查一次（宝箱、草药两条共用）
+        this.near = o.resourceNear ? o.resourceNear() : null;
         // 怪物：一次遍历算出三种"遇到"
         let wolf = false, boar = false, elite = false;
         if (o.monsters) {
@@ -358,6 +367,9 @@ export class TutorialManager implements Persistent<TutorialSave> {
             }
             case "enterLair": return pend.has("enterLair") || (!!o.bossFight && o.bossFight());
             case "levelUp": return pend.has("levelUp") && o.level() >= (d.minLevel || 0);
+            case "nearChest": return this.near === "chest";
+            case "nearHerb": return this.near === "herb";
+            case "enterHome": return !!o.atHome && o.atHome();
             default: return pend.has(d.trigger);
         }
     }

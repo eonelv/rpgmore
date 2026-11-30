@@ -8,7 +8,8 @@
  * - "event"：事件（右上卡片，10 秒，ui/kit/Toast）
  * 触发规则和"只出一次"在 game/quest/Tutorial（TutorialManager）；这里只放数据，不依赖 Laya（实现计划 §2.1）。
  *
- * 只放 #110 ② 列的项：阶段 3 没有的系统（家园、驯马、普通宝箱、草药、天气、铁匠送弓、风车吊篮、小溪地形、§4 的大多数机制）不放。
+ * 3.10 只放 #110 ② 列的项；阶段 4 补上天气（4.2）、钓鱼（4.4）、宝箱、草药、家园、驯马、召唤坐骑（4.11）。
+ * 铁匠送弓、风车吊篮、小溪地形、§4 的大多数机制仍然不放。
  * 文字按设计 21 §3 的意思写，尽量一行说完。
  */
 import type { TouchButtonId } from "./Input";
@@ -65,11 +66,16 @@ export const TUTORIAL_REVISIT_ABILITY = "wind";
  * - weatherChanged：第一次天气变化（任务 4.2；组装根在 WeatherState.onWeatherChanged 的 prev 不为 null 时转 notify）
  * - nearWater：第一次站在能钓鱼的水边（任务 4.4；组装根把 game/world/Fishing 的 onNearWater 转 notify。
  *   onNearWater 只在"不能钓 → 能钓"时报：站在可走格、2 米内有水格、这里有鱼（阶段 4 是长风原、赤枫丘）、不在战斗中、面板没开）
+ * - nearChest / nearHerb：交互范围内有能打开的普通宝箱 / 能采的草药（任务 4.11；查询 TutorialOptions.resourceNear，
+ *   组装根接 game/world/Resources.nearestInteractable 的 kind；稀有素材点不算）
+ * - enterHome：进入家园圈（家园开放后；查询 TutorialOptions.atHome）
+ * - stableBuilt：马厩建成（4.11；组装根在 Home.onBuilt 的 id 为 stable 时转 notify）
+ * - tamed：驯服成功（4.11；组装根在 Taming.onTamed 时转 notify）
  */
 export type TutorialTrigger =
     | "newGame" | "idle" | "wolfNear" | "boarNear" | "eliteNear" | "telegraph" | "enterTown" | "nearWaystone"
     | "gearGained" | "levelUp" | "spotSeen" | "placeLit" | "lowHp" | "enterLair" | "revisit" | "death" | "weatherChanged"
-    | "nearWater";
+    | "nearWater" | "nearChest" | "nearHerb" | "enterHome" | "stableBuilt" | "tamed";
 
 /** 提示级别（见文件头） */
 export type TutorialLevel = "intro" | "op" | "major" | "event";
@@ -150,6 +156,20 @@ export const TUTORIALS: readonly TutorialDef[] = [
     // 第一次站在能钓鱼的水边（任务 4.4，设计 10 §2.1、§8：手机单键完成，高亮交互按钮）。排在 weather 前面（weather2.test 要求 weather 在最后）
     { id: "fish", trigger: "nearWater", level: "op", pc: "水边可以钓鱼：按 E 抛竿，上钩时再按 E，之后按住收线、松开放线，让指针留在绿区",
         touch: "水边可以钓鱼：点交互键抛竿，上钩时再点，之后按住收线、松开放线，让指针留在绿区", button: "chop", action: "interact" },
+    // 10:00 第一个普通宝箱、草药（任务 4.11，设计 21 §3"交互、采集"；靠近 = 进入交互范围，正好按 E）
+    { id: "chest", trigger: "nearChest", level: "op", pc: "宝箱：按 E 打开", touch: "宝箱：点交互键打开", button: "chop", action: "interact" },
+    { id: "herb", trigger: "nearHerb", level: "op", pc: "草药：按 E 采集，家园营火能拿它做料理；清晨和雨天采得更多",
+        touch: "草药：点交互键采集，家园营火能拿它做料理；清晨和雨天采得更多", button: "chop", action: "interact" },
+    // 45:00 进入家园：营火休息跳时间、建筑（任务 4.11，设计 21 §3、13 §3）
+    { id: "home", trigger: "enterHome", level: "op",
+        pc: "这是你的家园：靠近营火按 E 休息（跳过时间、补满药瓶），素材够了可以盖仓库、工坊、马厩",
+        touch: "这是你的家园：靠近营火点交互键休息（跳过时间、补满药瓶），素材够了可以盖仓库、工坊、马厩", button: "chop", action: "interact" },
+    // 50:00 马厩 1 级后 → 驯马（任务 4.11，设计 21 §3、06 §2）
+    { id: "tame", trigger: "stableBuilt", level: "event", pc: "马厩建好了：去牧歌坪找野马，靠近按 E 跳上去，按提示的方向保持平衡就能驯服",
+        touch: "马厩建好了：去牧歌坪找野马，靠近点交互键跳上去，用摇杆按提示的方向保持平衡就能驯服", button: null, action: null },
+    // 驯服后：召唤 / 下马（设计 06 §3：X 键，手机坐骑键）
+    { id: "mount", trigger: "tamed", level: "op", pc: "有马了：按 X 下马，之后再按 X 召唤；骑着按住 Shift 冲刺",
+        touch: "有马了：点坐骑下马，之后再点坐骑召唤", button: "mount", action: "mount" },
     // 60:00 第一次天气变化（任务 4.2，设计 21 §3；每次换天气的具体影响由组装根另出 Toast，data/Weather 的 weatherChangeText）
     { id: "weather", trigger: "weatherChanged", level: "event",
         pc: "天气变了：天气会改变元素伤害，例如下雨时火伤降低、雷伤提高；聚落里的观天石能看接下来的天气",

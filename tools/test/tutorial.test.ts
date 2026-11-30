@@ -97,11 +97,11 @@ function reload(r: Rig): Rig {
 
 // ───────── 表 ─────────
 
-test("提示表：id 不重复，范围是 #110 ② 的 18 项 + 4.2 的 weather，数值是设计值", async () => {
+test("提示表：id 不重复，范围是 #110 ② 的 18 项 + 4.2 的 weather、4.4 的 fish、4.11 的 5 项，数值是设计值", async () => {
     const list = TUTORIALS.map(d => d.id);
     assert.equal(new Set(list).size, list.length);
     assert.deepEqual(list, ["intro", "move", "attack", "dodge", "talk", "waystone", "gear", "charge", "levelUp", "skill2",
-        "lockSpot", "placeLit", "elite", "potion", "boss", "revisit", "element", "death", "fish", "weather"]);
+        "lockSpot", "placeLit", "elite", "potion", "boss", "revisit", "element", "death", "fish", "chest", "herb", "home", "tame", "mount", "weather"]);
     const d = await import("../../src/data/Tutorial.ts");
     assert.equal(d.TUTORIAL_INTRO_SECONDS, 3);
     assert.equal(d.TUTORIAL_IDLE_SECONDS, 3);
@@ -603,6 +603,70 @@ test("DEBUG：关闭操作提示、重置引导两个开关和读数；destroy �
 
 test("每条提示都有测试覆盖到（表里加了新项要补测试）", () => {
     const covered = ["intro", "move", "attack", "dodge", "talk", "waystone", "gear", "charge", "levelUp", "skill2",
-        "lockSpot", "placeLit", "elite", "potion", "boss", "revisit", "element", "death", "fish", "weather"];   // weather：4.2，用例在 weather2.test.ts
+        "lockSpot", "placeLit", "elite", "potion", "boss", "revisit", "element", "death", "fish", "chest", "herb", "home", "tame", "mount", "weather"];   // weather：4.2，用例在 weather2.test.ts；fish：4.4，fishing.test.ts；chest~mount：4.11，本文件末尾
     assert.deepEqual(TUTORIALS.map(d => d.id), covered);
+});
+
+// ───────── 4.11：宝箱、草药、家园、驯马、召唤坐骑 ─────────
+
+test("4.11 宝箱、草药：进入交互范围（resourceNear）各出一次操作提示，按 E 消失；稀有素材点不算；读档后不再出", () => {
+    let near: string | null = null;
+    const r = started({ resourceNear: () => near });
+    near = "rare";
+    r.run(0.5);
+    assert.deepEqual(ids(r), [], "稀有素材点不出");
+    near = "chest";
+    r.run(0.5);
+    assert.deepEqual(ids(r), ["chest"]);
+    assert.ok(r.shown[0].text.includes("按 E"), r.shown[0].text);
+    assert.equal(r.shown[0].action, "interact");
+    near = "herb";
+    r.run(0.5);
+    near = "chest";
+    r.run(0.5);
+    assert.deepEqual(ids(r), ["chest", "herb"], "各只出一次");
+    const n = reload(r);
+    assert.ok(n.t.has("chest") && n.t.has("herb"), "读档后记为已触发");
+    n.run(1);
+    assert.deepEqual(ids(n), []);
+});
+
+test("4.11 家园：进入家园圈（atHome）出一次，手机高亮交互键；家园没开放（atHome false）不出", () => {
+    let home = false;
+    const r = started({ atHome: () => home }, true);
+    r.run(1);
+    assert.deepEqual(ids(r), []);
+    home = true;
+    r.run(0.5);
+    assert.deepEqual(ids(r), ["home"]);
+    assert.equal(r.shown[0].button, "chop");
+    assert.ok(r.shown[0].text.includes("营火"), r.shown[0].text);
+    home = false; r.run(0.5); home = true; r.run(0.5);
+    assert.deepEqual(ids(r), ["home"]);
+});
+
+test("4.11 驯马：notify stableBuilt 出事件提示（指向牧歌坪）；notify tamed 出召唤坐骑的操作提示，手机高亮坐骑键，按 X 消失", () => {
+    const r = started({}, true);
+    r.t.notify("stableBuilt");
+    r.run(0.5);
+    assert.deepEqual(ids(r), ["tame"]);
+    assert.equal(r.shown[0].level, "event");
+    assert.ok(r.shown[0].text.includes("牧歌坪"), r.shown[0].text);
+    r.t.notify("tamed");
+    r.run(0.5);
+    assert.deepEqual(ids(r), ["tame", "mount"]);
+    assert.equal(r.shown[1].level, "op");
+    assert.equal(r.shown[1].button, "mount", "手机坐骑键");
+    assert.equal(r.shown[1].action, "mount");
+    r.t.action("mount");
+    assert.ok(r.actions.includes("mount"));
+    r.t.notify("stableBuilt"); r.t.notify("tamed"); r.run(0.5);
+    assert.equal(r.shown.length, 2, "只出一次");
+    const pc = tutorialDef("mount")!;
+    assert.ok(pc.pc.includes("按 X"), pc.pc);
+});
+
+test("4.11：提示里的按钮都在触屏按钮表里（坐骑键是 4.7 补的）", async () => {
+    const { INPUT_BINDINGS } = await import("../../src/data/Input.ts");
+    for (const d of TUTORIALS) if (d.button) assert.ok(INPUT_BINDINGS.touch.some(b => b.id === d.button), `${d.id}：${d.button}`);
 });

@@ -840,6 +840,9 @@ export class Game {
             hpFrac: () => this.player.hp / this.player.maxHp, dead: () => this.life.downed, potions: () => this.life.potions,
             towns: towns.all.filter(t => t.id !== HOME_TOWN_ID), waystones: this.waystones.markers, bossFight: () => this.bosses.active !== null,
             locks: this.lockSpots, mask: () => this.abilities.mask(), introPlaying: () => this.cameraRig.introActive,
+            // 4.11：宝箱、草药（交互范围内能采的那个）、家园圈
+            resourceNear: () => { const n = this.resources.nearestInteractable(this.player.pos.x, this.player.pos.z); return n ? n.kind : null; },
+            atHome: () => this.home.atHome(this.player.pos.x, this.player.pos.z),
         });
         this.tutorial.onShow = t => {
             if (t.level === "op") this.hint.show(t.id, t.text, t.button, t.action);
@@ -866,9 +869,14 @@ export class Game {
         const onLair = this.bosses.onLair;
         this.bosses.onLair = (id, closed, lair) => { if (onLair) onLair(id, closed, lair); if (closed) this.tutorial.notify("enterLair"); };
         // 做了对应操作：操作提示消失（attack、charge 由事件自动报，move 按位置判断）
-        for (const a of ["dodge", "interact", "bag", "character", "potion", "skill2", "element"] as const) {
+        for (const a of ["dodge", "interact", "bag", "character", "potion", "skill2", "element", "mount"] as const) {
             this.input.bind(a, this, () => this.tutorial.action(a));
         }
+        // 4.11：马厩第一次建成 → 去驯马；驯服成功 → 召唤坐骑（原有回调保留）
+        const onBuilt = this.home.onBuilt;
+        this.home.onBuilt = (id, level) => { if (onBuilt) onBuilt(id, level); if (id === "stable" && level === 1) this.tutorial.notify("stableBuilt"); };
+        const onTamed = this.taming.onTamed;
+        this.taming.onTamed = (id, coat) => { if (onTamed) onTamed(id, coat); this.tutorial.notify("tamed"); };
         this.saves.register(this.tutorial);
         this.fishing.onNearWater = () => this.tutorial.notify("nearWater");
         // 冰面融化、砍树等改了岸边：钓鱼的水边判断马上重算（4.4 复核建议）

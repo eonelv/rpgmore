@@ -938,6 +938,108 @@
           ]
         },
         {
+          "_$id": "80f3107c43",
+          "_$type": "Sprite3D",
+          "name": "WeatherStones",
+          "_$child": [
+            {
+              "_$id": "2c224d03e1",
+              "_$type": "Sprite3D",
+              "name": "weatherstone_shili",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 165,
+                  "y": 0,
+                  "z": -410
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "4b750227-d324-407d-943f-b868c7926eb2",
+                  "scriptPath": "../src/editor/WeatherStonePoint.ts",
+                  "stoneId": "changfeng_shili_stone",
+                  "stoneName": "十里亭驿观天石"
+                }
+              ]
+            },
+            {
+              "_$id": "cdde1557e8",
+              "_$type": "Sprite3D",
+              "name": "weatherstone_fenglin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -455,
+                  "y": 0,
+                  "z": 1040
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "4b750227-d324-407d-943f-b868c7926eb2",
+                  "scriptPath": "../src/editor/WeatherStonePoint.ts",
+                  "stoneId": "chifeng_fenglin_stone",
+                  "stoneName": "枫林村观天石"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_$id": "41636c0353",
+          "_$type": "Sprite3D",
+          "name": "ResourcePoints",
+          "_$child": [
+            {
+              "_$id": "817f5dfcf3",
+              "_$type": "Sprite3D",
+              "name": "rare_windbell",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 500,
+                  "y": 0,
+                  "z": 420
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "1633ebf8-023c-444f-b8e3-8f9b2f899b5b",
+                  "scriptPath": "../src/editor/ResourcePoint.ts",
+                  "pointId": "changfeng_windbell",
+                  "materialId": "windbell",
+                  "weather": "wind",
+                  "radius": 3
+                }
+              ]
+            },
+            {
+              "_$id": "2124d1b8cb",
+              "_$type": "Sprite3D",
+              "name": "rare_mapleHeart",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -500,
+                  "y": 0,
+                  "z": 2000
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "1633ebf8-023c-444f-b8e3-8f9b2f899b5b",
+                  "scriptPath": "../src/editor/ResourcePoint.ts",
+                  "pointId": "chifeng_mapleHeart",
+                  "materialId": "mapleHeart",
+                  "period": "dusk",
+                  "radius": 3
+                }
+              ]
+            }
+          ]
+        },
+        {
           "_$id": "623abd5a66",
           "_$type": "Sprite3D",
           "name": "Spawns",

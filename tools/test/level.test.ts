@@ -211,6 +211,14 @@ test("Scene.ls 格式：2 空格缩进、CRLF、末尾没有换行（和 IDE 存
 
 // ───────────────────────── 观天石（4.2） ─────────────────────────
 
+/** 当前场景去掉指定的组（4.11 把观天石、稀有素材点写进了 Scene.ls；"没有 .meta 时不写"要从没有这些组的场景查起） */
+function withoutGroups(...names: string[]): any {
+    const root = JSON.parse(TEXT);
+    const s3d = root._$child.find((c: any) => c._$type === "Scene3D");
+    s3d._$child = s3d._$child.filter((c: any) => names.indexOf(c.name) < 0);
+    return root;
+}
+
 /** 临时 uuid：IDE 生成 WeatherStonePoint.ts.meta 之前，把 WEATHER_STONE_LAYOUT 写进内存里的场景（不写文件） */
 const TEMP_WST = { uuid: "00000000-0000-4000-8000-000000004200", path: "../src/editor/WeatherStonePoint.ts" };
 const WST_TEXT = (() => { const root = JSON.parse(TEXT); applyLayout(root, TEMP_WS, TEMP_WST); return JSON.stringify(root); })();
@@ -229,7 +237,7 @@ test("观天石（4.2）：表里 2 块（十里亭驿、枫林村圈里各 1）
     assert.equal(r.content.weatherStones.find(w => w.id === "changfeng_shili_stone")!.name, "十里亭驿观天石");
     assert.ok(r.notes.includes("观天石：2 块"));
     assert.equal(r.content.waystones.length, 6);
-    const none = JSON.parse(TEXT);
+    const none = withoutGroups("WeatherStones", "ResourcePoints");   // 4.11 起 Scene.ls 里已经有这两组，先去掉再看"不写"
     applyLayout(none, TEMP_WS, null);
     const s3d = none._$child.find((c: any) => c._$type === "Scene3D");
     assert.equal(s3d._$child.some((c: any) => c.name === "WeatherStones"), false);
@@ -279,7 +287,7 @@ test("稀有素材点（4.3）：风铃草在风车岗（大风）、枫心木�
     const mh = r.content.rarePoints.find(p => p.id === "chifeng_mapleHeart")!;
     assert.equal(mh.materialId, "mapleHeart"); assert.equal(mh.period, "dusk"); assert.equal(mh.weather, "");
     assert.ok(r.notes.includes("稀有素材点：2 个"));
-    const none = JSON.parse(TEXT);
+    const none = withoutGroups("ResourcePoints");
     applyLayout(none, TEMP_WS, TEMP_WST, null);
     const s3d = none._$child.find((c: any) => c._$type === "Scene3D");
     assert.equal(s3d._$child.some((c: any) => c.name === "ResourcePoints"), false);
