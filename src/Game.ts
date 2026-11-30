@@ -677,6 +677,7 @@ export class Game {
         this.gmGrants = new GmGrants({
             bag: this.inventory, wallet: this.wallet, consumables: this.crafting, progression: this.progression,
             refillPotions: () => this.life.refillPotions(),
+            onMaterial: (id, n) => events.emit("itemGained", { id, count: n, source: "gm" }),   // 收集任务照常计数
             onGranted: (text, levelUp) => {
                 if (levelUp) events.emit("levelUp", { level: this.progression.level });
                 this.toast.event(text);

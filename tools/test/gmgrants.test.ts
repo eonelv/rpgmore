@@ -96,3 +96,18 @@ test("Crafting.give：给消耗品，非正数不给，超过 999 截断", () =>
     c.give("food_grilledFish", 5000);
     assert.equal(c.consumableCount("food_grilledFish"), 999);
 });
+
+test("GM：素材按钮对每种实际加进去的素材调 onMaterial（收集任务计数用）；满 999 的不报", async () => {
+    const { Inventory } = await import("../../src/game/items/Inventory.ts");
+    const inv = new Inventory(), seen = new Map<string, number>();
+    inv.addMaterial("oak", 999);
+    const g = new GmGrants({
+        bag: inv, wallet: new Wallet(), consumables: { give() { } }, progression: new Progression(), refillPotions() { },
+        onMaterial: (id, n) => seen.set(id, n),
+    });
+    try {
+        g.materials(false);
+        assert.equal(seen.has("oak"), false, "已满不报");
+        assert.equal(seen.get("plantain"), GM_MATERIAL);
+    } finally { g.destroy(); }
+});

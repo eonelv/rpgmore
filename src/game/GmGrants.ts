@@ -32,6 +32,8 @@ export interface GmGrantOptions {
     progression: { readonly level: number; readonly xp: number; readonly xpNeeded: number; readonly maxed: boolean; gain(n: number): { levelsGained: number } };
     /** 补满药瓶 */
     refillPotions: () => void;
+    /** 每种素材实际加进背包后（组装根发 itemGained，收集任务照常计数）；count = 实际加了几个 */
+    onMaterial?: (id: string, count: number) => void;
     /** 给完之后：text = 提示文字；levelUp = 升了级（组装根发 levelUp 事件） */
     onGranted?: (text: string, levelUp: boolean) => void;
     /** 装备随机的种子（不传用固定值；GM 装备不需要和存档一致） */
@@ -82,7 +84,8 @@ export class GmGrants {
         let kinds = 0;
         for (const id of Object.keys(MATERIALS)) {
             if (!!MATERIALS[id].rare !== rare) continue;
-            this.o.bag.addMaterial(id, n);
+            const got = n - this.o.bag.addMaterial(id, n);
+            if (got > 0 && this.o.onMaterial) this.o.onMaterial(id, got);
             kinds++;
         }
         this.done(`GM：${rare ? "稀有素材" : "素材"} ${kinds} 种各 +${n}`, false);
