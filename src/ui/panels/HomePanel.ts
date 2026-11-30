@@ -60,6 +60,8 @@ export interface HomePanelDeps {
     home: HomeView;
     bag: HomeBagView;
     gold: { readonly gold: number };
+    /** 营火页"做料理"按钮（4.6）：组装根打开制作面板的营火页；不给时不显示按钮 */
+    cook?: () => void;
 }
 
 // ───────────────────────── 布局常量（像素） ─────────────────────────
@@ -161,6 +163,8 @@ export class HomePanel {
     readonly panel: Panel;
     readonly rows: Row[] = [];
     readonly restButtons: Button[] = [];
+    /** 营火页"做料理"按钮（4.6；没注入 cook 时隐藏） */
+    readonly cookBtn: Button;
     readonly bagGrid: SlotGrid;
     readonly storeGrid: SlotGrid;
     readonly modeBtn: Button;
@@ -219,6 +223,10 @@ export class HomePanel {
             this.pages[1].addChild(b.view);
             this.restButtons.push(b);
         }
+        this.cookBtn = new Button(deps.assets, "做料理", REST_BTN_W, REST_BTN_H);
+        this.cookBtn.onClick = () => { if (this.d.cook) this.d.cook(); };
+        this.cookBtn.view.visible = !!deps.cook;
+        this.pages[1].addChild(this.cookBtn.view);
 
         // 仓库页
         this.modeBtn = new Button(deps.assets, "看素材", STORE_BTN_W, STORE_BAR_H);
@@ -428,6 +436,8 @@ export class HomePanel {
         this.restInfo.pos(0, 0);
         const cols = Math.max(1, Math.min(this.restButtons.length, Math.floor((w + GAP) / (REST_BTN_W + GAP))));
         this.restButtons.forEach((b, i) => b.view.pos((i % cols) * (REST_BTN_W + GAP), 36 + Math.floor(i / cols) * (REST_BTN_H + GAP)));
+        const restRows = Math.ceil(this.restButtons.length / cols);
+        this.cookBtn.view.pos(0, 36 + restRows * (REST_BTN_H + GAP) + GAP);
         // 仓库页
         const S = storeLayout(w, bodyH);
         this.modeBtn.view.pos(0, 0);

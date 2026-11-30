@@ -122,6 +122,8 @@ import { Home, withHome } from "./game/home/Home";
 import { HOME_NAME, HOME_OPENED_TEXT, HOME_TOWN_ID, homeTeleportText, inHomeArea } from "./data/Home";
 import { HomeRender } from "./world/HomeRender";
 import { HomePanel } from "./ui/panels/HomePanel";
+import { Crafting } from "./game/items/Crafting";
+import { CraftPanel } from "./ui/panels/CraftPanel";
 import { SEED } from "./world/WorldConfig";
 import { groundY, setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
 import { TownRegistry } from "./world/Towns";
@@ -189,6 +191,9 @@ export class Game {
     private homeRender: HomeRender;
     private homePanel: HomePanel;
     private homeCast: CastBar;
+    /** 制作（4.6，存档 "crafting"）：工坊、营火配方；消耗品袋 */
+    private crafting: Crafting;
+    private craftPanel: CraftPanel;
     /** 读档后同步天气时为 true：这次变化不出提示 */
     private weatherSilent = false;
     private chunks: ChunkManager;
@@ -504,8 +509,17 @@ export class Game {
         });
         // 打开时：取消蓄力（不放箭）、寻路、砍树目标和点击缓冲，再暂停玩法、屏蔽游戏输入；关闭时恢复（同一时间只开一个面板）
         const syncPanels = () => { this.input.blocked = Panel.anyOpen; if (this.touch) this.touch.suspended = Panel.anyOpen; };
-        this.homePanel = new HomePanel({ assets: this.uiAssets, home: this.home, bag: this.inventory, gold: this.wallet });
-        for (const panel of [this.bagPanel.panel, this.charPanel.panel, this.homePanel.panel]) {
+        // 制作（4.6）：制作台等级 = 家园建筑等级，只在家园范围内有效；药炉阶段 4 没有
+        this.crafting = new Crafting({
+            bag: this.inventory, wallet: this.wallet, playerLevel: () => this.progression.level,
+            stationLevel: s => s === "furnace" || !this.home.atHome(this.player.pos.x, this.player.pos.z) ? 0 : this.home.level(s),
+        });
+        this.craftPanel = new CraftPanel({ assets: this.uiAssets, craft: this.crafting, gold: this.wallet });
+        this.homePanel = new HomePanel({
+            assets: this.uiAssets, home: this.home, bag: this.inventory, gold: this.wallet,
+            cook: () => this.craftPanel.openFor("campfire"),
+        });
+        for (const panel of [this.bagPanel.panel, this.charPanel.panel, this.homePanel.panel, this.craftPanel.panel]) {
             panel.onOpen = () => {
                 this.combat.cancelCharge();
                 this.navigator.cancel();
@@ -547,7 +561,12 @@ export class Game {
             if (what === "weatherStone") this.toast.event(this.weatherState.stoneForecast(p.x, p.z).text);
             else if (what === "resource") this.resources.interact(p.x, p.z);
             else if (what === "fish") this.fishing.press(p.x, p.z);
-            else if (what === "home") this.homePanel.openFor(this.home.nearestBuilding(p.x, p.z));
+            else if (what === "home") {
+                // 工坊建好后靠近工坊直接开制作面板（4.6），其他建筑开家园面板
+                const b = this.home.nearestBuilding(p.x, p.z);
+                if (b === "workshop" && this.home.level("workshop") > 0) this.craftPanel.openFor("workshop");
+                else this.homePanel.openFor(b);
+            }
         });
         // 交互键优先级（3.9b、4.2、4.3）：NPC > 风铃石 > 观天石 > 资源点 > 砍树（Resources.interactPriority）
         const interactNow = () => {
@@ -638,6 +657,7 @@ export class Game {
         this.saves.register(this.waystones);
         this.saves.register(this.resources);
         this.saves.register(this.home);
+        this.saves.register(this.crafting);
         // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
         const inset = RenderDebugPanel.reservedHeight();
         this.tracker = new QuestTracker(this.quests, !!this.touch, inset);
@@ -701,6 +721,7 @@ export class Game {
             if (id === "potionRack") this.life.refillPotions();   // 新上限补满
             events.emit("saveRequested", { reason: "homeBuilt" });
         };
+        this.crafting.onCrafted = id => { events.emit("crafted", { id }); events.emit("saveRequested", { reason: "crafted" }); };
         this.home.onRested = () => {   // 跳过时间后天气、昼夜按新时间直接生效
             this.weatherState.update(this.player.pos.x, this.player.pos.z);
             this.weather.update(0, this.player.pos.x, this.player.pos.z);
@@ -981,6 +1002,7 @@ export class Game {
         this.fishingHud?.destroy();
         this.homeCast?.destroy();
         this.homePanel?.destroy();
+        this.craftPanel?.destroy();
         this.homeRender?.destroy();
         this.home?.destroy();
         this.fishing?.destroy();

@@ -85,6 +85,8 @@ export interface EventMap {
     weatherChanged: { id: string; prev: string | null; areaKey: number };
     /** 家园建筑建成或升级（4.5 Home 发）：id 是 data/Home 的 HomeBuildingId，level 是升级后的等级 */
     homeBuilt: { id: string; level: number };
+    /** 制作成功（4.6，组装根转 Crafting.onCrafted）：id 是 data/Recipes 的配方 id */
+    crafted: { id: string };
 }
 
 /** 一个监听记录 */
