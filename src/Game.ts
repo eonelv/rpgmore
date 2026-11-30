@@ -123,6 +123,7 @@ import { HOME_NAME, HOME_OPENED_TEXT, HOME_TOWN_ID, homeTeleportText, inHomeArea
 import { HomeRender } from "./world/HomeRender";
 import { HomePanel } from "./ui/panels/HomePanel";
 import { Crafting } from "./game/items/Crafting";
+import { GmGrants } from "./game/GmGrants";
 import { CraftPanel } from "./ui/panels/CraftPanel";
 import { Mount } from "./game/actors/Mount";
 import { Taming } from "./game/actors/Taming";
@@ -202,6 +203,8 @@ export class Game {
     /** 制作（4.6，存档 "crafting"）：工坊、营火配方；消耗品袋 */
     private crafting: Crafting;
     private craftPanel: CraftPanel;
+    /** GM 面板的获取资源按钮（金币、素材、经验、装备等） */
+    private gmGrants: GmGrants | null = null;
     /** 坐骑（4.7，存档 "mounts"）：召唤、骑乘、下马；野生马群和驯服；画面和驯服界面 */
     private mount: Mount;
     private taming: Taming;
@@ -657,6 +660,18 @@ export class Game {
             },
         });
         // 换装后重算属性（2.2）并刷新面板
+        // GM 面板：获取资源（测试用）。给完出提示、刷新背包和角色面板、请求保存；升级时发 levelUp（生存、引导、HUD 照常响应）
+        this.gmGrants = new GmGrants({
+            bag: this.inventory, wallet: this.wallet, consumables: this.crafting, progression: this.progression,
+            refillPotions: () => this.life.refillPotions(),
+            onGranted: (text, levelUp) => {
+                if (levelUp) events.emit("levelUp", { level: this.progression.level });
+                this.toast.event(text);
+                this.bagPanel.refresh();
+                this.charPanel.refresh();
+                events.emit("saveRequested", { reason: "gm" });
+            },
+        });
         this.inventory.onEquipChanged = () => { this.rules.refresh(); this.life.refresh(); this.bagPanel.refresh(); this.charPanel.refresh(); };
         this.playerInput.potions = this.life;
         this.life.onItemGained = (id, count, source) => events.emit("itemGained", { id, count, source });
@@ -1110,6 +1125,7 @@ export class Game {
         this.homeCast?.destroy();
         this.homePanel?.destroy();
         this.craftPanel?.destroy();
+        this.gmGrants?.destroy();
         this.mountCast?.destroy();
         this.tamingHud?.destroy();
         this.mountRender?.destroy();

@@ -167,6 +167,13 @@ export class Crafting implements Persistent<CraftingSave> {
         }
     }
 
+    /** 直接给 n 个消耗品（GM 面板用，game/GmGrants）。不是正整数时不给；超过 MATERIAL_STACK_MAX 的部分丢弃 */
+    give(id: string, n: number) {
+        const c = posInt(n);
+        if (!id || c <= 0) return;
+        this.items[id] = Math.min(MATERIAL_STACK_MAX, this.consumableCount(id) + c);
+    }
+
     /** 用掉 n 个消耗品（以后的喝药 / 吃料理用）。不够或 n 不是正整数时不扣，返回 false */
     useConsumable(id: string, n = 1): boolean {
         const c = posInt(n);
