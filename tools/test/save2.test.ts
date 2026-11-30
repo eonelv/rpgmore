@@ -906,7 +906,7 @@ test("MiniGameStore：键不存在的 \"\" 和非字符串都转成 null", () =>
 
 test("小游戏存储 + LocalBackend：保存、读回、列表、备份都正常", async () => {
     const api = new FakeMiniStorage();
-    const b = await quiet(() => createSaveBackend({ wx: api }));
+    const b = await quiet(() => createSaveBackend("", { wx: api }));
     assert.equal(b.volatile, false);
     assert.equal(b.writable, true);
     const file = JSON.parse(makeSave(7)) as SaveFile;
@@ -924,7 +924,7 @@ test("小游戏存储写满（超出 10 MB）：创建时探测得到 writable=f
     const file = JSON.parse(makeSave(7)) as SaveFile;
     api.m.set(KEY0, JSON.stringify(file));
     api.m.set("filler", "x".repeat(64 * 1024 - JSON.stringify(file).length - KEY0.length - "filler".length));
-    const b = await quiet(() => createSaveBackend({ tt: api }));
+    const b = await quiet(() => createSaveBackend("", { tt: api }));
     assert.equal(b.writable, false);
     assert.equal(b.volatile, false);
     assert.deepEqual(await b.load(0), file);
@@ -945,7 +945,7 @@ test("小游戏存储创建时可写、之后写满：save 返回 ok:false（以
 });
 
 test("createSaveBackend：不在小游戏平台时用 LocalBackend 自动探测（Node 里降级为内存）", async () => {
-    const b = await quiet(() => createSaveBackend({}));
+    const b = await quiet(() => createSaveBackend("", {}));
     assert.ok(b instanceof LocalBackend);
     assert.equal(b.volatile, true);
 });

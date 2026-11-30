@@ -330,8 +330,19 @@ export interface KVStore {
     removeItem(key: string): void;
 }
 
-/** 本地存档的键前缀，完整键为 "rpgmore.save.<槽号>" */
+/**
+ * 本地存档的键前缀。完整键：没有账号时 "rpgmore.save.<槽号>"（旧格式）；有账号时 "rpgmore.save.<账号>.<槽号>"。
+ * 备份键在完整键后面加 ".bak.<stamp>"，所以也按账号分开
+ */
 export const LOCAL_KEY_PREFIX = "rpgmore.save.";
+
+/** 账号名的合法字符：字母、数字、下划线、减号，1~32 个。空串 = 不分账号（旧格式的键） */
+const ACCOUNT_RE = /^[A-Za-z0-9_-]{1,32}$/;
+
+/** 账号名是否合法（空串合法，表示不分账号） */
+export function validAccount(account: string): boolean {
+    return account === "" || ACCOUNT_RE.test(account);
+}
 
 /** 内存存储：localStorage 不可用时的降级（刷新页面即丢失） */
 export class MemoryStore implements KVStore {
@@ -412,10 +423,16 @@ export class LocalBackend implements SaveBackend {
      */
     readonly writable: boolean;
 
+    /** 账号（空串 = 不分账号，用旧格式的键） */
+    readonly account: string;
+
     /**
      * @param store 指定存储（测试用）；不传则自动探测，没有可读的存储时降级为内存
+     * @param account 账号：存档键带上账号，不同账号的存档和备份互不影响。不合法时抛异常（是代码里写错了，不是玩家数据）
      */
-    constructor(store?: KVStore) {
+    constructor(store?: KVStore, account = "") {
+        if (!validAccount(account)) throw new Error(`账号名不合法："${account}"（只能用字母、数字、_、-，1~32 个）`);
+        this.account = account;
         const found = store ? { store, writable: canWrite(store) } : detectStore();
         this.volatile = !found;
         this.store = found ? found.store : new MemoryStore();
@@ -425,7 +442,7 @@ export class LocalBackend implements SaveBackend {
     }
 
     private key(slot: number): string {
-        return LOCAL_KEY_PREFIX + slot;
+        return LOCAL_KEY_PREFIX + (this.account ? this.account + "." : "") + slot;
     }
 
     private validSlot(slot: number): boolean {
@@ -548,6 +565,29 @@ export class LocalBackend implements SaveBackend {
         } catch (e) {
             return Promise.resolve({ ok: false, key: null, error: `写入备份失败：${e}` });
         }
+    }
+
+    /**
+     * 继承旧存档（加账号之前、不带账号的键 "rpgmore.save.<槽号>"）：本账号某个槽还没有存档、旧键有内容时，把旧内容复制过来。
+     * 只复制主存档，不复制备份；旧键不删（换回不带账号的版本也还能读）。没有账号（account 为空）时什么都不做。
+     * 返回复制了几个槽。读写出错时跳过那个槽
+     */
+    migrateLegacySaves(): number {
+        if (!this.account) return 0;
+        let n = 0;
+        for (let slot = 0; slot < SLOT_COUNT; slot++) {
+            try {
+                if (this.store.getItem(this.key(slot))) continue;
+                const old = this.store.getItem(LOCAL_KEY_PREFIX + slot);
+                if (!old) continue;
+                this.store.setItem(this.key(slot), old);
+                n++;
+            } catch (e) {
+                console.warn(`[Save] 继承旧存档（槽 ${slot}）失败：`, e);
+            }
+        }
+        if (n > 0) console.log(`[Save] 账号 ${this.account} 继承了 ${n} 个旧存档`);
+        return n;
     }
 
     list(): Promise<SaveMeta[]> {

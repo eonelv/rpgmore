@@ -30,6 +30,7 @@ import { QUEST_ITEM_SOURCE } from "./data/Quests";
 import { DIALOGS } from "./data/Dialogs";
 import { materialDef } from "./data/Materials";
 import { createSaveBackend } from "./core/MiniGameBackend";
+import { ACCOUNT, LEGACY_ACCOUNT } from "./data/Account";
 import { SaveManager } from "./core/Save";
 import { SpawnCollector } from "./editor/SpawnCollector";
 import { BossCollector } from "./editor/BossCollector";
@@ -279,6 +280,7 @@ export class Game {
     private cellEdits: CellEdits;
     private unregisterTime: () => void = () => { };
     private unregisterSkip: () => void = () => { };
+    private unregisterAccount: () => void = () => { };
     private unregisterArea: () => void = () => { };
     private unregisterDayNight: () => void = () => { };
     /** 跳过时间开关是否开着（计划修订 #93 ④） */
@@ -924,8 +926,11 @@ export class Game {
         let skipTime = false;
         this.unregisterSkip = registerToggle("跳过时间", () => skipTime, v => { skipTime = v; });
         this.skipTimeOn = () => skipTime;
-        // 后端：浏览器 / IDE 用 localStorage，微信、抖音小游戏用平台存储（2.4）
-        this.autoSave = new AutoSave(this.saves, createSaveBackend());
+        // 后端：浏览器 / IDE 用 localStorage，微信、抖音小游戏用平台存储（2.4）。存档按账号分开（data/Account 的 ACCOUNT，改它就是新账号）
+        const backend = createSaveBackend(ACCOUNT);
+        if (ACCOUNT === LEGACY_ACCOUNT) backend.migrateLegacySaves();   // 加账号之前的旧存档归到 default
+        this.unregisterAccount = registerReadout("账号", () => ACCOUNT);
+        this.autoSave = new AutoSave(this.saves, backend);
         this.saveNotices = new SaveNotices(this.autoSave, text => this.toast.event(text));
         await this.autoSave.start();
         if (this.destroyed) return;
@@ -1099,6 +1104,7 @@ export class Game {
         this.autoSave?.destroy();
         this.unregisterTime();
         this.unregisterSkip();
+        this.unregisterAccount();
         this.unregisterArea();
         this.unregisterDayNight();
         this.dayNight?.destroy();

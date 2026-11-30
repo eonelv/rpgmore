@@ -93,11 +93,12 @@ export class MiniGameStore implements KVStore {
 
 /**
  * 组装根用的后端选择：小游戏平台用 MiniGameStore + LocalBackend，其余（浏览器、IDE 预览）用 LocalBackend 自动探测。
+ * @param account 账号（存档按账号分开，见 core/Save 的 LOCAL_KEY_PREFIX）；空串 = 旧格式的键
  * @param g 全局对象（测试用），默认取运行时的 wx、tt
  */
-export function createSaveBackend(g?: MiniGameGlobals): LocalBackend {
+export function createSaveBackend(account = "", g?: MiniGameGlobals): LocalBackend {
     const p = detectMiniGame(g);
-    if (!p) return new LocalBackend();
+    if (!p) return new LocalBackend(undefined, account);
     console.log(`[Save] 小游戏平台（${p.name}），使用平台存储接口`);
-    return new LocalBackend(new MiniGameStore(p.api));
+    return new LocalBackend(new MiniGameStore(p.api), account);
 }
