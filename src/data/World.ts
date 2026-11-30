@@ -308,6 +308,14 @@ export const RESOURCE_AREAS: Readonly<Record<string, { readonly herb: string; re
     赤枫丘: { herb: "daisy", ore: "copper", chestMats: ["maple", "daisy", "copper", "boarBristle"] },
 };
 
+/**
+ * 砍树得木材（设计 10 §2"木材：砍树，所有有树的地方"；阶段 4 补上，原来砍树不给东西，橡木只有宝箱偶尔掉，家园建不起来）。
+ * 区域 → 木材 id；表里没有的区域砍树不给木材。只算树（Cell.Tree → 树桩），砍灌木不给
+ */
+export const CHOP_WOOD: Readonly<Record<string, string>> = { 长风原: "oak", 赤枫丘: "maple" };
+/** 砍倒一棵树给几个木材 */
+export const CHOP_WOOD_YIELD = 2;
+
 /** 稀有素材点（editor/ResourcePoint.toInfo、tools/levelCheck 读 Scene.ls 都给这个） */
 export interface RarePointInfo {
     id: string;

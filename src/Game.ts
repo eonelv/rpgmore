@@ -125,6 +125,7 @@ import { HomeRender } from "./world/HomeRender";
 import { HomePanel } from "./ui/panels/HomePanel";
 import { Crafting } from "./game/items/Crafting";
 import { GmGrants } from "./game/GmGrants";
+import { ChopWood } from "./game/world/ChopWood";
 import { CraftPanel } from "./ui/panels/CraftPanel";
 import { Mount } from "./game/actors/Mount";
 import { Taming } from "./game/actors/Taming";
@@ -206,6 +207,8 @@ export class Game {
     private craftPanel: CraftPanel;
     /** GM 面板的获取资源按钮（金币、素材、经验、装备等） */
     private gmGrants: GmGrants | null = null;
+    /** 砍树得木材（阶段 4 补） */
+    private chopWood: ChopWood | null = null;
     /** 坐骑（4.7，存档 "mounts"）：召唤、骑乘、下马；野生马群和驯服；画面和驯服界面 */
     private mount: Mount;
     private taming: Taming;
@@ -507,6 +510,14 @@ export class Game {
             if (n > 0) { this.toast.pickup(id, name, n); events.emit("itemGained", { id, count: n, source: "gather" }); }
             if (lost > 0) this.toast.pickupText(`${name}已满（上限 999），多出的已丢弃`);
         };
+        // 砍树得木材（设计 10 §2）：和采集一样进背包、出拾取提示、发 itemGained（收集任务计数）
+        this.chopWood = new ChopWood({
+            give: (id, n) => {
+                const lost = this.inventory.addMaterial(id, n);
+                const p = this.player.pos;
+                if (this.resources.onGathered) this.resources.onGathered(id, n - lost, lost, "herb", p.x, p.z);   // 和采集同一套提示、itemGained（组装根的 onGathered 不看 kind）
+            },
+        });
         // 首领掉落（计划修订 #99）：控制器掷好结果，Loot 只负责生成掉落物
         this.bosses.onDrop = (_id, r, x, z) => { this.loot.dropResult(r, x, z); };
         // 生存循环（1.7）：死亡时取消寻路和砍树目标；复活在出生点，先同步建好周围的块（复活点可能离死亡地点很远）
@@ -1133,6 +1144,7 @@ export class Game {
         this.homePanel?.destroy();
         this.craftPanel?.destroy();
         this.gmGrants?.destroy();
+        this.chopWood?.destroy();
         this.mountCast?.destroy();
         this.tamingHud?.destroy();
         this.mountRender?.destroy();
