@@ -32,9 +32,32 @@ const DEBUG_LAYERS: [InputAction, TerrainLayer[], string][] = [
 const W = 96, H = 44, GAP = 8;
 /** 面板离屏幕左边、下边的距离（像素） */
 const MARGIN = 10;
+/** 入口按钮宽（像素） */
+const ENTRY_W = 56;
+/** 展开面板的内边距（像素） */
+const PAD = 8;
+
+/**
+ * 展开面板里按钮的排法（纯函数，测试用）：从左到右排，一行放不下换行；返回每个按钮相对面板左上角的位置和面板大小。
+ * maxWidth = 面板最多多宽（舞台宽 − 两边边距）
+ */
+export function gmGrid(count: number, maxWidth: number): { cols: number; rows: number; w: number; h: number; at: (i: number) => { x: number; y: number } } {
+    const cols = Math.max(1, Math.min(count, Math.floor((maxWidth - 2 * PAD + GAP) / (W + GAP))));
+    const rows = Math.max(1, Math.ceil(count / cols));
+    return {
+        cols, rows,
+        w: 2 * PAD + cols * (W + GAP) - GAP,
+        h: 2 * PAD + rows * (H + GAP) - GAP,
+        at: i => ({ x: PAD + (i % cols) * (W + GAP), y: PAD + Math.floor(i / cols) * (H + GAP) }),
+    };
+}
 
 export class RenderDebugPanel {
+    /** 根节点：入口按钮 + 展开面板（hitTestPoint 只看看得见的部分） */
     private panel = new Laya.Sprite();
+    private entry = new Laya.Text();
+    private sheet = new Laya.Sprite();
+    private expanded = false;
     private buttons: { text: Laya.Text; on: () => boolean }[] = [];
     /** 当前按钮对应的开关（toggles() 的快照），用来判断要不要重建 */
     private built: DebugToggle[] = null;
@@ -64,15 +87,43 @@ export class RenderDebugPanel {
         this.unregister.push(registerToggle("天气粒子", () => weather.particlesOn, v => { weather.particlesOn = v; }));
 
         this.panel.mouseEnabled = true;
+        const e = this.entry;
+        e.text = "GM";
+        e.fontSize = 18;
+        e.bold = true;
+        e.color = "#ffffff";
+        e.width = ENTRY_W; e.height = H;
+        e.align = "center"; e.valign = "middle";
+        e.mouseEnabled = true;
+        e.on(Laya.Event.MOUSE_DOWN, this, (ev: Laya.Event) => { ev.stopPropagation(); this.setExpanded(!this.expanded); });
+        this.panel.addChild(e);
+        this.sheet.mouseEnabled = true;
+        this.sheet.visible = false;
+        // 面板底色上的点击也吃掉（不寻路、不射击）
+        this.sheet.on(Laya.Event.MOUSE_DOWN, this, (ev: Laya.Event) => ev.stopPropagation());
+        this.panel.addChild(this.sheet);
         Laya.stage.addChild(this.panel);
         this.panel.zOrder = UI_Z.debugPanel;   // 1.8：图层顺序见 ui/Layers
-        Laya.stage.on(Laya.Event.RESIZE, this, this.place);
+        Laya.stage.on(Laya.Event.RESIZE, this, this.onResize);
+        this.place();
         this.refresh();
     }
 
     /** 舞台坐标 (x, y) 是否在面板上（触屏控件和点击寻路用来排除面板区域） */
     hitTestPoint(x: number, y: number): boolean {
-        return this.panel.hitTestPoint(x, y);
+        return this.entry.hitTestPoint(x, y) || (this.expanded && this.sheet.hitTestPoint(x, y));
+    }
+
+    /** 展开 / 收起开关面板 */
+    setExpanded(v: boolean) {
+        this.expanded = v;
+        this.sheet.visible = v;
+        if (v) this.refresh();
+        else this.paintEntry();
+    }
+
+    private paintEntry() {
+        this.entry.bgColor = this.expanded ? "#c08a2a" : "#3a3f4a";
     }
 
     destroy() {
@@ -87,31 +138,45 @@ export class RenderDebugPanel {
     private build() {
         const items = toggles();
         this.built = items.slice();
-        this.panel.destroyChildren();
+        this.sheet.destroyChildren();
         this.buttons = [];
+        const g = gmGrid(items.length, Laya.stage.width - 2 * MARGIN);
         items.forEach((it, i) => {
             const t = new Laya.Text();
             t.text = it.name;
-            t.fontSize = 18;
+            t.fontSize = it.name.length > 5 ? 14 : 18;   // "家园：回家冷却清零"之类的长名字缩小字号
+            t.wordWrap = true;
             t.color = "#ffffff";
             t.width = W; t.height = H;
             t.align = "center"; t.valign = "middle";
-            t.pos(i * (W + GAP), 0);
+            const p = g.at(i);
+            t.pos(p.x, p.y);
             t.mouseEnabled = true;
             t.on(Laya.Event.MOUSE_DOWN, this, (e: Laya.Event) => {
                 e.stopPropagation();
                 it.set(!it.get());
                 this.refresh();
             });
-            this.panel.addChild(t);
+            this.sheet.addChild(t);
             this.buttons.push({ text: t, on: it.get });
         });
-        this.panel.size(items.length * (W + GAP) - GAP, H);
+        this.sheet.size(g.w, g.h);
+        this.sheet.graphics.clear();
+        this.sheet.graphics.drawRect(0, 0, g.w, g.h, "rgba(20,24,30,0.85)");
         this.place();
     }
 
+    /** 入口按钮在左下角；展开面板贴在入口按钮上方、左对齐 */
     private place() {
         this.panel.pos(MARGIN, Laya.stage.height - H - MARGIN);
+        this.sheet.pos(0, -GAP - this.sheet.height);
+    }
+
+    /** 屏幕大小变了（转屏）：按新宽度重排按钮 */
+    private onResize() {
+        this.built = null;
+        this.place();
+        this.refresh();
     }
 
     /** 开关列表和上次建按钮时不同（增删或同名替换） */
@@ -124,6 +189,8 @@ export class RenderDebugPanel {
 
     /** 刷新按钮颜色；开关列表变了先重建 */
     private refresh() {
+        this.paintEntry();
+        if (!this.expanded) return;   // 收起时不建按钮（小键盘快捷键照样改开关，展开时再刷新颜色）
         if (this.changed()) this.build();
         for (const b of this.buttons) b.text.bgColor = b.on() ? "#2e8b3a" : "#555555";
     }
