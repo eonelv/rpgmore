@@ -366,3 +366,17 @@ test("接线：读档后收回读档前已刷出、但存档里还在计时的�
         assert.deepEqual(fromDen(mm).map(m => m.spawnSlot), [0, 1, 2]);
     } finally { events.offAll(owner); mm.destroy(); }
 }));
+
+test("SpawnTimers.cleared：刷怪点的怪全部被杀才算清空；复活后不算；不计时的刷怪点总是 false", () => {
+    const t = new SpawnTimers([{ id: "a", count: 2 }, { id: "dup", count: 1 }, { id: "dup", count: 1 }] as any);
+    assert.equal(t.cleared("a"), false);
+    t.killed("a", 0);
+    assert.equal(t.cleared("a"), false, "还剩 1 只");
+    t.killed("a", 1);
+    assert.equal(t.cleared("a"), true);
+    t.tick(10000);
+    assert.equal(t.cleared("a"), false, "复活了");
+    t.killed("dup", 0);
+    assert.equal(t.cleared("dup"), false);
+    assert.equal(t.cleared("nope"), false);
+});

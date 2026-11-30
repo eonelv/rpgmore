@@ -9,7 +9,7 @@
  *
  * 以后接服务器（计划 4.8、4.9）时账号改成登录得到，这个常量只留给本地测试。
  */
-export const ACCOUNT = "default";
+export const ACCOUNT: string = "LV001";
 
 /** 继承旧存档（不带账号的键）的账号 */
-export const LEGACY_ACCOUNT = "default";
+export const LEGACY_ACCOUNT: string = "default";

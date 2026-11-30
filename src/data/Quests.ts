@@ -57,6 +57,11 @@ export interface KillGoal {
     readonly kind?: string;
     readonly spawn?: string;
     readonly count: number;
+    /**
+     * 只给任务指引用：kind 目标优先指向这些刷怪点（还有活怪的里面最近的）；都清空了再按种类找最近的。
+     * 不影响计数（任何地方杀的同种怪都算）。例如 main1"赶走骚扰牧场的狼群"指向牧歌坪的两群狼，不指望乡坡下落单的 2 只
+     */
+    readonly guide?: readonly string[];
 }
 /** 到达：锁点 id（reachSpot）、小地名（每 REACH_CHECK_INTERVAL 秒按主角位置判断）、坐标 + 半径（米），三选一 */
 export interface ReachGoal {
@@ -147,7 +152,7 @@ export const QUESTS: QuestTable = {
             { text: "去山下的十里亭驿", goal: { type: "reach", place: "十里亭" } },
             { text: "和驿丞说说话", goal: { type: "talk", npc: "postmaster" } },
             { text: "找牧场主问问狼群的事", goal: { type: "talk", npc: "rancher", dialog: "rancher_main1" } },
-            { text: "赶走骚扰牧场的狼群（狼）", goal: { type: "kill", kind: "wolf", count: 6 } },
+            { text: "赶走骚扰牧场的狼群（狼）", goal: { type: "kill", kind: "wolf", count: 6, guide: ["muge_wolves_a", "muge_wolves_b"] } },
             { text: "去风车岗找狼群的头领", goal: { type: "reach", place: "风车岗" } },
             { text: "打败裂风狼王", goal: { type: "boss", boss: BOSS_GALE_WOLF_KING } },
             { text: "回十里亭驿告诉驿丞", goal: { type: "talk", npc: "postmaster", dialog: "postmaster_main1_done" } },

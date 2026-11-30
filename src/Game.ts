@@ -728,6 +728,7 @@ export class Game {
         // 任务指引（3.16）：目标位置只在任务变化、读档后重算，距离每帧算
         this.guide = new QuestGuide({
             quests: this.quests, npcs: npcSpawns, lairs, spot: id => locks.byId(id), spawns: this.spawns.all,
+            spawnCleared: id => this.monsters.timers.cleared(id),   // 杀光的刷怪点不再指（main1"赶走狼群"打完一群后指向下一群）
         });
         this.minimap.quests = this.guide;
         this.minimap.setLandmarks(

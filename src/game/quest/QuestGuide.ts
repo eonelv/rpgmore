@@ -5,7 +5,7 @@
  * 做三件事：
  * 1. 把"每条追踪任务的当前步骤"换算成世界位置（GuideTarget），给小地图、大地图画感叹号，给任务栏算距离：
  *    talk → NPC 站位；boss → 巢穴中心；reach.spot → 锁点中心；reach.place → 小地名格子中心（world/Areas 的 placeCenter）；
- *    reach 坐标 → 那个坐标；kill.spawn → 该刷怪点；kill.kind → 离主角最近的该种类刷怪点；
+ *    reach 坐标 → 那个坐标；kill.spawn → 该刷怪点；kill.kind → 离主角最近的该种类刷怪点（先看 guide 列的；杀光、等复活的跳过）；
  *    use、collect → 没有固定位置（has = false，地图不画、任务栏不显示距离）。
  *    引用的 NPC、巢穴、锁点、刷怪点在场景里找不到时也是 has = false。
  * 2. NPC 头顶感叹号：npcMark(npcId) 返回 "main"（金色）、"area"（银色）或 null。规则见 npcMark 的注释。
@@ -43,6 +43,11 @@ export interface QuestGuideOptions {
     spot: (id: string) => GuidePoint | null;
     /** 刷怪点（SpawnRegistry.all，SpawnInfo 满足） */
     spawns: readonly { readonly id: string; readonly kind: string; readonly x: number; readonly z: number }[];
+    /**
+     * 刷怪点的怪已经全部被杀、还在等复活（SpawnTimers.cleared 满足）。kill.kind 挑最近的刷怪点时跳过这些；
+     * 同种类的刷怪点全部清空时仍然指向最近的那个（等它复活）。不传 = 不跳过
+     */
+    spawnCleared?: (id: string) => boolean;
     /** 小地名 → 格子中心，默认 world/Areas 的 placeCenter（测试注入） */
     place?: (name: string) => GuidePoint | null;
     /** 任务表、对话表、NPC 表，默认 data/ 里的（测试注入） */
@@ -231,13 +236,20 @@ export class QuestGuide {
 
     private pointFor(g: QuestGoal, px: number, pz: number): GuidePoint | null {
         if (g.type === "kill" && g.spawn === undefined && g.kind !== undefined) {
-            let best: GuidePoint | null = null, bestD = Infinity;
-            for (const s of this.o.spawns) {
-                if (s.kind !== g.kind) continue;
-                const d = (s.x - px) * (s.x - px) + (s.z - pz) * (s.z - pz);
-                if (d < bestD) { bestD = d; best = s; }
-            }
-            return best;
+            // 顺序：guide 列的刷怪点里还有活怪的最近一个 → 同种类还有活怪的最近一个 → 同种类最近的一个（全清空了，等复活）
+            const cleared = this.o.spawnCleared;
+            const pick = (ok: (s: { id: string; kind: string }) => boolean): GuidePoint | null => {
+                let best: GuidePoint | null = null, bestD = Infinity;
+                for (const s of this.o.spawns) {
+                    if (s.kind !== g.kind || !ok(s)) continue;
+                    const d = (s.x - px) * (s.x - px) + (s.z - pz) * (s.z - pz);
+                    if (d < bestD) { bestD = d; best = s; }
+                }
+                return best;
+            };
+            const alive = (s: { id: string }) => !cleared || !cleared(s.id);
+            const pref = g.guide;
+            return (pref && pref.length ? pick(s => pref.indexOf(s.id) >= 0 && alive(s)) : null) || pick(alive) || pick(() => true);
         }
         return goalPoint(g, this.o);
     }

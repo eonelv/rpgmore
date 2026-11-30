@@ -367,3 +367,47 @@ async function withLaya3D(fn: (stage: any, made: () => number) => Promise<void>)
     };
     try { await fn(null, () => count); } finally { if (old === undefined) delete g.Laya; else g.Laya = old; }
 }
+
+// ───────── 杀光的刷怪点不再指；guide 优先（main1"赶走狼群"打完一群后不知道去哪） ─────────
+
+test("QuestGuide：kill.kind 跳过已经杀光的刷怪点，指向下一个还有怪的；全清空时退回最近的", () => {
+    const table: QuestTable = { m: q("m", "main", [{ text: "", goal: { type: "kill", kind: "wolf", count: 6 } }]) };
+    const f = fakeSource(table);
+    f.set("m", "active", 0);
+    const cleared = new Set<string>();
+    const g = new QuestGuide({ ...WORLD, quests: f.src, table, dialogs: {}, npcDefs: {}, spawnCleared: id => cleared.has(id) });
+    g.refresh(0, 0);
+    assert.deepEqual([g.targets[0].x, g.targets[0].z], [90, 40], "最近的 den");
+    cleared.add("den");
+    g.refresh(0, 0);
+    assert.deepEqual([g.targets[0].x, g.targets[0].z], [-170, 270], "den 杀光了，指向 muge");
+    cleared.add("muge");
+    g.refresh(0, 0);
+    assert.deepEqual([g.targets[0].x, g.targets[0].z], [90, 40], "都杀光了：最近的（等复活）");
+});
+
+test("QuestGuide：kill.guide 列的刷怪点优先（即使别的同种刷怪点更近）；guide 里的都杀光后按种类找", () => {
+    const table: QuestTable = { m: q("m", "main", [{ text: "", goal: { type: "kill", kind: "wolf", count: 6, guide: ["muge"] } }]) };
+    const f = fakeSource(table);
+    f.set("m", "active", 0);
+    const cleared = new Set<string>();
+    const g = new QuestGuide({ ...WORLD, quests: f.src, table, dialogs: {}, npcDefs: {}, spawnCleared: id => cleared.has(id) });
+    g.refresh(0, 0);
+    assert.deepEqual([g.targets[0].x, g.targets[0].z], [-170, 270], "den 更近，但 guide 指定 muge");
+    cleared.add("muge");
+    g.refresh(0, 0);
+    assert.deepEqual([g.targets[0].x, g.targets[0].z], [90, 40]);
+});
+
+test("main1 赶走狼群：guide 指向牧歌坪两群狼，两群合计够 6 只，刷怪点在场景里", () => {
+    const goal = QUESTS.main1.steps[3].goal as { type: string; kind: string; count: number; guide: string[] };
+    assert.deepEqual(goal.guide, ["muge_wolves_a", "muge_wolves_b"]);
+    const spawns = parseLevel(readFileSync(SCENE_FILE, "utf8")).spawns;
+    let n = 0;
+    for (const id of goal.guide) {
+        const s = spawns.find(x => x.id === id);
+        assert.ok(s && s.kind === goal.kind, id);
+        n += s!.count;
+    }
+    assert.ok(n >= goal.count, `两群共 ${n} 只`);
+});

@@ -100,6 +100,12 @@ export class SpawnTimers implements Persistent<SpawnTimersSave> {
         return e !== undefined && e.killed.has(slot);
     }
 
+    /** 这个刷怪点的怪全部被杀、还没复活（任务指引跳过它，game/quest/QuestGuide）。不计时的刷怪点总是 false */
+    cleared(spawnId: string): boolean {
+        const e = this.entries.get(spawnId), n = this.known.get(spawnId);
+        return e !== undefined && n !== undefined && e.killed.size >= n;
+    }
+
     /** 离这个刷怪点复活还有多少秒；没在计时返回 0（DEBUG、测试） */
     remaining(spawnId: string): number {
         const e = this.entries.get(spawnId);
