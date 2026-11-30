@@ -154,6 +154,20 @@ export class Player extends Mover {
         this.syncNode();
     }
 
+    /** 骑乘时模型抬高多少米（4.7，组装根上马时设 MOUNT_RIDE_HEIGHT、下马设 0）。只影响画面，不影响 centerY 和命中 */
+    rideLift = 0;
+    private liftTmp = new Laya.Vector3();
+
+    syncNode() {
+        super.syncNode();
+        // Mover 的构造函数里就会调 syncNode，那时本类的字段还没初始化（rideLift、liftTmp 是 undefined），所以用真值判断
+        if (this.rideLift && this.liftTmp) {
+            const t = this.node.transform, p = t.position;
+            this.liftTmp.setValue(p.x, p.y + this.rideLift, p.z);
+            t.position = this.liftTmp;
+        }
+    }
+
     /** 死亡中不能自由移动（WASD、摇杆、翻滚位移都走这里） */
     moveFree(dx: number, dz: number) {
         if (this._dead) return;
@@ -381,6 +395,6 @@ export class Player extends Mover {
     /** 箭离弦的世界坐标 */
     muzzle(out: Laya.Vector3) {
         const m = ArcherModel.MUZZLE, c = Math.cos(this.heading), s = Math.sin(this.heading);
-        out.setValue(this.pos.x + m[0] * c + m[2] * s, groundY(this.pos.x, this.pos.z) + m[1], this.pos.z - m[0] * s + m[2] * c);
+        out.setValue(this.pos.x + m[0] * c + m[2] * s, groundY(this.pos.x, this.pos.z) + m[1] + (this.rideLift || 0), this.pos.z - m[0] * s + m[2] * c);
     }
 }

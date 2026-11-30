@@ -25,12 +25,20 @@ export class PlayerMovement {
     onManualMove: () => void = () => { };
     /** 移动速度的额外倍数（4.2：暴风雪 −15%），组装根注入、每帧现读；不设时为 1 */
     speedMul: (() => number) | null = null;
+    /**
+     * 冲刺参数（4.7：骑马时速度 ×1.4、每秒 8 灵息，设计 06 §3）：组装根注入 mount.sprint()，每帧现读；不设或返回 null 时用步行的
+     * （SPRINT_SPEED_MUL、SPRINT_STAMINA_RATE）
+     */
+    sprintParams: (() => { mul: number; rate: number } | null) | null = null;
     /** 这一帧在冲刺（HUD、DEBUG 用） */
     sprinting = false;
     private move: MoveInput = { x: 0, z: 0, k: 1 };
 
     constructor(private player: Player, private input: InputMap, private camera: CameraRig,
         private navigator: PlayerNavigator) { }
+
+    private sprintRate(): number { const s = this.sprintParams ? this.sprintParams() : null; return s ? s.rate : SPRINT_STAMINA_RATE; }
+    private sprintMul(): number { const s = this.sprintParams ? this.sprintParams() : null; return s ? s.mul : SPRINT_SPEED_MUL; }
 
     update(dt: number) {
         const p = this.player;
@@ -63,8 +71,8 @@ export class PlayerMovement {
             if (p.path.length || p.pending) this.navigator.cancel();
             let mul = speedK * (this.speedMul ? this.speedMul() : 1);
             if (p.charging) mul *= CHARGE_MOVE_MUL;
-            else if (this.input.held("sprint") && p.stamina.drain(SPRINT_STAMINA_RATE * dt) > 0) {
-                mul *= SPRINT_SPEED_MUL;
+            else if (this.input.held("sprint") && p.stamina.drain(this.sprintRate() * dt) > 0) {
+                mul *= this.sprintMul();
                 this.sprinting = true;
             }
             const len = Math.sqrt(mx * mx + mz * mz);

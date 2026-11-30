@@ -11,7 +11,7 @@ import type { InputAction, InputBindings } from "../core/InputMap";
 
 /** 触屏按钮 id：右下角操作区（TOUCH_BUTTONS）和右上角小地图下方（TOP_RIGHT_BUTTONS）两组（位置和外观在 ui/TouchControls） */
 export type TouchButtonId = "attack" | "chop" | "far" | "peak" | "dodge" | "potion" | "bag" | "character"
-    | "skill1" | "skill2" | "skill3";
+    | "skill1" | "skill2" | "skill3" | "mount";
 
 /** 一个触屏按钮：按下触发的动作、按钮 id、按钮上的文字 */
 export interface TouchButtonDef {
@@ -82,6 +82,7 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "skill2", keys: ["NUMBER_2"] },
         { action: "skill3", keys: ["NUMBER_3"] },
         { action: "potion", keys: ["F"] },            // 喝药（1.7）
+        { action: "mount", keys: ["X"] },             // 召唤 / 收起坐骑（4.7，设计 19 §2.1）
         { action: "map", keys: ["M"] },
         { action: "bag", keys: ["I"] },               // 背包面板（2.7a，设计 19 §2.1）
         { action: "character", keys: ["C"] },         // 角色面板（2.7a）

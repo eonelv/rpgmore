@@ -23,6 +23,7 @@
  * - update(dt) 里推进技能冷却（gdt）
  */
 // 自动瞄准距离 ATTACK_RANGE 是玩法数值，0.4 移到 data/Player.ts
+import { MOUNT_ATTACK_MUL } from "../../data/Mounts";
 import { registerReadout } from "../../core/Debug";
 import { ATTACK_RANGE } from "../../data/Player";
 import { SLOW_MO_SCALE, SLOW_MO_TIME } from "../../data/Feedback";
@@ -73,6 +74,11 @@ export class PlayerCombat {
     level: () => number = () => 1;
     /** 冷却缩减（比例，3.5，现读）。组装根设成 () => 当前属性.cdr；默认 0 */
     cdr: () => number = () => 0;
+    /**
+     * 骑乘中（4.7，设计 06 §4，现读）：普攻伤害 × MOUNT_ATTACK_MUL（0.7），不能蓄力（蓄力键按普攻处理）、不能放技能、不能翻滚。
+     * 组装根设成 () => mount.riding；默认不骑
+     */
+    riding: () => boolean = () => false;
     /** 技能栏（3.5）：HUD 读它（ui/SkillBarHud 的 SkillBarView）；回调 onCast、onArrowFired 由组装根接 */
     readonly skills: SkillSystem;
     /** 当前元素（"none" = 无元素），用 cycleElement 切换 */
@@ -126,6 +132,7 @@ export class PlayerCombat {
 
     /** 蓄力键按下（K / 手机攻击键）：和 attack 一样停下、选目标、转身，然后开始蓄力。返回是否开始了 */
     beginCharge(): boolean {
+        if (this.riding()) return this.attack();   // 骑乘中不能蓄力：按普攻
         if (!this.prepare()) return false;
         this.player.startCharge();
         this.onBowDraw();
@@ -168,6 +175,7 @@ export class PlayerCombat {
      * 能放时先取消蓄力和普攻（不放箭）、调 onAttack（取消砍树），再释放
      */
     castSkill(slot: number): CastBlock {
+        if (this.riding()) return "busy";   // 骑乘中不能放技能（4.7）
         const r = this.skills.check(slot);
         if (r !== "ok") return r;
         this.onAttack();
@@ -178,6 +186,7 @@ export class PlayerCombat {
 
     /** 翻滚键：有移动输入时按移动方向，否则朝面向（规则见 Player.requestDodge） */
     dodge() {
+        if (this.riding()) return;   // 骑乘中不能翻滚（4.7）
         this.player.requestDodge();
     }
 
@@ -218,6 +227,7 @@ export class PlayerCombat {
         this.faceTarget();
         p.muzzle(this.muzzle);
         const shot = shotElement(this._element, p.fillShot(this.shot));
+        if (this.riding()) shot.skillMul *= MOUNT_ATTACK_MUL;
         const t = this.atkTarget && !this.atkTarget.dead ? this.atkTarget : null;
         if (t) this.arrows.fire(this.muzzle, t.pos.x, t.centerY, t.pos.z, t, shot);
         else {

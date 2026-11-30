@@ -124,6 +124,14 @@ import { HomeRender } from "./world/HomeRender";
 import { HomePanel } from "./ui/panels/HomePanel";
 import { Crafting } from "./game/items/Crafting";
 import { CraftPanel } from "./ui/panels/CraftPanel";
+import { Mount } from "./game/actors/Mount";
+import { Taming } from "./game/actors/Taming";
+import { MountRender } from "./world/MountRender";
+import { TamingHud, tamingLayout } from "./ui/TamingHud";
+import {
+    HORSE, HORSE_HERD_X, HORSE_HERD_Z, MOUNT_AGGRO_MUL, MOUNT_RIDE_HEIGHT, dismountText, mountToggleText, tameEndText, tameStartText,
+} from "./data/Mounts";
+import { PLAYER_SPEED } from "./data/Player";
 import { SEED } from "./world/WorldConfig";
 import { groundY, setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
 import { TownRegistry } from "./world/Towns";
@@ -194,6 +202,13 @@ export class Game {
     /** 制作（4.6，存档 "crafting"）：工坊、营火配方；消耗品袋 */
     private crafting: Crafting;
     private craftPanel: CraftPanel;
+    /** 坐骑（4.7，存档 "mounts"）：召唤、骑乘、下马；野生马群和驯服；画面和驯服界面 */
+    private mount: Mount;
+    private taming: Taming;
+    private mountRender: MountRender;
+    private mountCast: CastBar;
+    private tamingHud: TamingHud;
+    private readonly tameMove = { x: 0, z: 0, k: 1 };
     /** 读档后同步天气时为 true：这次变化不出提示 */
     private weatherSilent = false;
     private chunks: ChunkManager;
@@ -367,6 +382,20 @@ export class Game {
             inCombat: () => !this.life.outOfCombat,
             blocked: () => (!!this.dlg && this.dlg.open) || Panel.anyOpen || this.timeScale.paused,
         });
+        // 坐骑（4.7）：战斗、倒地、钓鱼、驯服用闭包现读（life、taming 后面才建）
+        this.mount = new Mount({
+            pos: this.player.pos, kindAt: (gx, gz) => this.nav.kind(gx, gz), inCombat: () => !this.life.outOfCombat,
+            busy: () => this.player.dead || this.life.downed || this.fishing.active || (!!this.taming && this.taming.active),
+        });
+        this.taming = new Taming({
+            pos: this.player.pos, center: { x: HORSE_HERD_X, z: HORSE_HERD_Z }, def: HORSE,
+            walkable: (x, z) => this.nav.walkableWorld(x, z), stamina: this.player.stamina, inCombat: () => !this.life.outOfCombat,
+            unlocked: () => this.bosses.records.defeated(HORSE.boss), hasStable: () => this.home.level("stable") > 0,
+            owned: () => this.mount.has(HORSE.id),
+            busy: () => this.mount.riding || this.mount.summoning || this.player.dead || this.life.downed || this.fishing.active || Panel.anyOpen,
+            seed: SEED + 4707,
+        });
+        this.mountRender = new MountRender(scene, HORSE);
         this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
         // 先按出生点的地貌和时段设好雾和环境光（不做时间过渡）
         this.dayNight.update(this.player.pos.x, this.player.centerY, this.player.pos.z);
@@ -404,9 +433,12 @@ export class Game {
 
         // 玩法控制器
         this.combat = new PlayerCombat(this.player, this.monsters, this.arrows, this.navigator);
+        // 骑乘普攻 ×0.7，不能蓄力、技能、翻滚（4.7）；驯服中同样不能翻滚、放技能（普攻在帧循环里整个跳过）
+        this.combat.riding = () => this.mount.riding || this.taming.active;
         this.travel = new DebugTravel(this.player, this.navigator);
         this.movement = new PlayerMovement(this.player, this.input, this.cameraRig, this.navigator);
         this.movement.speedMul = this.weatherState.moveSpeedMul;
+        this.movement.sprintParams = () => this.mount.sprint();   // 骑马冲刺 ×1.4、每秒 8 灵息（4.7）
         this.playerInput = new PlayerInput(this.input, this.cameraRig, this.navigator, this.chop, this.combat,
             this.travel, this.minimap, blocked);
         // 砍树目标在另外寻路、直接移动、开始拉弓时清空（和原来的清空时机一样）
@@ -437,7 +469,8 @@ export class Game {
         this.rules.critBonus = this.dayNight.critBonus;
         // 天气对战斗（4.2）：元素增伤加进增伤合计、雾天仇恨距离 ×0.6、雨天燃烧减半；暴风雪移速 −15%
         this.rules.weatherBonus = this.weatherState.weatherBonus;
-        this.monsters.aggroMul = this.weatherState.aggroMul;
+        // 骑乘时仇恨距离再 ×0.7（4.7，设计 06 §4）
+        this.monsters.aggroMul = () => this.weatherState.aggroMul() * (this.mount.riding ? MOUNT_AGGRO_MUL : 1);
         this.status.burnDurationMul = this.weatherState.burnDurationMul;
         // 首领（3.6）：本体和召唤物通过 registerTarget 进 monsters.targets，箭、元素、命中反馈不用另接
         this.bosses = new BossController({
@@ -557,8 +590,15 @@ export class Game {
         // 观天石（4.2）：场景里摆的，靠近按 E 看本区域接下来 3 段天气
         const weatherStones = WeatherStoneCollector.collect(scene);
         this.input.bind("interact", this, () => {
+            if (this.taming.active) return;   // 驯服中交互键不做任何事（马可能跑到资源点、水边）
             const p = this.player.pos, what = interactNow();
-            if (what === "weatherStone") this.toast.event(this.weatherState.stoneForecast(p.x, p.z).text);
+            if (what === "tame") {
+                const r = this.taming.start();
+                const t = tameStartText(r, HORSE, this.taming.cooldown);
+                if (t) this.toast.event(t);
+                if (r === "ok") { this.navigator.cancel(); this.chop.cancel(); this.combat.cancelCharge(); this.playerInput.reset(); }
+            }
+            else if (what === "weatherStone") this.toast.event(this.weatherState.stoneForecast(p.x, p.z).text);
             else if (what === "resource") this.resources.interact(p.x, p.z);
             else if (what === "fish") this.fishing.press(p.x, p.z);
             else if (what === "home") {
@@ -569,8 +609,11 @@ export class Game {
             }
         });
         // 交互键优先级（3.9b、4.2、4.3）：NPC > 风铃石 > 观天石 > 资源点 > 砍树（Resources.interactPriority）
+        // 驯马（4.7）：野马在交互范围内、没在钓鱼和对话、旁边没有 NPC 时，交互键给驯马（野马群附近没有 NPC 和建筑）。
+        // 已经有马、骑着马、召唤中（check 返回 owned / busy / far）时让给后面的动作（采集、钓鱼、砍树），不占键
         const interactNow = () => {
             const p = this.player.pos;
+            if (!this.dlg.open && !this.fishing.active && !this.npcs.nearest && this.tameUsable(p.x, p.z)) return "tame" as const;
             return withHome(interactPriority({
                 dialogOpen: this.dlg.open, nearNpc: !!this.npcs.nearest,
                 nearWaystone: this.waystones.nearestInRange(p.x, p.z) >= 0,
@@ -589,7 +632,7 @@ export class Game {
             if (what === "waystone") { this.waystones.interact(); return true; }
             // 观天石、资源点：按住时占住交互键（不砍树），动作只在按下的那一下做（见下面 bind("interact")），
             // 否则按住 E 会每帧采一株、把附近的草药一扫而空。采完 0.4 秒内（holding）也占住，免得紧接着砍旁边的树
-            if (what === "weatherStone" || what === "resource" || what === "fish" || what === "home") return true;
+            if (what === "weatherStone" || what === "resource" || what === "fish" || what === "home" || what === "tame") return true;
             // 采完 0.4 秒内也占住（不砍旁边的树），但旁边有 NPC 时照常交谈（第 2 次复核建议 3）
             if (what !== "talk" || !n) return this.resources.holding;
             const override = this.quests.dialogFor(n.def.id);
@@ -658,6 +701,7 @@ export class Game {
         this.saves.register(this.resources);
         this.saves.register(this.home);
         this.saves.register(this.crafting);
+        this.saves.register(this.mount);
         // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
         const inset = RenderDebugPanel.reservedHeight();
         this.tracker = new QuestTracker(this.quests, !!this.touch, inset);
@@ -758,6 +802,31 @@ export class Game {
         this.major = new MajorBanner(() => majorLayout(W(), H(), touch, inset));
         this.castBar = new CastBar(this.waystones, () => castBarLayout(W(), H(), touch, inset));
         this.homeCast = new CastBar(this.home, () => castBarLayout(W(), H(), touch, inset));
+        // 坐骑（4.7）：召唤读条、驯服界面；X 键 / 坐骑按钮召唤或下马
+        this.mountCast = new CastBar(this.mount, () => castBarLayout(W(), H(), touch, inset), "召唤坐骑…");
+        this.tamingHud = new TamingHud(this.taming, () => tamingLayout(W(), H(), touch, inset), touch);
+        this.input.bind("mount", this, () => {
+            const r = this.mount.toggle();
+            if (r === "summon") { this.navigator.cancel(); this.chop.cancel(); this.combat.cancelCharge(); }
+            if (r !== "summon" && r !== "dismount") this.toast.event(mountToggleText(r, r === "knocked" ? this.mount.knockLock : this.mount.cooldown));
+        });
+        this.mount.onDismounted = reason => {
+            const t = dismountText(reason);
+            if (t && reason !== "key") this.toast.event(t);
+        };
+        this.mount.onTamed = () => events.emit("saveRequested", { reason: "tamed" });
+        this.taming.onTamed = (id, coat) => {
+            this.mount.tame(id, coat);
+            this.mount.ride(id);   // 驯服成功直接骑着
+            this.toast.event(tameEndText("ok", HORSE, HORSE.coats[coat]?.name ?? ""));
+        };
+        // 驯服结束：取消驯服中点地图、DEBUG 传送设下的路径（不然结束后主角会自己走开）
+        this.taming.onEnded = r => { this.navigator.cancel(); if (r !== "ok") this.toast.event(tameEndText(r)); };
+        // 受伤：召唤中打断、骑着时一次超过上限 10% 撞下、驯服中被甩下
+        events.on("playerHurt", this, e => {
+            this.mount.onHurt(e.dmg, this.player.maxHp);
+            if (e.dmg > 0) this.taming.interrupt("hurt");
+        });
         this.fishingHud = new FishingHud({ view: this.fishing, layout: () => fishingLayout(W(), H(), touch, inset), touch, assets: this.uiAssets });
         this.fishing.onCaught = (id, got, lost) => {
             const name = materialDef(id)?.name ?? fishDef(id)?.name ?? id;
@@ -898,9 +967,29 @@ export class Game {
         ts.tick(dt);
         const gdt = ts.scaled(dt), edt = ts.scaledEnemy(dt);
         const p = this.player;
-        this.movement.update(gdt);
-        this.chop.update(gdt);
-        this.playerInput.update();
+        // 坐骑（4.7）：速度 = 坐骑速度 × 地形系数（没骑时步行）；驯服中主角跟着马走，不读移动
+        p.speed = this.mount.moveSpeed(PLAYER_SPEED);
+        if (this.taming.active) {
+            if (Panel.anyOpen || this.dlg.open) this.taming.interrupt("blocked");
+            this.input.readMove(this.tameMove);
+            this.taming.update(gdt, this.tameMove.x, this.tameMove.z);
+            const h = this.taming.horse;
+            if (h) p.heading = h.heading;   // 主角朝向跟着马
+            p.syncNode();
+            p.moveDirX = 0; p.moveDirZ = 0;
+            this.movement.sprinting = false;
+        } else {
+            this.movement.update(gdt);
+            this.taming.update(gdt, 0, 0);
+        }
+        this.mount.update(gdt);
+        const lift = this.mount.riding || this.taming.active ? MOUNT_RIDE_HEIGHT : 0;
+        if (p.rideLift !== lift) { p.rideLift = lift; p.syncNode(); }
+        // 驯服中不砍树、不射箭（攻击键、点地寻路的结果都不处理）
+        if (!this.taming.active) {
+            this.chop.update(gdt);
+            this.playerInput.update();
+        }
         this.fishing.update(gdt, this.input.held("interact"));   // 钓鱼（4.4）：按住 = 收线
         this.home.update(gdt, dt);                              // 家园（4.5）：营火补药、回家读条和冷却（现实时间）
         this.paths.update();
@@ -935,7 +1024,7 @@ export class Game {
         this.bagPanel.update(dt);   // 长按对比计时（真实 dt，面板关着时直接返回）
         this.npcs.update(dt, p.pos);
         this.dlg.setPrompt(this.npcs.nearest ? (this.touch ? "交谈" : "按 E 交谈") : "");
-        if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : this.home.nearestBuilding(p.pos.x, p.pos.z) ? "家园" : this.resources.canInteract(p.pos.x, p.pos.z) ? "采集" : this.fishing.active || this.fishing.canStart(p.pos.x, p.pos.z) ? "钓鱼" : "砍树");
+        if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : this.tameUsable(p.pos.x, p.pos.z) ? "驯马" : this.home.nearestBuilding(p.pos.x, p.pos.z) ? "家园" : this.resources.canInteract(p.pos.x, p.pos.z) ? "采集" : this.fishing.active || this.fishing.canStart(p.pos.x, p.pos.z) ? "钓鱼" : "砍树");
         this.dayNight.update(p.pos.x, p.centerY, p.pos.z);   // 用上一帧推进后的时钟，晚一帧无所谓
         this.weatherState.update(p.pos.x, p.pos.z);
         this.weather.update(dt, p.pos.x, p.pos.z);
@@ -950,9 +1039,13 @@ export class Game {
         this.castBar.update();
         this.homeCast.update();
         this.homeRender.update(p.pos.x, p.pos.z);
+        // 驯服中画的是马群里那匹马本身（主角在它背上），骑乘节点只在骑着时显示
+        this.mountRender.update(dt, this.taming.horses, this.mount.riding, Math.max(0, this.mount.coatOf(HORSE.id)), p.pos.x, p.pos.z, p.heading);
+        this.mountCast.update();
+        this.tamingHud.update();
         if (this.fishingHud) this.fishingHud.update();
         this.major.update(dt);
-        this.hint.setCovered(this.castBar.showing || this.homeCast.showing || (!!this.fishingHud && this.fishingHud.showing) || (this.major.showing && rectsOverlap(this.hint.place, this.major.place)));
+        this.hint.setCovered(this.castBar.showing || this.homeCast.showing || this.mountCast.showing || this.tamingHud.showing || (!!this.fishingHud && this.fishingHud.showing) || (this.major.showing && rectsOverlap(this.hint.place, this.major.place)));
         this.hint.update(dt);
         this.bossBar.update(dt);
         this.clock.advance(dt);
@@ -967,6 +1060,12 @@ export class Game {
         // 刷怪点复活计时（2.6），真实 dt
         this.monsters.timers.tick(dt);
         this.bosses.records.tick(dt);   // 首领复活计时（3.6），真实 dt
+    }
+
+    /** 交互键在 (x, z) 该不该给驯马：有够近的野马，而且结果不是 owned / busy / far（这几种不占键） */
+    private tameUsable(x: number, z: number): boolean {
+        const r = this.taming.check(x, z);
+        return r !== "far" && r !== "owned" && r !== "busy";
     }
 
     /** 依次销毁各系统（start 没完成时部分系统还没创建，所以都用 ?.） */
@@ -1003,6 +1102,11 @@ export class Game {
         this.homeCast?.destroy();
         this.homePanel?.destroy();
         this.craftPanel?.destroy();
+        this.mountCast?.destroy();
+        this.tamingHud?.destroy();
+        this.mountRender?.destroy();
+        this.taming?.destroy();
+        this.mount?.destroy();
         this.homeRender?.destroy();
         this.home?.destroy();
         this.fishing?.destroy();

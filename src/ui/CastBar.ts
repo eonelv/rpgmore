@@ -37,7 +37,8 @@ export class CastBar {
     private rect: HintRect = { x: 0, y: 0, w: 0, h: 0 };
     private shownStep = -1;
 
-    constructor(private src: CastSource, private layout: () => HintRect) {
+    /** label：读条上的文字（4.7 召唤坐骑用"召唤坐骑…"）；不给时 CAST_TEXT */
+    constructor(private src: CastSource, private layout: () => HintRect, label: string = CAST_TEXT) {
         const r = this.root;
         r.name = "castBar";
         r.mouseEnabled = false;
@@ -45,7 +46,7 @@ export class CastBar {
         r.addChild(this.bg);
         r.addChild(this.fill);
         const t = this.text;
-        t.text = CAST_TEXT;
+        t.text = label;
         t.fontSize = 16;
         t.color = TEXT_COLOR.body;
         t.stroke = 3;
