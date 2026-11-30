@@ -15,9 +15,9 @@ import {
     UNAPPLIED_STATS, abilityCells, detailActions, filterSort, fmtPct, fmtPoints, formatDelta, formatStat, itemLines, itemName,
     materialLabel, materialRows, nextFilter, runAction, statLines,
 } from "../../src/ui/panels/PanelData.ts";
-import { compareItem, compareLines, compareTarget, compareTargets, equippedAfter, statDeltas } from "../../src/ui/panels/Compare.ts";
-import { LongPress, tooltipPos } from "../../src/ui/panels/Widgets.ts";
-import { bagLayout, fitGrid } from "../../src/ui/panels/InventoryPanel.ts";
+import { DETAIL_COMPARE_HEAD, compareItem, compareLines, compareTarget, compareTargets, detailCompareLines, equippedAfter, statDeltas } from "../../src/ui/panels/Compare.ts";
+import { DETAIL_BUTTON_H, DETAIL_MIN_H, LongPress, detailHint, detailWindow, tooltipPos } from "../../src/ui/panels/Widgets.ts";
+import { BAG_DETAIL_EXTRA, bagLayout, fitGrid } from "../../src/ui/panels/InventoryPanel.ts";
 import { charLayout, wallSize } from "../../src/ui/panels/CharacterPanel.ts";
 import { panelRect, contentRect } from "../../src/ui/kit/Panel.ts";
 
@@ -173,6 +173,81 @@ test("对比：只有一个饰品槽满时只和空槽比（直接装上）；�
     assert.deepEqual(compareTargets(t, asView(inv)), ["trinket1"], "空的是饰品 1");
     assert.deepEqual(compareTargets(bow(5), asView(inv)), ["bow"]);
     assert.deepEqual(compareTargets(inv.equippedIn("trinket2"), asView(inv)), ["trinket2"], "已装备的只看自己的槽");
+});
+
+// ───────── 详情框里的对比段 ─────────
+
+test("详情对比：背包里的蓝弓 +5 对比身上的白猎弓，攻击 +4.3（绿）", () => {
+    const inv = freshInv();
+    const lines = detailCompareLines(bow(100, { templateId: "bow_longwind", quality: "blue", enhance: 5 }), asView(inv), RULES);
+    assert.deepEqual(texts(lines), [DETAIL_COMPARE_HEAD, "对比 弓：猎弓", "攻击 +4.3"]);
+    assert.equal(DETAIL_COMPARE_HEAD, "—— 和身上的对比 ——");
+    assert.equal(lines[0].color, PANEL_COLOR.dim);
+    assert.equal(lines[1].color, PANEL_COLOR.dim);
+    assert.equal(lines[2].color, PANEL_COLOR.up);
+});
+
+test("详情对比：身上是蓝弓 +5、背包里是白弓，攻击 -4.3（红）；同样的属性写属性没有变化", () => {
+    const inv = emptyInv();
+    inv.addItem(bow(1, { quality: "blue", enhance: 5 }));
+    assert.ok(inv.equip(1));
+    const lines = detailCompareLines(bow(2), asView(inv), RULES);
+    assert.deepEqual(texts(lines).slice(1), ["对比 弓：猎弓 +5", "攻击 -4.3"]);
+    assert.equal(lines[2].color, PANEL_COLOR.down);
+    assert.deepEqual(texts(detailCompareLines(bow(3, { quality: "blue", enhance: 5 }), asView(inv), RULES)).slice(1),
+        ["对比 弓：猎弓 +5", "属性没有变化"]);
+});
+
+test("详情对比：部位没有装备时提示，装上后全是增加（绿）", () => {
+    const inv = emptyInv();
+    // 衣服：生命 64、防御 11.7（见文件头）
+    const lines = detailCompareLines(armor(1), asView(inv), RULES);
+    assert.deepEqual(texts(lines), [DETAIL_COMPARE_HEAD, "衣服：该部位没有装备", "生命 +64", "防御 +11.7"]);
+    assert.ok(lines.slice(2).every(l => l.color === PANEL_COLOR.up));
+    // 饰品一个槽空：只和空槽比（和 tooltip 的 compareTargets 一样）
+    inv.addItem(trinket(2)); inv.equip(2, "trinket1");
+    assert.deepEqual(texts(detailCompareLines(trinket(3, { mainOption: "critDmg" }), asView(inv), RULES)).slice(1),
+        ["饰品 2：该部位没有装备", "暴击伤害 +10%"]);
+});
+
+test("详情对比：两个饰品槽都满时饰品 1、饰品 2 各一段；未生效的灰色标注；已穿着的写已装备", () => {
+    const inv = emptyInv();
+    inv.addItem(trinket(1)); inv.equip(1, "trinket1");                               // 暴击率 4%
+    inv.addItem(trinket(2, { templateId: "trinket_charm", mainOption: "critDmg" })); inv.equip(2, "trinket2");   // 暴伤 10%
+    const t = trinket(9, { mainOption: "critDmg", quality: "blue", affixes: [{ id: "moveSpeed", value: 0.02, boosts: 0 }] });
+    const lines = detailCompareLines(t, asView(inv), RULES);
+    // 和 tooltip 同样的两段（见"两个饰品槽都满时 tooltip 分两段"），多一条移速 +2%（未生效）
+    assert.deepEqual(texts(lines), [
+        DETAIL_COMPARE_HEAD,
+        "对比 饰品 1：铜戒", "暴击率 -4%", "暴击伤害 +13%", "移速 +2%（未生效）",
+        "对比 饰品 2：护身符", "暴击伤害 +3%", "移速 +2%（未生效）",
+    ]);
+    assert.deepEqual(lines.slice(2).map(l => l.color), [PANEL_COLOR.down, PANEL_COLOR.up, PANEL_COLOR.dim, PANEL_COLOR.dim, PANEL_COLOR.up, PANEL_COLOR.dim]);
+    assert.deepEqual(texts(detailCompareLines(inv.equippedIn("trinket2"), asView(inv), RULES)), [DETAIL_COMPARE_HEAD, "已装备（饰品 2）"]);
+});
+
+test("详情滚动窗口：放得下全部显示；放不下最后一行留给提示，offset 夹到范围内", () => {
+    assert.deepEqual(detailWindow(5, 9, 3), { start: 0, count: 5, below: 0, hint: false }, "放得下时不滚");
+    assert.deepEqual(detailWindow(9, 9, 0), { start: 0, count: 9, below: 0, hint: false });
+    // 20 行放进 11 行：显示 10 行 + 提示，最多滚到 10
+    assert.deepEqual(detailWindow(20, 11, 0), { start: 0, count: 10, below: 10, hint: true });
+    assert.deepEqual(detailWindow(20, 11, 4), { start: 4, count: 10, below: 6, hint: true });
+    assert.deepEqual(detailWindow(20, 11, 99), { start: 10, count: 10, below: 0, hint: true });
+    assert.deepEqual(detailWindow(20, 11, -3), { start: 0, count: 10, below: 10, hint: true });
+    assert.deepEqual(detailWindow(20, 11, NaN).start, 0);
+    assert.deepEqual(detailWindow(3, 0, 0), { start: 0, count: 0, below: 3, hint: false }, "一行都放不下时什么都不显示");
+    assert.equal(detailHint(0, 10), "▼ 下面还有 10 行");
+    assert.equal(detailHint(10, 0), "▲ 上面还有 10 行");
+});
+
+test("布局：窄屏详情框至少比 DETAIL_MIN_H 高 2 行，格子下面剩的高度也给详情", () => {
+    assert.equal(BAG_DETAIL_EXTRA, 38);
+    for (const notice of [false, true]) {
+        const N = bagLayout(357.7, 526, notice);
+        assert.ok(N.detailH >= DETAIL_MIN_H + BAG_DETAIL_EXTRA);
+        assert.ok(N.gridY + N.grid.h + 8 >= N.detailY - 0.5, "格子和详情之间只隔 GAP");
+        assert.equal(N.detailY + N.detailH, 526, "详情贴底");
+    }
 });
 
 // ───────── 筛选和排序 ─────────
@@ -435,7 +510,7 @@ function withLaya<T>(fn: (stage: FakeSprite) => T): T {
     const stage = Object.assign(new FakeSprite(), { width: 1334, height: 750, mouseX: 0, mouseY: 0 });
     g.Laya = {
         Sprite: FakeSprite, Text: FakeText, stage,
-        Event: { RESIZE: "resize", CLICK: "click", MOUSE_DOWN: "mousedown", MOUSE_UP: "mouseup", MOUSE_OVER: "mouseover", MOUSE_OUT: "mouseout", MOUSE_MOVE: "mousemove" },
+        Event: { RESIZE: "resize", CLICK: "click", MOUSE_DOWN: "mousedown", MOUSE_UP: "mouseup", MOUSE_OVER: "mouseover", MOUSE_OUT: "mouseout", MOUSE_MOVE: "mousemove", MOUSE_WHEEL: "mousewheel" },
     };
     try { return fn(stage); } finally { if (old === undefined) delete g.Laya; else g.Laya = old; }
 }
@@ -601,6 +676,30 @@ test("背包面板：选中显示详情，点装备换上（旧弓回到背包�
     });
 });
 
+test("背包面板：选中装备，详情在属性下面直接显示和身上的对比（不用悬停）", async () => {
+    const { bag, ch } = await mkPanels();
+    withLaya(() => {
+        bag.open();
+        (bag.grid.slots[0].view as unknown as FakeSprite).event("mousedown");
+        // 长风弓 +5：攻击 7.7 × 1.3 × 1.2 = 12.012；对比身上的白猎弓 +4.3
+        assert.deepEqual(bag.detail.lines, ["长风弓 +5", "精良 · 弓 · 等级 1", "攻击 12", DETAIL_COMPARE_HEAD, "对比 弓：猎弓", "攻击 +4.3"]);
+        assert.equal(bag.tooltip.visible, false, "选中不弹 tooltip");
+        assert.deepEqual(bag.detail.buttonLabels, ["装备"]);
+        bag.close(); bag.destroy(); ch.destroy();
+    });
+});
+
+test("角色面板：选中身上的装备，详情只有装备本身（没有对比段）", async () => {
+    const { bag, ch } = await mkPanels();
+    withLaya(() => {
+        ch.open();
+        (ch.slots.slots[0].view as unknown as FakeSprite).event("mousedown");
+        assert.deepEqual(ch.detail.lines, ["猎弓", "普通 · 弓 · 等级 1", "攻击 7.7"]);
+        assert.equal(ch.detail.allLines.indexOf(DETAIL_COMPARE_HEAD), -1);
+        ch.close(); bag.destroy(); ch.destroy();
+    });
+});
+
 test("背包面板：筛选按钮循环，饰品两个装备按钮选槽", async () => {
     const { bag, ch, inv } = await mkPanels();
     withLaya(() => {
@@ -757,6 +856,70 @@ for (const [name, W, H] of STAGES) {
             assertAllInside(content, p.contentWidth, p.contentHeight, W, H, `${name} 背包装备页`, [tip]);
             p.selectTab(1);
             assertAllInside(content, p.contentWidth, p.contentHeight, W, H, `${name} 背包素材页`, [tip]);
+            bag.close(); bag.destroy();
+        });
+    });
+
+    test(`布局 ${name}：选中饰品、两个槽都满时详情很长（20 行），放不下就滚动，装备按钮始终在内容区里`, async () => {
+        const { assets, InventoryPanel } = await loadPanels();
+        const inv = emptyInv();
+        inv.addItem(bow(1)); inv.equip(1);
+        inv.addItem(armor(2)); inv.equip(2);
+        inv.addItem(trinket(3, { quality: "orange", affixes: [{ id: "attackSpeed", value: 0.03, boosts: 0 }, { id: "moveSpeed", value: 0.02, boosts: 0 }] }));
+        inv.equip(3, "trinket1");
+        inv.addItem(trinket(4, { templateId: "trinket_charm", quality: "orange", mainOption: "critDmg", affixes: [{ id: "cdr", value: 0.03, boosts: 0 }, { id: "maxStamina", value: 10, boosts: 0 }] }));
+        inv.equip(4, "trinket2");
+        inv.addItem(trinket(100, { quality: "orange", mainOption: "mastery", affixes: [{ id: "atkPct", value: 0.1, boosts: 0 }, { id: "hpPct", value: 0.1, boosts: 0 }] }));
+        withLaya(stage => {
+            (stage as any).width = W; (stage as any).height = H;
+            const bag = new InventoryPanel({ assets: assets(), inv: asView(inv), rules: RULES, gold: { gold: 0 }, touch: W < 600 });
+            bag.open();
+            const p = bag.panel, content = p.content as unknown as FakeSprite, det = bag.detail;
+            (bag.grid.slots[0].view as unknown as FakeSprite).event("mousedown");
+            // 装备本身 5 行（名字、品质、精通、攻击%、生命%）+ 对比标题 1 + 两段 14 行（tooltip 用例的 15 行去掉名字）= 20
+            const all = det.allLines;
+            assert.equal(all.length, 20);
+            assert.deepEqual(all.slice(4, 8), ["生命 +10%", DETAIL_COMPARE_HEAD, "对比 饰品 1：铜戒", "攻击 +2.8"]);
+            assert.deepEqual(det.buttonLabels, ["装到饰品 1", "装到饰品 2"]);
+            const rows = det.rows;
+            assert.ok(rows >= 9, `详情至少放 9 行（实际 ${rows}）`);
+            if (rows >= 20) {
+                assert.deepEqual(det.lines, all, "横屏放得下，全部显示，不滚动");
+            } else {
+                assert.equal(det.lines.length, rows);
+                assert.deepEqual(det.lines.slice(0, rows - 1), all.slice(0, rows - 1));
+                assert.equal(det.lines[rows - 1], `▼ 下面还有 ${20 - rows + 1} 行`);
+                // 手指在详情框上往上拖 3 行（57 像素）：往下看 3 行
+                const dv = det.view as unknown as FakeSprite;
+                (stage as any).mouseY = 500; dv.event("mousedown");
+                (stage as any).mouseY = 443; stage.event("mousemove");
+                assert.equal(det.scroll, 3);
+                assert.equal(det.lines[0], all[3]);
+                stage.event("mouseup");
+                // 拖动以后松手的那次点击不算点按钮
+                (det.buttons[0].view as unknown as FakeSprite).event("click");
+                assert.equal(inv.equippedIn("trinket1").uid, 3, "没有装上");
+                // 滚轮往下滚到底：最后一行是"▲ 上面还有 N 行"
+                dv.event("mousewheel", { delta: 100 });
+                assert.equal(det.scroll, 20 - rows + 1);
+                assert.deepEqual(det.lines.slice(0, rows - 1), all.slice(20 - rows + 1));
+                assert.equal(det.lines[rows - 1], `▲ 上面还有 ${20 - rows + 1} 行`);
+                bag.refresh();
+                assert.equal(det.scroll, 20 - rows + 1, "同样的内容刷新时保持滚动位置");
+                dv.event("mousewheel", { delta: -2.5 });
+                assert.equal(det.scroll, 20 - rows + 1 - 3);
+            }
+            // 文字、按钮都在内容区和舞台内（文字不压到按钮上）
+            assertAllInside(content, p.contentWidth, p.contentHeight, W, H, `${name} 背包长详情`, [bag.tooltip.view as unknown as FakeSprite]);
+            const btn = det.buttons[0].view as unknown as FakeSprite;
+            const textBottom = 8 + det.lines.length * 19;
+            assert.ok(textBottom <= btn.y, `文字底 ${textBottom} 压到按钮 ${btn.y}`);
+            assert.equal(btn.height, DETAIL_BUTTON_H);
+            // 不拖动直接点按钮：照常装上
+            const dv = det.view as unknown as FakeSprite;
+            dv.event("mousedown"); stage.event("mouseup");
+            (det.buttons[0].view as unknown as FakeSprite).event("click");
+            assert.equal(inv.equippedIn("trinket1").uid, 100);
             bag.close(); bag.destroy();
         });
     });

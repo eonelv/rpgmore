@@ -104,9 +104,12 @@ export function deltaLine(d: StatDelta): TextLine {
     return { text: `${d.label} ${d.text}`, color: d.delta > 0 ? PANEL_COLOR.up : PANEL_COLOR.down };
 }
 
-/** 和一个槽比较的一段：对比对象一行 + 每项变化一行（没有变化写"属性没有变化"） */
-function sectionLines(r: CompareResult, out: TextLine[]) {
-    out.push({ text: `对比 ${EQUIP_SLOT_NAMES[r.slot]}：${r.current ? itemName(r.current) : "空"}`, color: PANEL_COLOR.dim });
+/**
+ * 和一个槽比较的一段：对比对象一行 + 每项变化一行（没有变化写"属性没有变化"）。
+ * head 不给时对比对象写"对比 弓：猎弓"（空槽"对比 饰品 1：空"，tooltip 用）
+ */
+function sectionLines(r: CompareResult, out: TextLine[], head?: string) {
+    out.push({ text: head || `对比 ${EQUIP_SLOT_NAMES[r.slot]}：${r.current ? itemName(r.current) : "空"}`, color: PANEL_COLOR.dim });
     if (r.deltas.length === 0) out.push({ text: "属性没有变化", color: PANEL_COLOR.dim });
     for (const d of r.deltas) out.push(deltaLine(d));
 }
@@ -130,5 +133,34 @@ export function compareLines(item: PanelItem, eq: EquipView, rules: Pick<ItemRul
         }
     }
     for (const slot of targets) sectionLines(compareItem(item, eq, rules, slot), out);
+    return out;
+}
+
+/** 详情框对比段的标题行 */
+export const DETAIL_COMPARE_HEAD = "—— 和身上的对比 ——";
+
+/**
+ * 背包详情框里接在 itemLines 后面的对比段（选中装备就显示，不用悬停）：
+ *   标题行"—— 和身上的对比 ——"（灰）；
+ *   比较的槽和 tooltip 一样按 compareTargets：弓、衣服一段；饰品有空槽时只比空槽，两个槽都满时饰品 1、饰品 2 各一段；
+ *   每段：有装备时"对比 弓：猎弓"，空槽时"饰品 2：该部位没有装备"（下面的变化就是装上后增加的属性，全是绿色）；
+ *   （宽屏详情框宽 240，一行最多约 14 个字，标题行都控制在这个长度内）
+ *   然后每项属性的差值一行（变好绿、变差红、未生效灰，见 deltaLine），没有变化写"属性没有变化"。
+ *   已经穿着的（背包里不会出现，防御用）写"已装备（饰品 1）"。
+ */
+export function detailCompareLines(item: PanelItem, eq: EquipView, rules: Pick<ItemRules, "stats">): TextLine[] {
+    const out: TextLine[] = [{ text: DETAIL_COMPARE_HEAD, color: PANEL_COLOR.dim }];
+    const targets = compareTargets(item, eq);
+    for (const slot of targets) {
+        const cur = eq.equippedIn(slot);
+        if (cur && cur.uid === item.uid) {
+            out.push({ text: `已装备（${EQUIP_SLOT_NAMES[slot]}）`, color: PANEL_COLOR.dim });
+            return out;
+        }
+    }
+    for (const slot of targets) {
+        const r = compareItem(item, eq, rules, slot);
+        sectionLines(r, out, r.current ? undefined : `${EQUIP_SLOT_NAMES[slot]}：该部位没有装备`);
+    }
     return out;
 }

@@ -198,7 +198,7 @@ export class Button {
 
 // ───────────────────────── 详情框 ─────────────────────────
 
-/** 详情框最多显示的行数（名字、品质行、主属性 2、数值词条 2、玩法词条 1，留余量） */
+/** 详情框最多显示的行数（名字、品质行、主属性 2、数值词条 2、玩法词条 1，留余量）；DetailView 默认的行数上限 */
 const DETAIL_MAX_LINES = 9;
 /** 详情框的字号、行高、按钮高度、按钮间隔（像素） */
 const DETAIL_FONT = 15;
@@ -210,22 +210,57 @@ const DETAIL_MAX_BUTTONS = 2;
 /** 详情框需要的最小高度：全部行 + 状态行 + 按钮 */
 export const DETAIL_MIN_H = DETAIL_MAX_LINES * DETAIL_LINE_H + DETAIL_LINE_H + DETAIL_BUTTON_H;
 
+/** 滚轮一格滚几行的下限（Laya 的 delta = 0.025 × deltaY，一格约 2.5） */
+const DETAIL_WHEEL_MIN = 1;
+
 /**
- * 装备详情：文字（itemLines）+ 一行状态（操作失败的原因）+ 底部按钮（装备 / 卸下）。
- * 按钮在构造时建好 2 个，set 按需要显示；点了调 onAction(下标)
+ * 详情框按行滚动的窗口（纯函数）：total 行内容放进 rows 行。
+ * 放得下时 start = 0、全部显示、没有提示行；放不下时最后一行留给提示（"▼ 下面还有 3 行"），内容显示 rows − 1 行，
+ * offset 夹到 [0, total − (rows − 1)]
+ */
+export function detailWindow(total: number, rows: number, offset: number): { start: number; count: number; below: number; hint: boolean } {
+    const r = Math.max(0, Math.floor(rows));
+    if (total <= r) return { start: 0, count: total, below: 0, hint: false };
+    const count = Math.max(0, r - 1);
+    const max = Math.max(0, total - count);
+    const start = Math.max(0, Math.min(max, Math.floor(offset) || 0));
+    return { start, count, below: total - start - count, hint: r > 0 };
+}
+
+/** 提示行的文字：下面还有就写"▼ 下面还有 N 行"，已经到底写"▲ 上面还有 N 行" */
+export function detailHint(start: number, below: number): string {
+    return below > 0 ? `▼ 下面还有 ${below} 行` : `▲ 上面还有 ${start} 行`;
+}
+
+/**
+ * 装备详情：文字（itemLines，背包里再接对比段）+ 一行状态（操作失败的原因）+ 底部按钮（装备 / 卸下）。
+ * 按钮在构造时建好 2 个，set 按需要显示；点了调 onAction(下标)。
+ * 文字放不下时按行滚动（detailWindow）：超出的行隐藏，最后一行显示"▼ 下面还有 N 行"；在详情框上下拖动（手机）或滚轮（电脑）翻看。
+ * 按钮和状态行固定在底部，不随文字滚动，所以内容再长按钮也看得见。拖动过以后松手不算点按钮。
+ * maxLines 是能显示的行数上限（构造时建好这么多行节点），默认 9（角色面板）
  */
 export class DetailView {
     readonly view = new Laya.Sprite();
     onAction: (index: number) => void = () => { };
     readonly buttons: Button[] = [];
     private readonly bg = new Laya.Sprite();
-    private readonly list = new TextList(DETAIL_MAX_LINES, DETAIL_FONT, DETAIL_LINE_H);
+    private readonly list: TextList;
     private readonly status = new Laya.Text();
     private w = 0;
     private h = 0;
     private shown = 0;
+    /** 全部内容（滚动前） */
+    private all: readonly TextLine[] = [];
+    /** 滚到第几行 */
+    private offset = 0;
+    /** 拖动：按下时的舞台 y、按下时的 offset；没在拖为 NaN */
+    private dragY = NaN;
+    private dragOffset = 0;
+    /** 这次按下以后拖动过（松手时不算点按钮） */
+    private dragged = false;
 
-    constructor(private readonly assets: UiAssets) {
+    constructor(private readonly assets: UiAssets, private readonly maxLines = DETAIL_MAX_LINES) {
+        this.list = new TextList(maxLines, DETAIL_FONT, DETAIL_LINE_H);
         this.view.mouseEnabled = true;
         this.bg.mouseEnabled = false;
         this.view.addChild(this.bg);
@@ -240,18 +275,32 @@ export class DetailView {
         this.view.addChild(s);
         for (let i = 0; i < DETAIL_MAX_BUTTONS; i++) {
             const b = new Button(assets, "", 0, DETAIL_BUTTON_H);
-            b.onClick = () => this.onAction(i);
+            b.onClick = () => { if (!this.dragged) this.onAction(i); };
             b.view.visible = false;
             this.view.addChild(b.view);
             this.buttons.push(b);
         }
+        this.view.on(Laya.Event.MOUSE_DOWN, this, this.onDown);
+        this.view.on(Laya.Event.MOUSE_WHEEL, this, (e: Laya.Event) => {
+            const d = e && e.delta ? e.delta : 0;
+            if (d) this.scrollBy(Math.sign(d) * Math.max(DETAIL_WHEEL_MIN, Math.round(Math.abs(d))));
+        });
     }
 
-    /** 当前文字（测试用） */
+    /** 当前显示的文字（含提示行，测试用） */
     get lines(): string[] {
         const out: string[] = [];
         for (let i = 0; i < this.list.count; i++) out.push(this.list.textAt(i));
         return out;
+    }
+    /** 全部内容的文字（不管滚到哪里，测试用） */
+    get allLines(): string[] { return this.all.map(l => l.text); }
+    /** 滚到第几行 */
+    get scroll(): number { return this.offset; }
+    /** 文字区能放几行（含提示行）：去掉上下边距、按钮，有状态文字时再去掉状态行 */
+    get rows(): number {
+        const avail = this.h - DETAIL_BUTTON_GAP * 2 - DETAIL_BUTTON_H - (this.status.text ? DETAIL_LINE_H : 0);
+        return Math.max(0, Math.min(this.maxLines, Math.floor(avail / DETAIL_LINE_H)));
     }
     get statusText(): string { return this.status.text; }
     /** 显示中的按钮文字（测试用） */
@@ -263,13 +312,16 @@ export class DetailView {
         const g = this.bg.graphics;
         g.clear();
         paintSkin(g, this.assets, "panel_small", 0, 0, w, h, FALLBACK.slot, FALLBACK.slotLine);
+        this.showLines();
         this.placeButtons();
         for (const b of this.buttons) b.paint();
     }
 
     /** 文字、按钮文字（空数组 = 不显示按钮）、状态行 */
     set(lines: readonly TextLine[], buttons: readonly string[], status = "") {
-        this.list.set(lines);
+        // 内容变了（换了选中的装备）回到顶部；同样的内容（刷新）保持滚动位置
+        if (!sameLines(this.all, lines)) this.offset = 0;
+        this.all = lines.slice();
         this.shown = Math.min(buttons.length, this.buttons.length);
         for (let i = 0; i < this.buttons.length; i++) {
             const b = this.buttons[i];
@@ -277,7 +329,47 @@ export class DetailView {
             if (i < this.shown) b.label = buttons[i];
         }
         if (this.status.text !== status) this.status.text = status;
+        this.showLines();
         this.placeButtons();
+    }
+
+    /** 滚动 n 行（正 = 往下看），夹到范围内 */
+    scrollBy(n: number) {
+        this.offset += n;
+        this.showLines();
+    }
+
+    /** 按 offset 和能放的行数显示窗口里的行 */
+    private showLines() {
+        const win = detailWindow(this.all.length, this.rows, this.offset);
+        this.offset = win.start;
+        const out = this.all.slice(win.start, win.start + win.count);
+        if (win.hint) out.push({ text: detailHint(win.start, win.below), color: TEXT_COLOR.dim });
+        this.list.set(out);
+    }
+
+    private onDown() {
+        this.dragged = false;
+        this.dragY = Laya.stage.mouseY;
+        this.dragOffset = this.offset;
+        Laya.stage.on(Laya.Event.MOUSE_MOVE, this, this.onDrag);
+        Laya.stage.on(Laya.Event.MOUSE_UP, this, this.onUp);
+    }
+
+    private onDrag() {
+        if (isNaN(this.dragY)) return;
+        // 手指往上拖 = 往下看
+        const n = Math.round((this.dragY - Laya.stage.mouseY) / DETAIL_LINE_H);
+        if (n === 0 && !this.dragged) return;
+        this.dragged = true;
+        this.offset = this.dragOffset + n;
+        this.showLines();
+    }
+
+    private onUp() {
+        this.dragY = NaN;
+        // DetailView 只在舞台上挂了这两个监听，按 caller 一起摘掉
+        Laya.stage.offAllCaller(this);
     }
 
     private placeButtons() {
@@ -292,6 +384,12 @@ export class DetailView {
             b.view.pos(p + i * (bw + DETAIL_BUTTON_GAP), y);
         }
     }
+}
+
+function sameLines(a: readonly TextLine[], b: readonly TextLine[]): boolean {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i].text !== b[i].text) return false;
+    return true;
 }
 
 // ───────────────────────── tooltip ─────────────────────────

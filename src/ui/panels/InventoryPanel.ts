@@ -10,6 +10,8 @@
  *
  * 交互：
  * - 点格子（按下）选中，右侧（窄屏在下方）显示详情和"装备"按钮；饰品显示"装到饰品 1""装到饰品 2"两个按钮。
+ *   详情在装备本身的属性下面接"和身上的对比"（detailCompareLines，规则和 tooltip 一样），选中就能看出比身上的好还是差。
+ *   详情放不下时按行滚动（DetailView：拖动或滚轮），按钮固定在底部。
  * - 电脑上鼠标悬停在格子上弹出对比 tooltip，移开消失；手机上长按 LONG_PRESS_TIME 秒弹出，松手消失。
  * - 同一时间只开一个面板：open() 先关掉其他面板（背包和角色面板一样大、叠在一起时下面那个完全看不见）。
  * - 打开时如果背包读档有修正（Inventory.loadWarnings，#90），面板顶部显示一行简短提示（每次读档只提示一次），详情打到控制台。
@@ -26,8 +28,8 @@ import {
     bagCountLabel, detailActions, filterSort, goldLabel, itemLines, itemSlotView, materialLabel, materialRows, materialSlotView,
     nextFilter, qualityFilterLabel, runAction, slotFilterLabel, itemName, EQUIP_SLOT_NAMES,
 } from "./PanelData";
-import { compareLines } from "./Compare";
-import { Button, DETAIL_MIN_H, DetailView, LongPress, Tooltip, styleText } from "./Widgets";
+import { compareLines, detailCompareLines } from "./Compare";
+import { Button, DETAIL_MIN_H, DetailView, LongPress, TOOLTIP_MAX_LINES, Tooltip, styleText } from "./Widgets";
 
 // ───────────────────────── 布局常量（像素） ─────────────────────────
 
@@ -45,6 +47,10 @@ export const NOTICE_H = 22;
 export const GAP = 8;
 /** 宽屏时详情框的宽度 */
 export const DETAIL_W = 240;
+/** 背包详情框最多显示的行数：装备本身（名字、品质行、主属性 2、数值词条 2、玩法词条 1）+ 对比标题 1 + 对比两段（同 tooltip） */
+export const BAG_DETAIL_LINES = 8 + 1 + TOOLTIP_MAX_LINES;
+/** 窄屏时详情框比 DETAIL_MIN_H 多要的高度（2 行 × 19 像素，放对比段；竖屏格子边长约少 1~2 像素） */
+export const BAG_DETAIL_EXTRA = 38;
 /** 格子最小边长（再小手指点不准） */
 export const SLOT_MIN = 24;
 /** 素材行：图标边长、行高、宽屏时每行两列 */
@@ -90,7 +96,8 @@ export interface BagLayout {
 /**
  * 内容区 w × h 里怎么排（纯函数，tools/test/panels.test.ts 测）：
  *   顶部一行 BAR_H（筛选按钮、格数和金币）；有读档提示时下面再一行 NOTICE_H；
- *   宽屏：格子在左，详情在右（宽 DETAIL_W）；窄屏：格子在上，详情在下（高 DETAIL_MIN_H）。
+ *   宽屏：格子在左，详情在右（宽 DETAIL_W）；窄屏：格子在上，详情在下（至少 DETAIL_MIN_H + BAG_DETAIL_EXTRA，
+ *   格子排完剩下的高度也给详情）。详情还放不下的内容由 DetailView 滚动。
  */
 export function bagLayout(w: number, h: number, notice: boolean, n = 60): BagLayout {
     const wide = w >= WIDE_MIN;
@@ -102,8 +109,10 @@ export function bagLayout(w: number, h: number, notice: boolean, n = 60): BagLay
         const grid = fitGrid(n, gw, h - top);
         return { wide, noticeY, gridX: 0, gridY: top, grid, detailX: w - DETAIL_W, detailY: top, detailW: DETAIL_W, detailH: Math.max(0, h - top), filterW };
     }
-    const dh = Math.min(DETAIL_MIN_H, Math.max(0, h - top - GAP));
-    const grid = fitGrid(n, w, h - top - dh - GAP);
+    const want = Math.min(DETAIL_MIN_H + BAG_DETAIL_EXTRA, Math.max(0, h - top - GAP));
+    const grid = fitGrid(n, w, h - top - want - GAP);
+    // 格子排完剩下的都给详情（格子用最小边长还放不下时退回 want，和原来一样贴底）
+    const dh = Math.max(want, h - top - grid.h - GAP);
     return { wide, noticeY, gridX: 0, gridY: top, grid, detailX: 0, detailY: h - dh, detailW: w, detailH: dh, filterW };
 }
 
@@ -185,7 +194,7 @@ export class InventoryPanel {
             s.view.on(Laya.Event.MOUSE_DOWN, this, () => { if (this.d.touch) this.press.down(i); });
         });
         this.equipPage.addChild(g.view);
-        const det = this.detail = new DetailView(deps.assets);
+        const det = this.detail = new DetailView(deps.assets, BAG_DETAIL_LINES);
         det.onAction = i => this.act(i);
         this.equipPage.addChild(det.view);
 
@@ -289,7 +298,8 @@ export class InventoryPanel {
         if (!sel) this.selUid = -1;
         if (sel) {
             const acts = detailActions(sel, null);
-            this.detail.set(itemLines(sel, this.d.rules), acts.map(a => a.label), this.status);
+            const lines = itemLines(sel, this.d.rules).concat(detailCompareLines(sel, this.d.inv, this.d.rules));
+            this.detail.set(lines, acts.map(a => a.label), this.status);
         } else this.detail.set([{ text: "点格子查看装备", color: PANEL_COLOR.dim }], [], this.status);
         // 悬停中的格子内容变了（装备后），tooltip 跟着更新
         if (this.tipIndex >= 0) this.showTip(this.tipIndex);
