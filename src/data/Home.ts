@@ -259,4 +259,5 @@ export function homeTeleportText(r: HomeTeleportBlock, left = 0): string {
 }
 
 /** 家园开放时的提示 */
-export const HOME_OPENED_TEXT = "驿丞把望乡坡下的荒地交给了你：家园开放（大地图上可以回家）";
+// 大地图回家按钮还没做（4.5 记为没做），做了之后再加回"大地图上可以回家"
+export const HOME_OPENED_TEXT = "驿丞把望乡坡下的荒地交给了你：家园开放";

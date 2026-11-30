@@ -20,3 +20,14 @@ test("gmGrid：按宽度换行，面板不超宽，按钮两两不重叠", () =>
     assert.equal(gmGrid(8, 1314).rows, 1, "宽屏 8 个一行");
     assert.ok(gmGrid(20, 401).rows >= 5, "竖屏多行");
 });
+
+test("gmReadoutText：名字：值，用竖线隔开；某条读数抛异常时写出错，其余照常", async () => {
+    const { gmReadoutText } = await import("../../src/ui/RenderDebugPanel.ts");
+    assert.equal(gmReadoutText([]), "");
+    const t = gmReadoutText([
+        { name: "昼夜", read: () => "黄昏 18:30" },
+        { name: "坏的", read: () => { throw new Error("x"); } },
+        { name: "天气", read: () => "大风" },
+    ]);
+    assert.equal(t, "昼夜：黄昏 18:30　｜　坏的：出错　｜　天气：大风");
+});

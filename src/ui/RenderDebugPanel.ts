@@ -1,15 +1,16 @@
 /**
- * 排查帧率用的 DEBUG 面板：屏幕左下角一排开关按钮（亮绿 = 正在画，灰 = 已关闭）。
- * 手机上点按钮，电脑上也可以按小键盘 1~6（渲染层）、小键盘 0（MSAA）。3.5 起数字键 1~3 给了技能，键位见 data/Input.ts。
- * 由 0.3 从 Main.ts 拆出（createDebugPanel、refreshDebugPanel、debugRenderKey、DEBUG_LAYERS），外观和顺序不变。
+ * 排查帧率和测试用的 DEBUG 面板（GM 面板）：屏幕左下角只有一个"GM"入口按钮，点一下在它上方展开，再点一下收起。
+ * 展开后：顶部是读数（core/Debug 的 readouts()：昼夜、天气、坐骑、家园等，每 0.5 秒刷新，收起时不读），
+ * 下面是全部开关（toggles()，按屏幕宽度排成多行，亮绿 = 开，灰 = 关）。
+ * 电脑上也可以按小键盘 1~6（渲染层）、小键盘 0（MSAA），收起时照样生效。3.5 起数字键 1~3 给了技能，键位见 data/Input.ts。
+ * 由 0.3 从 Main.ts 拆出（createDebugPanel、refreshDebugPanel、debugRenderKey、DEBUG_LAYERS）。
  *
- * 和原来的区别只在数据来源：按钮改为读 core/Debug 的开关注册表（toggles()）。
- * 本面板自己注册 6 个渲染层、MSAA、天气粒子共 8 个开关（顺序和原来一样），销毁时注销。
- * 其他系统以后注册的开关会排在后面；开关列表变了时，下一次刷新重建按钮。
- * 只比较开关列表（不用 debugRevision）：注册读数也会让 revision 变化，那样会在按钮自己的点击回调里销毁按钮。
- * 读数（readouts()）在 0.3 只注册不显示，保持画面不变。
+ * 本面板自己注册 6 个渲染层、MSAA、天气粒子共 8 个开关，销毁时注销；其他系统注册的开关排在后面，
+ * 开关列表变了时下一次刷新重建按钮。只比较开关列表（不用 debugRevision）：注册读数也会让 revision 变化，
+ * 那样会在按钮自己的点击回调里销毁按钮。
+ * 4.11 之后：原来一整排按钮铺在底部，挡住画面和技能键，改成入口按钮 + 展开面板；底部占的高度（reservedHeight）不变。
  */
-import { DebugToggle, registerToggle, toggles } from "../core/Debug";
+import { DebugToggle, readouts, registerToggle, toggles } from "../core/Debug";
 import { InputAction, InputMap } from "../core/InputMap";
 import { ChunkManager } from "../world/ChunkManager";
 import { TerrainLayer } from "../world/ChunkRenderer";
@@ -36,6 +37,19 @@ const MARGIN = 10;
 const ENTRY_W = 56;
 /** 展开面板的内边距（像素） */
 const PAD = 8;
+/** 读数刷新间隔（毫秒） */
+const READ_MS = 500;
+/** 读数字号 */
+const READ_FONT = 14;
+
+/** 读数文字（纯函数，测试用）："名字：值"，用"　｜　"隔开，自动换行。读数抛异常时写"出错"，不影响别的 */
+export function gmReadoutText(list: readonly { name: string; read: () => string }[]): string {
+    return list.map(r => {
+        let v: string;
+        try { v = r.read(); } catch { v = "出错"; }
+        return `${r.name}：${v}`;
+    }).join("　｜　");
+}
 
 /**
  * 展开面板里按钮的排法（纯函数，测试用）：从左到右排，一行放不下换行；返回每个按钮相对面板左上角的位置和面板大小。
@@ -57,6 +71,10 @@ export class RenderDebugPanel {
     private panel = new Laya.Sprite();
     private entry = new Laya.Text();
     private sheet = new Laya.Sprite();
+    /** 展开面板顶部的读数（core/Debug 的 readouts()，展开时每 READ_MS 毫秒刷新） */
+    private readText = new Laya.Text();
+    /** 开关按钮的容器（在读数下面） */
+    private grid = new Laya.Sprite();
     private expanded = false;
     private buttons: { text: Laya.Text; on: () => boolean }[] = [];
     /** 当前按钮对应的开关（toggles() 的快照），用来判断要不要重建 */
@@ -101,6 +119,15 @@ export class RenderDebugPanel {
         this.sheet.visible = false;
         // 面板底色上的点击也吃掉（不寻路、不射击）
         this.sheet.on(Laya.Event.MOUSE_DOWN, this, (ev: Laya.Event) => ev.stopPropagation());
+        const rt = this.readText;
+        rt.fontSize = READ_FONT;
+        rt.color = "#e8e8e8";
+        rt.wordWrap = true;
+        rt.leading = 4;
+        rt.overflow = "hidden";
+        rt.mouseEnabled = false;
+        this.sheet.addChild(rt);
+        this.sheet.addChild(this.grid);
         this.panel.addChild(this.sheet);
         Laya.stage.addChild(this.panel);
         this.panel.zOrder = UI_Z.debugPanel;   // 1.8：图层顺序见 ui/Layers
@@ -118,8 +145,20 @@ export class RenderDebugPanel {
     setExpanded(v: boolean) {
         this.expanded = v;
         this.sheet.visible = v;
-        if (v) this.refresh();
-        else this.paintEntry();
+        Laya.timer.clear(this, this.tickReadouts);
+        if (v) {
+            this.built = null;   // 读数行数可能变了：重排
+            this.refresh();
+            Laya.timer.loop(READ_MS, this, this.tickReadouts);
+        } else this.paintEntry();
+    }
+
+    /** 刷新读数；行数变了（面板高度变了）就重排 */
+    private tickReadouts() {
+        if (!this.expanded) return;
+        const before = this.readText.textHeight;
+        this.readText.text = gmReadoutText(readouts());
+        if (this.readText.textHeight !== before) this.layoutSheet();
     }
 
     private paintEntry() {
@@ -127,6 +166,7 @@ export class RenderDebugPanel {
     }
 
     destroy() {
+        Laya.timer.clearAll(this);
         Laya.stage.offAllCaller(this);
         this.input.unbindAll(this);
         for (const u of this.unregister) u();
@@ -138,7 +178,7 @@ export class RenderDebugPanel {
     private build() {
         const items = toggles();
         this.built = items.slice();
-        this.sheet.destroyChildren();
+        this.grid.destroyChildren();
         this.buttons = [];
         const g = gmGrid(items.length, Laya.stage.width - 2 * MARGIN);
         items.forEach((it, i) => {
@@ -157,12 +197,34 @@ export class RenderDebugPanel {
                 it.set(!it.get());
                 this.refresh();
             });
-            this.sheet.addChild(t);
+            this.grid.addChild(t);
             this.buttons.push({ text: t, on: it.get });
         });
-        this.sheet.size(g.w, g.h);
+        this.gridW = g.w;
+        this.gridH = g.h;
+        this.readText.width = g.w - 2 * PAD;
+        this.readText.text = gmReadoutText(readouts());
+        this.layoutSheet();
+    }
+
+    private gridW = 0;
+    private gridH = 0;
+
+    /**
+     * 面板排版：读数在上（PAD 起，高度 = 文字高度，最多占到舞台顶部为止，多出的裁掉），开关在下；面板底边贴在入口按钮上方
+     */
+    private layoutSheet() {
+        const rt = this.readText;
+        const maxRead = Math.max(0, Laya.stage.height - H - 2 * MARGIN - GAP - this.gridH - PAD);
+        const readH = Math.min(Math.ceil(rt.textHeight), maxRead);
+        rt.height = readH;
+        rt.pos(PAD, PAD);
+        const top = readH > 0 ? PAD + readH : 0;
+        this.grid.pos(0, top);
+        const w = this.gridW, h = top + this.gridH;
+        this.sheet.size(w, h);
         this.sheet.graphics.clear();
-        this.sheet.graphics.drawRect(0, 0, g.w, g.h, "rgba(20,24,30,0.85)");
+        this.sheet.graphics.drawRect(0, 0, w, h, "rgba(20,24,30,0.85)");
         this.place();
     }
 
