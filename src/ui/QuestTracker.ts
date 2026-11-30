@@ -11,6 +11,11 @@
  * - 3.16：每条在任务名那一行右边显示目标距离（"约 480 米"，distances 注入，updateDistances 每帧调，档位变了才改文字）
  * - 3.14b：onEventArea 给出提示卡片区（顶边、右边、宽、同屏最多几张）。手机横屏时卡片排在栏下面、和栏同宽；
  *   同屏张数按卡片区下面的按钮/技能栏算，保证卡片不压按钮
+ * - 当前建议行（"除任务外该去哪、干什么"，game/quest/Advice）：栏的最下面常驻一行（最多两行字），组装根 setAdvice(text) 给文字。
+ *   没有追踪的任务时只剩这一行（不画标题栏）；折叠只收起任务，建议行照常显示。布局总是给它留位置（ADVICE_ROW_H），
+ *   建议文字变化时栏不跳位置。屏幕太挤时（375×667 物理像素的手机竖屏加 DEBUG 底部 54）不显示建议行（adviceH = 0）。
+ *   点建议行调 onAdviceClick（组装根打开说明面板的"当前建议"页；手机上没有"说明"按钮，这是手机打开说明面板的入口）
+ * - 电脑上栏排在主界面按钮（ui/PcButtons：小地图下方的背包、角色、地图、说明）下面；底边让开技能栏上方的元素、坐骑、喝药按钮
  *
  * 位置由纯函数 questTrackerLayout 算（tools/test/questtracker.test.ts 检查三种屏幕下不和小地图、右上按钮、
  * 右下技能/攻击按钮重叠）。只用 Laya.Sprite + graphics + Laya.Text。不依赖 game 层，数据来源是结构类型 QuestTrackerSource
@@ -19,6 +24,7 @@ import { MAX_TRACKED } from "../data/Quests";
 import { UI_Z } from "./Layers";
 import { layoutTouchButtons, topRightButtonsBottom } from "./TouchControls";
 import { skillBarLayout } from "./SkillBarHud";
+import { PC_TOP_ROW_BOTTOM, pcButtonsLayout } from "./PcButtons";
 import { FALLBACK, TEXT_COLOR } from "./kit/Skins";
 import { EVENT_CARD_GAP, EVENT_CARD_H, EVENT_CARD_RIGHT, EVENT_CARD_W_MAX, EVENT_MAX_VISIBLE, EventArea } from "./kit/Toast";
 
@@ -57,8 +63,8 @@ export interface QuestTrackerSource {
 export const TRACKER_W_MAX = 230;
 /** 离舞台右边的距离（和小地图的右边距 10 对齐） */
 const RIGHT = 10;
-/** 电脑上的顶边：小地图上边距 10 + 边长 200 + 间隔 10 */
-const TOP_DESKTOP = 220;
+/** 电脑上的顶边：小地图下方那一排主界面按钮（ui/PcButtons）的下边 + 间隔 8 */
+const TOP_DESKTOP = PC_TOP_ROW_BOTTOM + 8;
 /** 手机上离右上按钮命中圆下缘的距离 */
 const TOP_GAP_TOUCH = 10;
 /** 离下面的按钮（手机）或技能栏（电脑）的最小距离 */
@@ -67,6 +73,11 @@ export const TRACKER_BOTTOM_GAP = 6;
 export const TRACKER_HEADER_H = 22;
 export const TRACKER_ENTRY_H = 38;
 const PAD_BOTTOM = 4;
+/** 当前建议行的高度（两行字 + 上下内边距），总是留着 */
+export const ADVICE_ROW_H = 40;
+/** 建议行的字号、颜色 */
+const ADVICE_FONT = 14;
+export const ADVICE_COLOR = "#bfe6a0";
 /** 左右内边距 */
 const PAD_X = 8;
 /** 任务名、步骤文字的字号和行高 */
@@ -191,6 +202,8 @@ export interface TrackerPlace {
     eventW: number;
     /** 同屏最多几张单行卡片（1 ~ EVENT_MAX_VISIBLE）：卡片区往下到按钮/技能栏的上缘减间隔能放几张 */
     eventMax: number;
+    /** 建议行的高度：ADVICE_ROW_H；屏幕太挤（放了建议行就放不下 1 张提示卡片）时 0，不显示建议行 */
+    adviceH: number;
 }
 
 /** 从 top 往下、到 limit 为止能放几张单行事件卡片（至少 1 张，最多 EVENT_MAX_VISIBLE） */
@@ -199,7 +212,7 @@ export function eventCardsFit(top: number, limit: number): number {
     return Math.max(1, Math.min(EVENT_MAX_VISIBLE, n));
 }
 
-/** 区间 [x0, x1) 内、离底部最近的障碍的上缘：手机是右下组按钮命中圆（1.15r），电脑是技能栏方块 */
+/** 区间 [x0, x1) 内、离底部最近的障碍的上缘：手机是右下组按钮命中圆（1.15r），电脑是技能栏方块和它上方的主界面按钮 */
 function bottomLimit(W: number, H: number, touch: boolean, bottomInset: number, x0: number, x1: number, skillCount: number): number {
     let lowest = H - bottomInset;
     if (touch) {
@@ -214,18 +227,22 @@ function bottomLimit(W: number, H: number, touch: boolean, bottomInset: number, 
             if (s.x + s.size / 2 <= x0 || s.x - s.size / 2 >= x1) continue;
             lowest = Math.min(lowest, s.y - s.size / 2);
         }
+        for (const b of pcButtonsLayout(W, H, bottomInset)) {
+            if (b.group !== "action" || b.x + b.w <= x0 || b.x >= x1) continue;
+            lowest = Math.min(lowest, b.y);
+        }
     }
     return Math.floor(lowest) - TRACKER_BOTTOM_GAP;
 }
 
-/** 一个位置能放几条（按展开算） */
-function fitRows(top: number, limit: number): number {
-    return Math.max(0, Math.floor((limit - top - TRACKER_HEADER_H - PAD_BOTTOM) / TRACKER_ENTRY_H));
+/** 一个位置能放几条（按展开算；最下面的建议行 adviceH 先扣掉） */
+function fitRows(top: number, limit: number, adviceH: number): number {
+    return Math.max(0, Math.floor((limit - top - TRACKER_HEADER_H - PAD_BOTTOM - adviceH) / TRACKER_ENTRY_H));
 }
 
 /**
  * 追踪栏布局（纯函数，不碰 Laya）。宽 min(TRACKER_W_MAX, W − 20)。
- * column（默认）：靠右；顶边电脑是小地图下面 220，手机是右上按钮（背包、角色）下面 10。
+ * column（默认）：靠右；顶边电脑是小地图下方主界面按钮下面（258），手机是右上按钮（背包、角色）下面 10。
  *   底边上限：和栏横向有交集的右下按钮命中圆（手机）或技能栏方块（电脑）的上缘，再减 TRACKER_BOTTOM_GAP；
  *   提示卡片排在栏下面，所以条数按"栏 + TRACKER_TOAST_RESERVE 不超过上限"算（至少 1 条）。
  * side：手机上 column 放不下 MAX_TRACKED 条（横屏：喝药键顶到 y ≈ 365，右上按钮底在 316），而小地图左边还有地方
@@ -243,31 +260,45 @@ export function questTrackerLayout(W: number, H: number, touch: boolean, bottomI
     let x = W - RIGHT - w, y = touchTop;
     let limit = bottomLimit(W, H, touch, bottomInset, x, x + w, skillCount);
     // column：卡片排在栏下面，先扣掉卡片的高度；一条都放不下时退一步不扣（至少 1 条）
-    const colFit = (top: number, lim: number) => {
-        const f = fitRows(top, lim - TRACKER_TOAST_RESERVE);
-        return f > 0 ? f : Math.min(1, fitRows(top, lim));
+    const colFit = (top: number, lim: number, adv: number) => {
+        const f = fitRows(top, lim - TRACKER_TOAST_RESERVE, adv);
+        return f > 0 ? f : Math.min(1, fitRows(top, lim, adv));
     };
-    let fit = colFit(y, limit);
+    // 建议行放得下吗：任务按这个位置最多能放的条数算（不看当前条数，免得接任务时建议行忽隐忽现），下面还要能放 1 张卡片
+    const adviceFits = (top: number, lim: number, f: number) =>
+        top + trackerQuestsH(Math.min(f, MAX_TRACKED)) + ADVICE_ROW_H + TRACKER_TOAST_GAP + EVENT_CARD_H <= lim;
+    let adviceH = ADVICE_ROW_H;
+    let fit = colFit(y, limit, adviceH);
+    if (!adviceFits(y, limit, fit)) { adviceH = 0; fit = colFit(y, limit, 0); }
     if (touch && fit < MAX_TRACKED) {
         const sx = W - MINIMAP_RESERVE - w;
         if (sx >= SIDE_LEFT_MIN) {
             const sLimit = bottomLimit(W, H, touch, bottomInset, sx, sx + w, skillCount);
-            const sFit = fitRows(SIDE_TOP, sLimit);
-            if (sFit > fit) { mode = "side"; x = sx; y = SIDE_TOP; limit = sLimit; fit = sFit; }
+            let sAdv = ADVICE_ROW_H;
+            let sFit = fitRows(SIDE_TOP, sLimit, sAdv);
+            if (!adviceFits(SIDE_TOP, sLimit, sFit)) { sAdv = 0; sFit = fitRows(SIDE_TOP, sLimit, 0); }
+            if (sFit > fit) { mode = "side"; x = sx; y = SIDE_TOP; limit = sLimit; fit = sFit; adviceH = sAdv; }
         }
     }
     const rows = collapsed ? 0 : Math.min(n, fit);
-    const h = TRACKER_HEADER_H + (rows > 0 ? rows * TRACKER_ENTRY_H + PAD_BOTTOM : 0);
-    // 卡片在右边（宽 ≤ 320），column 时排在栏下面；side 时栏和卡片横向可能有交集，取右上按钮下面和栏下面里更低的（3.14）
-    const below = n > 0 ? y + h + TRACKER_TOAST_GAP : y;
-    const eventTop = mode === "column" ? below : Math.max(touchTop, n > 0 ? below : 0);
+    // 没有任务时不画标题栏，只剩建议行
+    const h = (n > 0 ? trackerQuestsH(rows) : 0) + adviceH;
+    // 卡片在右边（宽 ≤ 320），column 时排在栏下面；side 时栏和卡片横向可能有交集，取右上按钮下面和栏下面里更低的（3.14）。
+    // 建议行总是显示，所以卡片总是排在栏下面
+    const below = y + h + TRACKER_TOAST_GAP;
+    const eventTop = mode === "column" ? below : Math.max(touchTop, below);
     // 卡片区（3.14b）：column 同上；side 排在栏下面、和栏左右对齐、同宽（靠右排在右上按钮下面时，横屏 3 张会压到喝药键和技 1）
     const areaTop = below;
     const eventW = mode === "column" ? Math.min(EVENT_CARD_W_MAX, W - EVENT_CARD_RIGHT * 2) : w;
     const eventRight = mode === "column" ? W - EVENT_CARD_RIGHT : x + w;
     // 同屏张数：卡片区横向范围里最高的障碍上缘（bottomLimit 已减 TRACKER_BOTTOM_GAP）
     const eventMax = eventCardsFit(areaTop, bottomLimit(W, H, touch, bottomInset, eventRight - eventW, eventRight, skillCount));
-    return { x, y, w, h, rows, limit, mode, eventTop, areaTop, eventRight, eventW, eventMax };
+    return { x, y, w, h, rows, limit, mode, eventTop, areaTop, eventRight, eventW, eventMax, adviceH };
+}
+
+/** 任务部分（标题栏 + rows 条）的高度；建议行排在它下面 */
+export function trackerQuestsH(rows: number): number {
+    return TRACKER_HEADER_H + (rows > 0 ? rows * TRACKER_ENTRY_H + PAD_BOTTOM : 0);
 }
 
 // ───────────────────────── 显示 ─────────────────────────
@@ -288,16 +319,20 @@ export class QuestTracker {
     onEventArea: ((a: EventArea) => void) | null = null;
     /** 目标距离（3.16，组装根设 QuestGuide）；null = 不显示距离 */
     distances: QuestDistanceSource | null = null;
+    /** 点了建议行：组装根打开说明面板的"当前建议"页 */
+    onAdviceClick: (() => void) | null = null;
 
     private root = new Laya.Sprite();
     private bg = new Laya.Sprite();
     private header = new Laya.Sprite();
     private headerText = new Laya.Text();
     private rows: Row[] = [];
+    /** 当前建议行（栏的最下面） */
+    private adviceText = new Laya.Text();
     private list: readonly QuestTrackerEntry[] = [];
     private collapsed = false;
     private place: TrackerPlace = {
-        x: 0, y: 0, w: 0, h: 0, rows: 0, limit: 0, mode: "column", eventTop: 0, areaTop: 0, eventRight: 0, eventW: 0, eventMax: EVENT_MAX_VISIBLE,
+        x: 0, y: 0, w: 0, h: 0, rows: 0, limit: 0, mode: "column", eventTop: 0, areaTop: 0, eventRight: 0, eventW: 0, eventMax: EVENT_MAX_VISIBLE, adviceH: 0,
     };
     private lastArea = "";
     private drawnW = -1;
@@ -335,6 +370,18 @@ export class QuestTracker {
             dist.align = "right";
             this.rows.push({ name, step, dist, distBucket: NaN });
         }
+        const at = this.adviceText;
+        at.fontSize = ADVICE_FONT;
+        at.color = ADVICE_COLOR;
+        at.stroke = 2;
+        at.strokeColor = TEXT_COLOR.stroke;
+        at.wordWrap = true;
+        at.leading = 2;
+        at.valign = "middle";
+        at.overflow = Laya.Text.HIDDEN;
+        at.mouseEnabled = true;
+        at.on(Laya.Event.CLICK, this, () => { if (this.onAdviceClick) this.onAdviceClick(); });
+        root.addChild(at);
         root.visible = false;
         Laya.stage.addChild(root);
         root.zOrder = UI_Z.questTracker;
@@ -381,23 +428,37 @@ export class QuestTracker {
         }
     }
 
+    /** 当前建议（任务栏下面那一行）：组装根在 AdviceState 变了时调。文字没变时不重画 */
+    setAdvice(text: string) {
+        if (this.adviceText.text === text) return;
+        this.adviceText.text = text;
+        this.layout();
+    }
+
+    /** 当前建议行的文字（测试用） */
+    get advice(): string { return this.adviceText.text; }
+
     /** 折叠/展开（点标题栏） */
     toggle() {
         this.collapsed = !this.collapsed;
         this.layout();
     }
 
-    /** 舞台坐标 (x, y) 在栏上（标题栏或展开的列表） */
+    /** 舞台坐标 (x, y) 在栏上（标题栏、展开的列表或建议行） */
     hitTest(x: number, y: number): boolean {
         if (!this.root.visible) return false;
         const p = this.place;
-        return x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h;
+        // 没有建议文字时建议行不画，那一块也不挡点击
+        const h = this.adviceText.visible ? p.h : p.h - p.adviceH;
+        return x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + h;
     }
 
     destroy() {
         Laya.stage.offAllCaller(this);
         this.header.offAllCaller(this);
+        this.adviceText.offAllCaller(this);
         this.root.destroy(true);
+        this.onAdviceClick = null;
         this.onEventTop = null;
         this.onEventArea = null;
         this.distances = null;
@@ -423,21 +484,30 @@ export class QuestTracker {
         const p = questTrackerLayout(Laya.stage.width, Laya.stage.height, this.touch, this.bottomInset, n, this.collapsed);
         this.place = p;
         const root = this.root;
-        root.visible = n > 0;
+        const hasAdvice = !!this.adviceText.text && p.adviceH > 0;
+        root.visible = n > 0 || hasAdvice;
         root.pos(p.x, p.y);
+        this.header.visible = this.headerText.visible = n > 0;
+        // 建议行：任务部分下面（没有任务时在最上面）。布局总是留着这一行，没有文字时栏背景不画到这里
+        const questsH = n > 0 ? trackerQuestsH(p.rows) : 0;
+        const bgH = hasAdvice ? questsH + p.adviceH : questsH;
+        const at = this.adviceText;
+        at.visible = hasAdvice;
+        at.pos(PAD_X, questsH + 2);
+        at.size(p.w - PAD_X * 2, ADVICE_ROW_H - 4);
+        if (root.visible && (p.w !== this.drawnW || bgH !== this.drawnH)) {
+            this.drawnW = p.w; this.drawnH = bgH;
+            const g = this.bg.graphics;
+            g.clear();
+            g.drawRect(0, 0, p.w, bgH, FALLBACK.tooltip, FALLBACK.panelLine, 1);
+            this.bg.alpha = BG_ALPHA;
+        }
         if (n > 0) {
             const w = p.w;
-            if (w !== this.drawnW || p.h !== this.drawnH) {
-                this.drawnW = w; this.drawnH = p.h;
-                const g = this.bg.graphics;
-                g.clear();
-                g.drawRect(0, 0, w, p.h, FALLBACK.tooltip, FALLBACK.panelLine, 1);
-                this.bg.alpha = BG_ALPHA;
-                const hg = this.header.graphics;
-                hg.clear();
-                hg.drawRect(0, 0, w, TRACKER_HEADER_H, FALLBACK.title);
-                this.header.size(w, TRACKER_HEADER_H);
-            }
+            const hg = this.header.graphics;
+            hg.clear();
+            hg.drawRect(0, 0, w, TRACKER_HEADER_H, FALLBACK.title);
+            this.header.size(w, TRACKER_HEADER_H);
             const ht = this.headerText;
             const title = trackerHeaderText(n, this.collapsed);
             if (ht.text !== title) ht.text = title;
@@ -462,6 +532,9 @@ export class QuestTracker {
                 r.step.size(w - PAD_X * 2, LINE_H);
                 r.step.pos(PAD_X, top + LINE_H + 1);
             }
+        } else {
+            // 没有任务、只剩建议行：任务的文字全部藏起来
+            for (const r of this.rows) { r.name.visible = r.step.visible = r.dist.visible = false; r.distBucket = NaN; }
         }
         this.updateDistances();
         const et = this.eventTop;

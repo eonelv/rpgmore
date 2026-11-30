@@ -66,6 +66,8 @@ export class HintModel {
     revision = 0;
     /** 高亮的按钮变了：off 先于 on（组装根接 TouchControls.highlight） */
     onButton: ((id: string, on: boolean) => void) | null = null;
+    /** 一条开始显示时调用（排队时不调，排队里被丢掉的永远不调）。组装根记进消息记录（ui/kit/MessageLog） */
+    onShown: ((text: string) => void) | null = null;
 
     /** 加一条。同一个 id 正在显示或在排队时不加入，返回 false */
     show(id: string, text: string, button: string | null = null, action: string | null = null): boolean {
@@ -108,6 +110,7 @@ export class HintModel {
         this.revision++;
         if (e) e.age = 0;
         if (e && e.button && this.onButton) this.onButton(e.button, true);
+        if (e && this.onShown) this.onShown(e.text);
     }
 }
 

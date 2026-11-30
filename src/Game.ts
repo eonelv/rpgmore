@@ -10,6 +10,8 @@
  *   G 键自动前往 1~2 公里外的随机地点（测试长距离分段寻路和流式加载）；H 键沿山路去最近的山顶（在山顶再按去下一座）；
  *   M 键切换小地图/大地图。
  * 手机：左手边摇杆移动，其他区域拖动旋转镜头、双指缩放、轻点同鼠标右键（地图、树、地面寻路，0.6 之前的左键行为）；右下角攻击 / 翻滚 / 药 / 砍树 / 坐骑 / 技能按钮。
+ * 电脑主界面按钮（ui/PcButtons）：小地图下方背包 / 角色 / 地图 / 说明，技能栏上方元素 / 坐骑 / 喝药；点按钮走 InputMap.trigger，和按快捷键一样。
+ * 说明面板（ui/HelpPanel）：操作、当前建议（game/quest/Advice）、消息记录（ui/kit/MessageLog）三页，只从"说明"按钮打开。
  * 刷怪点：在场景里任意位置放挂了 SpawnPoint 组件的节点，启动时自动收集。
  */
 import { AudioSystem } from "./core/Audio";
@@ -26,7 +28,8 @@ import { INPUT_BINDINGS, TouchButtonId } from "./data/Input";
 import { ABILITIES } from "./data/Abilities";
 import { BOSSES } from "./data/Bosses";
 import { GOLD_ID } from "./data/Drops";
-import { QUEST_ITEM_SOURCE } from "./data/Quests";
+import { QUESTS, QUEST_ITEM_SOURCE } from "./data/Quests";
+import { ELEMENTS, ElementId } from "./data/Elements";
 import { DIALOGS } from "./data/Dialogs";
 import { materialDef } from "./data/Materials";
 import { createSaveBackend } from "./core/MiniGameBackend";
@@ -67,6 +70,7 @@ import { SeenDialogs } from "./game/quest/SeenDialogs";
 import { QuestManager } from "./game/quest/QuestManager";
 import { QuestGuide } from "./game/quest/QuestGuide";
 import { TutorialManager, questsStarted } from "./game/quest/Tutorial";
+import { AdviceState, GearLike, hasBetterGear, trackedTargets } from "./game/quest/Advice";
 import { TUTORIAL_INTRO_BACK, TUTORIAL_INTRO_HEIGHT, TUTORIAL_INTRO_PEAK, TUTORIAL_INTRO_SECONDS } from "./data/Tutorial";
 import { Hint } from "./ui/kit/Hint";
 import { MajorBanner, rectsOverlap } from "./ui/kit/MajorBanner";
@@ -95,6 +99,9 @@ import { RenderDebugPanel } from "./ui/RenderDebugPanel";
 import { TouchControls } from "./ui/TouchControls";
 import { UiAssets } from "./ui/kit/Assets";
 import { Toast } from "./ui/kit/Toast";
+import { MessageLog } from "./ui/kit/MessageLog";
+import { HelpPanel } from "./ui/HelpPanel";
+import { PcButtons } from "./ui/PcButtons";
 import { Panel } from "./ui/kit/Panel";
 import { CharacterPanel } from "./ui/panels/CharacterPanel";
 import { DialogPanel } from "./ui/panels/DialogPanel";
@@ -234,6 +241,18 @@ export class Game {
     /** 背包面板、角色面板（2.7b）。打开时暂停玩法、屏蔽游戏输入 */
     private bagPanel: InventoryPanel;
     private charPanel: CharacterPanel;
+    /** 说明面板：操作、当前建议、消息记录；只从主界面"说明"按钮打开 */
+    private helpPanel: HelpPanel;
+    /** 消息记录：事件卡片、操作提示、重大横幅、地名横幅都记进来（不存档） */
+    private messageLog = new MessageLog();
+    /** 游戏启动后的真实秒数（消息记录的时间） */
+    private uptime = 0;
+    /** 当前建议（任务以外该去哪、干什么）：每秒重算一次 */
+    private advice: AdviceState | null = null;
+    /** 电脑主界面按钮（手机上为 null，手机有触屏按钮） */
+    private pcButtons: PcButtons | null = null;
+    private pcShownElement = "";
+    private pcShownPotions = -1;
     /** 对话面板（3.7）：靠近 NPC 按 E 打开，打开时暂停玩法 */
     private dlg: DialogPanel;
     /** 看过的对话（3.7，存档键 "dialogs"） */
@@ -429,9 +448,10 @@ export class Game {
         this.hitFeedback.findReactor = e => this.monsters.reactorFor(e);
 
         // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标左右键。键位表在 data/Input
-        // 点 DEBUG 面板和任务栏时不寻路、不射击（任务栏创建得晚，闭包运行时才取 this.tracker）
+        // 点 DEBUG 面板、任务栏、电脑主界面按钮时不寻路、不射击（这些创建得晚，闭包运行时才取）
         const blocked = (x: number, y: number) =>
-            (!!this.debugPanel && this.debugPanel.hitTestPoint(x, y)) || (!!this.tracker && this.tracker.hitTest(x, y));
+            (!!this.debugPanel && this.debugPanel.hitTestPoint(x, y)) || (!!this.tracker && this.tracker.hitTest(x, y))
+            || (!!this.pcButtons && this.pcButtons.hitTest(x, y));
         if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight());
         // 事件卡片的位置由任务栏决定（3.14b：排在任务栏下面，任务栏自己监听 RESIZE 并回调 onEventArea）
         this.input = new InputMap(INPUT_BINDINGS, this.touch);
@@ -568,7 +588,12 @@ export class Game {
             assets: this.uiAssets, home: this.home, bag: this.inventory, gold: this.wallet,
             cook: () => this.craftPanel.openFor("campfire"),
         });
-        for (const panel of [this.bagPanel.panel, this.charPanel.panel, this.homePanel.panel, this.craftPanel.panel]) {
+        // 说明面板：当前建议和消息记录用闭包现读（advice 后面才建）
+        this.helpPanel = new HelpPanel({
+            assets: this.uiAssets, touch: !!this.touch, log: this.messageLog, now: () => this.uptime,
+            advice: () => this.advice ? this.advice.list : [], adviceRevision: () => this.advice ? this.advice.revision : 0,
+        });
+        for (const panel of [this.bagPanel.panel, this.charPanel.panel, this.homePanel.panel, this.craftPanel.panel, this.helpPanel.panel]) {
             panel.onOpen = () => {
                 this.combat.cancelCharge();
                 this.navigator.cancel();
@@ -707,6 +732,11 @@ export class Game {
         this.hitDir = new HitDirection(this.player, this.cameraRig);
         // 技能栏（3.5）：手机上叠在技能按钮上，要在 TouchControls 之后创建
         this.skillBar = new SkillBarHud(this.combat.skills, !!this.touch, RenderDebugPanel.reservedHeight());
+        // 电脑主界面按钮：点按钮 = 按快捷键（InputMap.trigger 走同一个 fire）；"说明"没有快捷键，直接开说明面板
+        if (!this.touch) {
+            this.pcButtons = new PcButtons(a => this.input.trigger(a), RenderDebugPanel.reservedHeight());
+            this.pcButtons.onHelp = () => this.helpPanel.toggle();
+        }
         // 格子改动：NavGrid.onCellChanged → cellChanged 事件 → 重建画面、小地图、重新寻路
         this.cellEdits = new CellEdits(this.nav, this.chunks, this.minimap, this.navigator, this.monsters);
         // 世界改动存档和过期长回（2.5）：要在 CellEdits 之后创建（CellEdits 先把 nav.onCellChanged 转成事件）
@@ -736,6 +766,8 @@ export class Game {
         this.tracker = new QuestTracker(this.quests, !!this.touch, inset);
         // 提示卡片区（3.14b）：顶边、右边、宽度和同屏张数都由任务栏按屏幕算
         this.tracker.onEventArea = a => this.toast.setEventArea(a);
+        // 点任务栏下面的建议行：打开说明面板的"当前建议"页（手机上没有"说明"按钮，这是手机的入口）
+        this.tracker.onAdviceClick = () => this.helpPanel.openTab(1);
         this.bossBar = new BossBar(this.bosses, !!this.touch, inset);
         // 任务指引（3.16）：目标位置只在任务变化、读档后重算，距离每帧算
         this.guide = new QuestGuide({
@@ -760,6 +792,25 @@ export class Game {
             fogEnd: () => this.weather.fogEnd,   // 可见距离跟当前天气的雾（3.9 复核建议 4，4.2）
         });
         this.spotSight.onUnlockHint = text => this.toast.event(text);
+        // 当前建议：条件都现读，每秒算一次；结果变了改任务栏下面那一行（说明面板自己读 list）
+        const equippedFor = (slot: string): GearLike[] => {
+            const ids = slot === "trinket" ? ["trinket1", "trinket2"] as const : slot === "bow" ? ["bow"] as const : ["armor"] as const;
+            const out: GearLike[] = [];
+            for (const id of ids) { const it = this.inventory.equippedIn(id); if (it) out.push(it); }
+            return out;
+        };
+        this.advice = new AdviceState({
+            hasAbility: id => this.abilities.has(id),
+            reached: id => this.lockSpots.hasReached(id),
+            homeOpen: () => this.home.isOpen,
+            buildingLevel: id => this.home.level(id),
+            bossDefeated: id => this.bosses.records.defeated(id),
+            hasMount: id => this.mount.has(id),
+            questStatus: id => this.quests.status(id),
+            betterGear: () => hasBetterGear(this.inventory.items, equippedFor),
+            openSpots: () => this.spotSight.markers.filter(m => m.state === "open").map(m => m.id),
+            trackedTargets: () => trackedTargets(this.quests.tracked(), (id, step) => QUESTS[id]?.steps[step]?.goal ?? null),
+        }, !!this.touch);
         this.minimap.fog = this.discovery;
         this.minimap.spots = this.spotSight;
         this.minimap.waystones = this.waystones;
@@ -830,6 +881,12 @@ export class Game {
         const isButton = (id: string): id is TouchButtonId => INPUT_BINDINGS.touch.some(b => b.id === id);
         this.hint.model.onButton = (id, on) => { if (this.touch && isButton(id)) this.touch.highlight(id, on); };
         this.major = new MajorBanner(() => majorLayout(W(), H(), touch, inset));
+        // 消息记录：事件卡片、操作提示、重大横幅、地名横幅（拾取不记）
+        const log = (kind: "event" | "hint" | "major" | "place") => (text: string) => this.messageLog.add(kind, text, this.uptime);
+        this.toast.model.onEvent = log("event");
+        this.hint.model.onShown = log("hint");
+        this.major.model.onShown = log("major");
+        this.banner.onShow = log("place");
         this.castBar = new CastBar(this.waystones, () => castBarLayout(W(), H(), touch, inset));
         this.homeCast = new CastBar(this.home, () => castBarLayout(W(), H(), touch, inset));
         // 坐骑（4.7）：召唤读条、驯服界面；X 键 / 坐骑按钮召唤或下马
@@ -895,7 +952,12 @@ export class Game {
         const onSeen = this.spotSight.onSeen;
         this.spotSight.onSeen = id => { if (onSeen) onSeen(id); this.tutorial.notify("spotSeen"); };
         const onLit = this.discovery.onLit;
-        this.discovery.onLit = info => { if (onLit) onLit(info); this.tutorial.notify("placeLit"); };
+        // 点亮新地点：屏幕上方的地名横幅换成"新地点 · 探索经验 +N"（顶替正在显示的），引导的 placeLit 卡片只在第一次出
+        this.discovery.onLit = info => {
+            if (onLit) onLit(info);
+            this.banner.lit(info.placeName, info.areaName, info.xp);
+            this.tutorial.notify("placeLit");
+        };
         const onLair = this.bosses.onLair;
         this.bosses.onLair = (id, closed, lair) => { if (onLair) onLair(id, closed, lair); if (closed) this.tutorial.notify("enterLair"); };
         // 做了对应操作：操作提示消失（attack、charge 由事件自动报，move 按位置判断）
@@ -964,6 +1026,9 @@ export class Game {
         // 读档恢复了任务但不发 questUpdated：指引和任务栏按读档后的状态重画（不出提示）
         refreshGuide();
         this.tracker.refresh(true);
+        // 当前建议按读档后的状态马上算一次（不等 1 秒）
+        this.advice.refresh();
+        this.tracker.setAdvice(this.advice.top ? this.advice.top.text : "");
         // 读档前块预热刷出的、存档里还在复活计时的怪，立即收回（2.6）
         this.monsters.purgeAfterLoad();
 
@@ -1075,6 +1140,23 @@ export class Game {
         this.playerBars.update(dt);
         this.hitDir.update(dt);
         this.skillBar.update(dt);
+        // 当前建议（每秒算一次）、说明面板、电脑主界面按钮上的元素名和药瓶数
+        this.uptime += dt;
+        if (this.advice && this.advice.update(dt) && this.tracker) this.tracker.setAdvice(this.advice.top ? this.advice.top.text : "");
+        this.helpPanel.update(dt);
+        if (this.pcButtons) {
+            // 元素、药瓶数变了才拼文字（平时不分配）
+            const el = this.combat.element, pot = this.life.potions * 100 + this.life.maxPotions;
+            if (el !== this.pcShownElement) {
+                this.pcShownElement = el;
+                this.pcButtons.setName("element", el === "none" ? "无元素" : `${ELEMENTS[el as ElementId]?.name ?? el}元素`);
+            }
+            if (pot !== this.pcShownPotions) {
+                this.pcShownPotions = pot;
+                this.pcButtons.setName("potion", `药 ${this.life.potions}/${this.life.maxPotions}`);
+            }
+            this.pcButtons.setBigMap(this.minimap.isBig);
+        }
         // 引导提示（3.10）：判断用玩法 dt（暂停时不触发），界面用真实 dt；读条或重大横幅压住时操作提示让开
         this.tutorial.update(gdt);
         this.castBar.update();
@@ -1171,6 +1253,8 @@ export class Game {
         this.toast?.destroy();
         this.bagPanel?.destroy();
         this.charPanel?.destroy();
+        this.helpPanel?.destroy();
+        this.pcButtons?.destroy();
         this.dlg?.destroy();
         this.npcs?.destroy();
         this.quests?.destroy();

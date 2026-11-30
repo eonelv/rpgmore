@@ -6,7 +6,7 @@
  */
 import { test, assert, near } from "./run.ts";
 import {
-    QuestTracker, QuestTrackerEntry, QuestTrackerSource, TRACKER_W_MAX, TRACKER_TOAST_GAP,
+    ADVICE_ROW_H, QuestTracker, QuestTrackerEntry, QuestTrackerSource, TRACKER_W_MAX, TRACKER_TOAST_GAP,
     diffTracked, distanceBucket, distanceText, eventCardsFit, questToastText, questTrackerLayout, trackerHeaderText, trackerStepLine,
 } from "../../src/ui/QuestTracker.ts";
 import {
@@ -143,7 +143,12 @@ test("QuestTracker：条目文字和颜色（主线不同色）、节点预先�
 
         const r = t.rect;
         assert.equal(t.hitTest(r.x + 5, r.y + 5), true);
-        assert.equal(t.hitTest(r.x + 5, r.y + r.h - 2), true, "展开时列表也挡点击");
+        assert.equal(t.hitTest(r.x + 5, r.y + r.h - r.adviceH - 2), true, "展开时列表也挡点击");
+        assert.equal(t.hitTest(r.x + 5, r.y + r.h - 2), false, "没有建议文字时，留给建议行的那一块不挡点击");
+        t.setAdvice("去风车岗");
+        assert.equal(t.hitTest(r.x + 5, r.y + r.h - 2), true, "有建议文字时建议行也挡点击");
+        assert.equal(t.advice, "去风车岗");
+        t.setAdvice("");
         assert.equal(t.hitTest(r.x - 2, r.y + 5), false);
         const header = root.children.find(c => c.mouseEnabled && c.width === r.w && c.height > 0)!;
         assert.ok(header, "标题栏可点击（mouseEnabled 且有大小）");
@@ -183,7 +188,8 @@ test("QuestTracker.onEventTop：卡片排到栏下面，栏变高、折叠、隐
         assert.equal(tops.at(-1), t.rect.y + t.rect.h + TRACKER_TOAST_GAP);
         q.list.length = 0;
         t.refresh();
-        assert.equal(tops.at(-1), 220, "没有追踪时卡片回到小地图下面（Toast 的默认顶边）");
+        // 没有追踪时任务部分收起，只剩建议行（总是留位置）：卡片排在主界面按钮下面 258 + 建议行 40 + 间隔 8
+        assert.equal(tops.at(-1), 258 + ADVICE_ROW_H + TRACKER_TOAST_GAP, "没有追踪时卡片排在建议行下面");
         t.destroy();
     });
 });
@@ -238,7 +244,11 @@ test("提示卡片区（3.14b）：追踪 0/1/3 条、展开/折叠下，1、2�
     const small = questTrackerLayout(375, 667, true, 54, 3, false);
     assert.deepEqual([small.mode, small.eventTop, small.areaTop, small.eventMax], ["column", 347, 347, 2]);
     const land = questTrackerLayout(1334, 750, true, 0, 3, false);
-    assert.deepEqual([land.mode, land.areaTop, land.eventRight, land.eventW, land.eventMax], ["side", 158, 1114, 230, 3]);
+    // 横屏手机：栏下面多了建议行（40），卡片区顶边 158 → 198
+    assert.deepEqual([land.mode, land.areaTop, land.eventRight, land.eventW, land.eventMax], ["side", 198, 1114, 230, 3]);
+    // 375×667 手机 DEBUG 54 太挤：不显示建议行（adviceH 0），卡片区和以前一样
+    assert.equal(small.adviceH, 0);
+    assert.equal(land.adviceH, ADVICE_ROW_H);
     assert.equal(land.eventTop, 320, "eventTop（onEventTop）保持 3.14 的值：右上按钮下面 + 10，组装根改接 onEventArea 之前行为不变");
     for (const [W, H] of SCREENS) for (const touch of [false, true]) for (const inset of INSETS) for (const n of [0, 1, 3]) {
         const p = questTrackerLayout(W, H, touch, inset, n, false);
@@ -272,7 +282,7 @@ test("QuestTracker.onEventArea + Toast.setEventArea：卡片按卡片区排、�
         // 换成横屏：卡片区变成追踪栏下面、和栏对齐，3 张
         stage.width = 1334; stage.height = 750;
         stage.event("resize");
-        assert.deepEqual(areas.at(-1), { top: 158, right: 1114, width: 230, max: 3 });
+        assert.deepEqual(areas.at(-1), { top: 198, right: 1114, width: 230, max: 3 });
         toast.update(0.016);
         assert.deepEqual(toast.model.events.shown.map(e => e.text), ["一", "二", "三"], "区变大后排队的补上");
         // 再变回竖屏：多出的那张（最新显示的）退回排队
@@ -362,7 +372,8 @@ test("QuestTracker 距离（3.16）：每条任务名右边显示距离，档位
 
 test("追踪栏布局：电脑和手机竖屏在小地图（按钮）下面靠右；手机横屏换到小地图左边；放不下时少显示", () => {
     const pc = questTrackerLayout(1334, 750, false, 0, 3, false);
-    assert.deepEqual([pc.mode, pc.x + pc.w, pc.y, pc.rows], ["column", 1324, 220, 3]);
+    // 电脑：小地图下面先是主界面按钮（220 ~ 250），栏的顶边 258
+    assert.deepEqual([pc.mode, pc.x + pc.w, pc.y, pc.rows], ["column", 1324, 258, 3]);
     const portrait = questTrackerLayout(421.7, 750, true, 0, 3, false);
     assert.equal(portrait.mode, "column");
     near(portrait.x + portrait.w, 411.7, 1e-9);
@@ -513,3 +524,32 @@ function withLaya<T>(fn: (stage: FakeSprite) => T): T {
     };
     try { return fn(stage); } finally { if (old === undefined) delete g.Laya; else g.Laya = old; }
 }
+
+// ───────── 当前建议行 ─────────
+
+test("建议行：没有任务时只剩建议行（不画标题栏）；有任务时排在任务下面；点它调 onAdviceClick；折叠不收起建议行", () => {
+    withLaya(stage => {
+        const q = fakeQuests();
+        const t = new QuestTracker(q.src, false);
+        t.refresh(true);
+        const root = stage.children.find(c => c.name === "questTracker")!;
+        assert.equal(root.visible, false, "没有任务也没有建议：隐藏");
+        t.setAdvice("去没去过的地方看看");
+        assert.equal(root.visible, true, "只有建议也显示");
+        const adv = allTexts(root).find(x => x.text === "去没去过的地方看看")!;
+        assert.equal(adv.visible, true);
+        assert.equal(adv.y, 2, "没有任务时建议行在最上面");
+        const header = allTexts(root).find(x => x.text.startsWith("任务（"));
+        assert.ok(!header || !header.visible, "不画标题栏");
+        q.list.push(entry("a", 0));
+        t.refresh();
+        assert.ok(adv.y > TRACKER_TOAST_GAP + 30, "有任务时建议行排在任务下面");
+        t.toggle();
+        assert.equal(adv.visible, true, "折叠后建议行照常显示");
+        let clicks = 0;
+        t.onAdviceClick = () => { clicks++; };
+        adv.event("click");
+        assert.equal(clicks, 1);
+        t.destroy();
+    });
+});

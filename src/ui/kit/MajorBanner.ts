@@ -3,7 +3,7 @@
  *
  * | 级别 | 位置和样子 | 持续 | 同一条再来 |
  * |---|---|---|---|
- * | 重大 | 中上的横幅（区域横幅副标题下面，ui/TutorialLayout 的 majorLayout） | MAJOR_LIFE = 3 秒，点击提前关闭 | 正在显示或在排队时不再加入 |
+ * | 重大 | 中上的横幅（区域横幅副标题下面，ui/TutorialLayout 的 majorLayout） | MAJOR_LIFE = 5 秒，点击提前关闭 | 正在显示或在排队时不再加入 |
  * 同一时间只显示一条，其余排队（设计 19 §5"同一时间只显示一条重大提示，其余排队"），排队上限 MAJOR_QUEUE_MAX，满了丢最早的。
  *
  * 和区域横幅（AreaBanner）的让位规则：位置上已经让开（排在副标题下面，见 ui/TutorialLayout），两者可以同时显示，
@@ -16,8 +16,8 @@
 import { UI_Z } from "../Layers";
 import { FALLBACK, TEXT_COLOR } from "./Skins";
 
-/** 一条重大提示显示多久（秒，设计 19 §5） */
-export const MAJOR_LIFE = 3;
+/** 一条重大提示显示多久（秒）。设计 19 §5 原来是 3 秒，玩家来不及读完，改成 5 秒（说明面板的消息记录里也能翻到） */
+export const MAJOR_LIFE = 5;
 /** 排队上限 */
 export const MAJOR_QUEUE_MAX = 4;
 export const MAJOR_FADE_IN = 0.25;
@@ -40,6 +40,8 @@ export class MajorModel {
     readonly queue: MajorEntry[] = [];
     dropped = 0;
     revision = 0;
+    /** 一条开始显示时调用（排队时不调，排队满被丢掉的永远不调）。组装根记进消息记录（ui/kit/MessageLog） */
+    onShown: ((text: string) => void) | null = null;
 
     /** 加一条；同一条文字正在显示或排队时不加入，返回 false */
     show(text: string): boolean {
@@ -47,7 +49,7 @@ export class MajorModel {
         if (this.current && this.current.text === text) return false;
         for (const e of this.queue) if (e.text === text) return false;
         const e: MajorEntry = { text, age: 0, life: MAJOR_LIFE };
-        if (!this.current) { this.current = e; this.revision++; return true; }
+        if (!this.current) { this.current = e; this.revision++; if (this.onShown) this.onShown(text); return true; }
         this.queue.push(e);
         while (this.queue.length > MAJOR_QUEUE_MAX) { this.queue.shift(); this.dropped++; }
         return true;
@@ -68,6 +70,7 @@ export class MajorModel {
         if (n) n.age = 0;
         this.current = n;
         this.revision++;
+        if (n && this.onShown) this.onShown(n.text);
     }
 
     clear() {

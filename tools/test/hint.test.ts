@@ -1,7 +1,7 @@
 /**
  * 新手引导的界面（任务 3.10）：ui/kit/Hint（操作提示）、ui/kit/MajorBanner（重大）、ui/CastBar（传送读条）、
  * ui/TutorialLayout（位置）、TouchControls.highlight、Toast 按累计高度少排（#106 ①）、CameraRig 开场镜头。
- * 设计数值用字面量（重大 3 秒）。
+ * 设计数值用字面量（重大 5 秒：原来 3 秒太短，改成 5 秒）。
  */
 import { test, assert, near } from "./run.ts";
 import { HINT_LIFE, HintModel, Hint, hintAlpha } from "../../src/ui/kit/Hint.ts";
@@ -63,15 +63,19 @@ test("HintModel：排队上限，满了丢最早的", () => {
 
 // ───────── 重大 ─────────
 
-test("MajorModel：3 秒、排队、点击关闭；同一条不重复", () => {
+test("MajorModel：5 秒、排队、点击关闭；同一条不重复；开始显示时回调 onShown", () => {
     const m = new MajorModel();
+    const shown: string[] = [];
+    m.onShown = t => shown.push(t);
     m.show("有 1 处地方现在可以去了");
     m.show("获得 · 风箭");
     assert.equal(m.show("获得 · 风箭"), false);
-    for (let i = 0; i < Math.round(2.9 * 60); i++) m.update(F);
-    assert.equal(m.current!.text, "有 1 处地方现在可以去了");
+    assert.deepEqual(shown, ["有 1 处地方现在可以去了"], "排队的那条还没显示，不回调");
+    for (let i = 0; i < Math.round(4.9 * 60); i++) m.update(F);
+    assert.equal(m.current!.text, "有 1 处地方现在可以去了", "4.9 秒还在");
     for (let i = 0; i < 12; i++) m.update(F);
-    assert.equal(m.current!.text, "获得 · 风箭", "3 秒后换下一条");
+    assert.equal(m.current!.text, "获得 · 风箭", "5 秒后换下一条");
+    assert.deepEqual(shown, ["有 1 处地方现在可以去了", "获得 · 风箭"]);
     m.dismiss();
     for (let i = 0; i < 30; i++) m.update(F);
     assert.equal(m.current, null, "点击后 0.5 秒内关掉");

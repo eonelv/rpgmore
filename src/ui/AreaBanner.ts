@@ -6,6 +6,8 @@ const ENTER_MARGIN = 8;
 const FADE_IN = 0.5, HOLD = 2.2, FADE_OUT = 1.0;
 /** 只换了小地名时的提示短一些 */
 const PLACE_HOLD = 1.6;
+/** 点亮新地点（lit）的停留时间：比普通进入地名长 */
+export const LIT_HOLD = 4;
 
 /**
  * 进入区域时屏幕上方的提示：
@@ -14,6 +16,11 @@ const PLACE_HOLD = 1.6;
  * 开局也会提示。
  *
  * 2.7a：一次性提示（原来的 hint 和它的队列）移到 ui/kit/Toast（计划修订 #73），这里只显示地名。
+ *
+ * 点亮新地点（lit，组装根在 game/explore/Discovery 的 onLit 里调）：大字小地名，下面一行小字"新地点 · 探索经验 +N"，
+ * 停留 LIT_HOLD（4 秒）。顶替式：新的来了直接替换正在显示的（不管是普通地名还是上一个新地点），不排队；
+ * 新地点显示期间，普通的"进入地名"不打断它（位置照常记下，只是不弹），免得刚弹出的新地点被同一个地方的普通横幅盖掉。
+ * onShow：换区域、点亮新地点时调用（同一区域里只换小地名的不调），组装根记进消息记录。
  */
 export class AreaBanner {
     private title = new Laya.Text();
@@ -26,6 +33,10 @@ export class AreaBanner {
     /** 当前提示已经显示了多久（秒）；负数表示没有在显示 */
     private t = -1;
     private hold = HOLD;
+    /** 正在显示的是点亮新地点（lit） */
+    private litShowing = false;
+    /** 弹出一条时调用：text 是写进消息记录的一行（"长风原 · 十里亭"、"新地点：风车岗（探索经验 +50）"） */
+    onShow: ((text: string) => void) | null = null;
 
     constructor() {
         const t = this.title;
@@ -49,6 +60,19 @@ export class AreaBanner {
         Laya.stage.addChild(s);
         this.layout();
         Laya.stage.on(Laya.Event.RESIZE, this, this.layout);
+    }
+
+    /**
+     * 点亮新地点：大字小地名、小字"新地点 · 探索经验 +N"，停留 LIT_HOLD 秒；直接替换正在显示的
+     */
+    lit(placeName: string, areaName: string, xp: number) {
+        this.title.text = placeName || areaName;
+        this.sub.text = litSubText(xp);
+        this.hold = LIT_HOLD;
+        // 正在显示（不管淡入、停留还是淡出）时直接换成满不透明，不重新淡入（顶替）；没在显示时照常淡入
+        this.t = this.t >= 0 ? FADE_IN : 0;
+        this.litShowing = true;
+        if (this.onShow) this.onShow(litLogText(placeName || areaName, xp));
     }
 
     /** 当前所在区域和小地名（HUD 用） */
@@ -82,10 +106,14 @@ export class AreaBanner {
                 this.currentPlace = placeKey;
                 this.areaText = areaName;
                 this.placeText = placeName;
-                this.title.text = newArea ? areaName : "";
-                this.sub.text = placeName;
-                this.hold = newArea ? HOLD : PLACE_HOLD;
-                this.t = 0;
+                // 新地点横幅显示期间不打断它（换了区域照样记进消息记录）
+                if (!this.litShowing) {
+                    this.title.text = newArea ? areaName : "";
+                    this.sub.text = placeName;
+                    this.hold = newArea ? HOLD : PLACE_HOLD;
+                    this.t = 0;
+                }
+                if (newArea && this.onShow) this.onShow(placeName ? `${areaName} · ${placeName}` : areaName);
             }
         }
         if (this.t < 0) return;
@@ -95,14 +123,25 @@ export class AreaBanner {
         if (t < FADE_IN) a = t / FADE_IN;
         else if (t < FADE_IN + hold) a = 1;
         else if (t < FADE_IN + hold + FADE_OUT) a = 1 - (t - FADE_IN - hold) / FADE_OUT;
-        else { a = 0; this.t = -1; }
+        else { a = 0; this.t = -1; this.litShowing = false; }
         this.title.alpha = a;
         this.sub.alpha = a;
     }
 
     destroy() {
+        this.onShow = null;
         Laya.stage.offAllCaller(this);
         this.title.destroy();
         this.sub.destroy();
     }
+}
+
+/** 新地点横幅的小字 */
+export function litSubText(xp: number): string {
+    return xp > 0 ? `新地点 · 探索经验 +${xp}` : "新地点";
+}
+
+/** 新地点写进消息记录的一行 */
+export function litLogText(name: string, xp: number): string {
+    return xp > 0 ? `新地点：${name}（探索经验 +${xp}）` : `新地点：${name}`;
 }

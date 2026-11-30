@@ -165,6 +165,8 @@ export class ToastModel {
     revision = 0;
     /** setEventMax 给的同屏上限（fitEvents 只临时收紧 events.maxShown） */
     private eventCap = EVENT_MAX_VISIBLE;
+    /** 一条事件提示被收下时调用（去重丢掉的不调）。组装根记进消息记录（ui/kit/MessageLog） */
+    onEvent: ((text: string) => void) | null = null;
 
     /**
      * 事件级提示（右上卡片，10 秒）。同一条文字正在显示或在排队时不加入，返回 false
@@ -173,6 +175,7 @@ export class ToastModel {
         if (!text || this.events.find(text)) return false;
         this.events.add({ key: text, text, count: 0, label: "", color, age: 0, life: EVENT_LIFE });
         this.revision++;
+        if (this.onEvent) this.onEvent(text);
         return true;
     }
 

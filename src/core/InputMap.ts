@@ -313,6 +313,14 @@ export class InputMap {
         this.canvas = canvas;
     }
 
+    /**
+     * 从界面按钮触发一个动作（电脑主界面按钮 ui/PcButtons 用）：和按下绑定的键走同一个 fire，效果完全一样，
+     * blocked 时同样只有 PANEL_ACTIONS 生效。只触发"按下的一瞬间"，不影响 held()（主界面按钮都是点按类动作）
+     */
+    trigger(action: InputAction) {
+        this.fire(action);
+    }
+
     private pressKey(code: number) {
         for (const [a, codes] of this.keys) if (codes.indexOf(code) >= 0) this.fire(a);
     }
