@@ -10,7 +10,7 @@
 import type { InputAction, InputBindings } from "../core/InputMap";
 
 /** 触屏按钮 id：右下角操作区（TOUCH_BUTTONS）和右上角小地图下方（TOP_RIGHT_BUTTONS）两组（位置和外观在 ui/TouchControls） */
-export type TouchButtonId = "attack" | "chop" | "far" | "peak" | "dodge" | "potion" | "bag" | "character"
+export type TouchButtonId = "attack" | "chop" | "dodge" | "potion" | "bag" | "character"
     | "skill1" | "skill2" | "skill3" | "mount";
 
 /** 一个触屏按钮：按下触发的动作、按钮 id、按钮上的文字 */
@@ -34,11 +34,12 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     // 攻击键接 charge（1.2，设计 19 §2.2）：点按 = 普攻，按住 0.3 秒以上 = 蓄力，松开发射。和 K 键的规则相同，见 game/actors/PlayerInput
     { action: "charge", id: "attack", label: "攻击", dx: 0, dy: 0, r: 1 },
     { action: "interact", id: "chop", label: "砍树", dx: -2.1, dy: 0.3, r: 0.62 },
-    { action: "debugPeak", id: "peak", label: "去山顶", dx: -1.75, dy: -1.6, r: 0.62 },
-    { action: "debugFar", id: "far", label: "去远方", dx: 0.05, dy: -2.2, r: 0.62 },
-    // 翻滚（1.2，批次 B 接线加入）：设计 19 §2.2 的草图放在攻击键下方，但攻击键离屏幕下边只有 1.5R、放不下，改放在砍树键和去山顶键左侧（计划修订 #61）
+    // 坐骑（4.7）：召唤 / 下马。占原来 DEBUG"去山顶"键的位置（DEBUG 的去山顶、去远方两个触屏键已去掉，电脑上 H / G 键照旧）；
+    // 半径从 0.62R 缩到 0.55R，和翻滚键的命中圆之间从约 1 像素拉开到约 4 像素（tools/test/touchlayout.test.ts 按新按钮检查）
+    { action: "mount", id: "mount", label: "坐骑", dx: -1.75, dy: -1.6, r: 0.55 },
+    // 翻滚（1.2，批次 B 接线加入）：设计 19 §2.2 的草图放在攻击键下方，但攻击键离屏幕下边只有 1.5R、放不下，改放在砍树键和坐骑键左侧（计划修订 #61）
     { action: "dodge", id: "dodge", label: "翻滚", dx: -2.9, dy: -0.85, r: 0.55 },
-    // 喝药（1.7）：放在去山顶键和去远方键上方。按上面的位置逐个算过：和所有按钮的间隔 ≥ 0.31R（最近的是去远方 0.31R、去山顶 0.33R），
+    // 喝药（1.7）：放在坐骑键上方（1.7 时这里是去山顶、去远方两个 DEBUG 键）。和所有按钮的间隔 ≥ 0.31R，
     // 向上离攻击键中心 3.55R，竖屏和横屏都在屏幕内（攻击键中心离下边 1.5R，屏幕短边 = 10R）
     { action: "potion", id: "potion", label: "药", dx: -1.2, dy: -3.0, r: 0.55 },
     // 技能键（3.5，设计 19 §2.2 草图：技1 在上、技2 居中、技3 在左下）。攻击键周围已经排满，三个键放在现有按钮外圈的空位，半径 0.45R。
@@ -87,7 +88,7 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "bag", keys: ["I"] },               // 背包面板（2.7a，设计 19 §2.1）
         { action: "character", keys: ["C"] },         // 角色面板（2.7a）
         { action: "menu", keys: ["ESCAPE"] },         // 菜单（设计 19 §2.1）。阶段 2 没有菜单：先关最上层的面板（2.7b，计划修订 #92 ②）
-        { action: "debugFar", keys: ["G"] },
+        { action: "debugFar", keys: ["G"] },          // DEBUG：去远方 / 去山顶，只有键盘（4.7 去掉了触屏键，位置给坐骑键）
         { action: "debugPeak", keys: ["H"] },
         // DEBUG 渲染层开关（3.5 从数字键 1~6、0 挪到小键盘，计划修订 #95 ①）：InputMap 不支持组合键（每个键码单独触发动作，
         // 不看修饰键），所以不能用 Shift+数字；F5~F11 也不行，Laya 的键盘监听不阻止浏览器默认行为，F5 会刷新页面、F11 会切全屏。

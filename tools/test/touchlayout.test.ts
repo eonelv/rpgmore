@@ -8,7 +8,7 @@
  * 小地图（到 y = 210）和右下按钮组（顶到 y ≈ 213）之间没有空间，现有的喝药键（1.7）本来就压小地图（1.7 日志），
  * 右上新按钮也放不下；fixedheight 下不会出现这个尺寸，记为已知情况（docs/进度/2.7a.md），不在这里检查。
  * 重叠的标准：新按钮和任何按钮的命中圆（1.15r）之间至少 2 像素；已有按钮之间只要求命中圆不重叠
- * （去山顶和翻滚只差约 1 像素，是 1.2 / 1.7 的布局，不归本任务）。
+ * （1.2 / 1.7 的去山顶键和翻滚只差约 1 像素；4.7 去掉了去山顶、去远方，原位置改成半径更小的坐骑键，按新按钮检查）。
  * bottomInset 0 和 54（DEBUG 面板占的高度：按钮 44 + 边距 10）都检查。
  * 3.5：技能键技1~技3（skill1~3）和右上组一样按"新按钮"处理：和任何按钮的命中圆之间至少 MIN_GAP，另外要在摇杆区（左 45%）之外。
  */
@@ -42,9 +42,9 @@ const SCREENS: [string, number, number][] = [
 ];
 const INSETS = [0, 54];
 
-/** 2.7a 之后加的按钮：要求和其他按钮至少隔 MIN_GAP（右上组、3.5 的技能键） */
+/** 2.7a 之后加的按钮：要求和其他按钮至少隔 MIN_GAP（右上组、3.5 的技能键、4.7 的坐骑键） */
 const SKILL_IDS = ["skill1", "skill2", "skill3"];
-function isNew(b: ButtonPlace): boolean { return b.group === "topRight" || SKILL_IDS.indexOf(b.id) >= 0; }
+function isNew(b: ButtonPlace): boolean { return b.group === "topRight" || SKILL_IDS.indexOf(b.id) >= 0 || b.id === "mount"; }
 
 function check(name: string, W: number, H: number, inset: number) {
     const places = layoutTouchButtons(W, H, inset);
@@ -179,6 +179,23 @@ test("TouchControls：点背包按钮打开面板（回调里 suspended）后，
         assert.equal(tc.held("bag"), false);
         assert.equal(tc.suspended, true);
     });
+});
+
+// ───────── 4.7：坐骑键（去掉 DEBUG 的去山顶、去远方触屏键） ─────────
+
+test("坐骑键：在右下组、接 mount 动作；DEBUG 的去山顶、去远方不再有触屏键（G / H 键还在）", async () => {
+    const { TOUCH_BUTTONS, INPUT_BINDINGS } = await import("../../src/data/Input.ts");
+    const m = TOUCH_BUTTONS.find(b => b.id === "mount");
+    assert.ok(m, "有坐骑键");
+    assert.equal(m.action, "mount");
+    assert.equal(INPUT_BINDINGS.touch.filter(b => b.action === "debugFar" || b.action === "debugPeak").length, 0);
+    assert.ok(INPUT_BINDINGS.keys.some(k => k.action === "debugFar"));
+    assert.ok(INPUT_BINDINGS.keys.some(k => k.action === "debugPeak"));
+    for (const [, W, H] of SCREENS) {
+        const p = layoutTouchButtons(W, H).find(b => b.id === "mount");
+        assert.equal(p.group, "attack");
+        assert.ok(p.x - p.r * HIT > W * 0.45, "不在摇杆区");
+    }
 });
 
 // ───────── 3.5：技能键 ─────────

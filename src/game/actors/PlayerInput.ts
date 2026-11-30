@@ -1,7 +1,7 @@
 /**
  * 主角的输入分发：把 InputMap 的动作接到各系统（由 0.3 从 Main.ts 拆出；0.6 按设计 19 §2.1、计划修订 #36 改键位）。
  * - 每帧轮询：按住 interact（E / 砍树按钮）连续砍；按住 attack（J）或按住鼠标左键（点在 3D 世界里按下的）连续射箭
- * - 按下：debugFar（G / 去远方）、debugPeak（H / 去山顶）、map（M）；potion（F / 手机药按钮）喝药（1.7，转给 potions.drinkPotion）
+ * - 按下：debugFar（G，去远方）、debugPeak（H，去山顶；4.7 起只有键盘，没有触屏键）、map（M）；potion（F / 手机药按钮）喝药（1.7，转给 potions.drinkPotion）
  * - 1.2：dodge（空格 / 翻滚按钮）翻滚；charge（按住 K / 手机攻击键）蓄力，松开发射（< 0.3 秒按普攻）；
  *   鼠标左键每次按下至少射一箭（计划修订 #42：按下和松开在同一帧也射；正在射箭、翻滚时先记住，能射时马上射）。
  *   sprint（Shift）由 PlayerMovement 轮询
