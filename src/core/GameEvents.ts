@@ -13,7 +13,7 @@
  * - emit 过程中注销监听是安全的：被注销的、还没轮到的监听不会再被调用；emit 过程中新加的监听从下一次 emit 开始生效。
  * - 事件表只能加字段、不能改字段（§2.3 定稿后）。新事件由规划者统一添加（§6.2 第 4 条）。
  */
-import { Vec2 } from "./Types";
+import { LocomotionState, Vec2 } from "./Types";
 
 /** 事件表：事件名 → 参数。阶段 0 只放已有行为需要的事件，其余按 §2.3 在后续阶段补上 */
 export interface EventMap {
@@ -87,6 +87,27 @@ export interface EventMap {
     homeBuilt: { id: string; level: number };
     /** 制作成功（4.6，组装根转 Crafting.onCrafted）：id 是 data/Recipes 的配方 id */
     crafted: { id: string };
+
+    // ---------------- 阶段 5（5.0 接口先行，发送方在括号里） ----------------
+
+    /** 主角移动状态变了（5.1 状态机）：行走、游泳、攀爬、滑翔、骑乘之间切换 */
+    locomotionChanged: { state: LocomotionState; prev: LocomotionState };
+    /** 游泳中灵息耗尽溺水（5.1）：扣了 hpLost 点生命，pos 是溺水处（回岸前） */
+    drowned: { pos: Vec2; hpLost: number };
+    /** 滑翔或下落着地（5.1）：fallHeight 是落差（米），damage 是摔伤（0 = 没摔伤） */
+    glideLanded: { pos: Vec2; fallHeight: number; damage: number };
+    /** 灵视开关（5.2）：寻路缓存失效、画面冷色调、隐身怪显形都听它 */
+    spiritSightToggled: { active: boolean };
+    /** 触发元素反应（5.3）：kind 是 data/Elements 的反应 id，elements 是参与反应的两种元素（先有的在前） */
+    reaction: { kind: string; pos: Vec2; dmg: number; elements: [string, string] };
+    /** 释放大招（5.7）：id 是 data/Ultimates 的大招 id */
+    ultimateCast: { id: string; pos: Vec2 };
+    /** 天赋点数变化（5.5）：tree 是系 id，tier 层（1~5），slot 层内序号（0~2），points 是变化后的点数；重置时每个天赋各发一次 points 为 0 */
+    talentChanged: { tree: string; tier: number; slot: number; points: number };
+    /** 符文装上或卸下（5.6b）：runeId 为 null 是卸下 */
+    runeEquipped: { skillId: string; runeId: string | null };
+    /** 激活神龛（5.12）：spotId 是锁点 id，newMax 是激活后的灵息上限 */
+    shrineActivated: { spotId: string; newMax: number };
 }
 
 /** 一个监听记录 */

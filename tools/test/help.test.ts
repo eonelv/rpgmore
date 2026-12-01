@@ -62,7 +62,7 @@ test("InputMap.trigger：和按键走同一个 fire；面板开着（blocked）�
     const handlers: Record<string, ((e: any) => void)[]> = {};
     g.Laya = {
         Keyboard: { J: 74, K: 75, SPACE: 32, SHIFT: 16, E: 69, Q: 81, NUMBER_1: 49, NUMBER_2: 50, NUMBER_3: 51, F: 70, X: 88, M: 77, I: 73, C: 67, ESCAPE: 27, G: 71, H: 72,
-            NUMPAD_1: 97, NUMPAD_2: 98, NUMPAD_3: 99, NUMPAD_4: 100, NUMPAD_5: 101, NUMPAD_6: 102, NUMPAD_0: 96, W: 87, S: 83, A: 65, D: 68, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39 },
+            NUMPAD_1: 97, NUMPAD_2: 98, NUMPAD_3: 99, NUMPAD_4: 100, NUMPAD_5: 101, NUMPAD_6: 102, NUMPAD_0: 96, W: 87, S: 83, A: 65, D: 68, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39, V: 86, R: 82 },
         Event: { MOUSE_DOWN: "md", MOUSE_UP: "mu", MOUSE_MOVE: "mm", MOUSE_WHEEL: "mw", KEY_DOWN: "kd", RIGHT_MOUSE_DOWN: "rmd", BLUR: "blur" },
         stage: { on(t: string, _c: unknown, fn: (e: any) => void) { (handlers[t] ||= []).push(fn); }, offAllCaller() { } },
         Browser: { mainCanvas: null },

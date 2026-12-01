@@ -40,7 +40,8 @@ import { calc } from "../combat/Damage";
 import type { HitReactor } from "../combat/HitFeedback";
 import { Stats, monsterStats } from "../combat/Stats";
 import { BossBrain, BossRecords, FireZones, FireZone, bossStats, inCircle, infernoHits, rollBossDrop, safeZones } from "./BossBrain";
-import { Monster, MonsterModel, createMonsterModel, makeMat } from "./Monster";
+import { MonsterModel, createMonsterModel, makeMat } from "../../world/MonsterModels";
+import { Monster } from "./Monster";
 
 /** 外部目标的注册方（MonsterManager 满足） */
 export interface BossTargetHost {

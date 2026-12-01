@@ -61,6 +61,17 @@ export interface UnitDef {
     affinity?: ElementId;
     /** 弱点元素：这种元素的伤害 ×1.3（设计 09 §3"弱点"列，任务 3.4）；没有不填 */
     weakness?: ElementId;
+
+    // --- 5.0 接口先行（5.8 新怪物行为用） ---
+
+    /** 行为类型（默认 "normal" = 无特殊行为）：5.8 按此取 BehaviorPlugin */
+    behavior?: string;
+    /** 能游泳（寻路和移动带 ABILITY_BITS.swim） */
+    canSwim?: boolean;
+    /** 能攀爬（寻路和移动带 ABILITY_BITS.climb） */
+    canClimb?: boolean;
+    /** 只在特定条件时出现（null / 不填 = 总是；"night" = 夜晚；"thunderstorm" = 雷暴天） */
+    spawnCondition?: "night" | "thunderstorm" | null;
 }
 
 /**

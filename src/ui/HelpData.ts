@@ -29,6 +29,9 @@ export const ACTION_HELP: readonly { action: InputAction; text: string }[] = [
     { action: "skill3", text: "技能 3" },
     { action: "potion", text: "喝药" },
     { action: "mount", text: "召唤坐骑 / 下马" },
+    // 5.0：键先绑上，功能在 5.2（灵视）、5.7（大招）做完前按了没反应
+    { action: "spiritSight", text: "灵视开关（获得灵视后）" },
+    { action: "ultimate", text: "大招（能量满时）" },
     { action: "map", text: "切换小地图 / 大地图" },
     { action: "bag", text: "背包" },
     { action: "character", text: "角色（属性、装备、能力）" },

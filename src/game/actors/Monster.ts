@@ -37,8 +37,8 @@ import {
     THROW_HEIGHT_PAD, THROW_HEIGHT_PER_SIZE, THROW_TELEGRAPH_RADIUS, WANDER_THINK_MIN, WANDER_THINK_RAND, WINDUP_SQUASH,
     WINDUP_SQUASH_PART, WINDUP_STRETCH, WINDUP_WIDTH_K,
 } from "../../data/Monsters";
-import { ELEMENT_STACK_MAX, EYE_BRIGHT_BASE, EYE_BRIGHT_PER_STACK, NO_ELEMENT, elementDef } from "../../data/Elements";
 import { HIT_SHAKE, UnitDef } from "../../data/Units";
+import { MonsterModel, elementEyeMat, monsterAssets, prepareModel } from "../../world/MonsterModels";
 import { Mover } from "../../world/Mover";
 import { NavGrid } from "../../world/NavGrid";
 import { PathResult, PathService, Vec2 } from "../../world/PathFinder";
@@ -47,100 +47,49 @@ import { Telegraph, TelegraphPool } from "../../world/Telegraph";
 import { groundY } from "../../world/WorldGen";
 import type { HitReactor } from "../combat/HitFeedback";
 import type { Stats } from "../combat/Stats";
-import { BITE_RADIUS, MonsterBrain, biteCenter, biteHits } from "./MonsterBrain";
+import { BITE_RADIUS, BehaviorPlugin, MonsterBrain, biteCenter, biteHits } from "./MonsterBrain";
 import { MonsterAction, PathPurpose, ReachTracker, returnStep } from "./MonsterControl";
 
 export type { MonsterAction };
 
-/** 纯色材质。怪物身体和眼睛用，MonsterManager 给每种怪物建闲逛/追击两种颜色时也用，所以导出 */
-export function makeMat(r: number, g: number, b: number): Laya.BlinnPhongMaterial {
-    const m = new Laya.BlinnPhongMaterial();
-    m.albedoColor = new Laya.Color(r, g, b, 1);
-    m.lock = true;
-    return m;
-}
-
 /** idle / wander：在出生点附近；chase：拿到追击名额；return：放弃追击、正在回出生点（1.10a） */
 type MonsterState = "idle" | "wander" | "chase" | "return";
 
-/** 所有怪物共用的网格和材质，避免每只怪物各建一份 */
-let shared: { body: Laya.Mesh; eye: Laya.Mesh; eyeMat: Laya.Material; flashMat: Laya.Material } | null = null;
-function monsterAssets() {
-    if (!shared) {
-        // 受击闪白：不受光照的纯白，所有怪物共用一个（不在受击时 new 材质）
-        const flash = new Laya.UnlitMaterial();
-        flash.albedoColor = new Laya.Color(1, 1, 1, 1);
-        flash.lock = true;
-        shared = {
-            body: Laya.PrimitiveMesh.createBox(1, 1, 1),
-            eye: Laya.PrimitiveMesh.createBox(0.6, 0.15, 0.1),
-            eyeMat: makeMat(1, 1, 1),
-            flashMat: flash,
-        };
-        shared.body.lock = true;
-        shared.eye.lock = true;
-    }
-    return shared;
-}
-
-/** 一只怪物的模型（节点）。由 MonsterManager 按种类放进对象池，块卸载时回收、块加载时复用 */
-export interface MonsterModel {
-    readonly root: Laya.Sprite3D;
-    readonly body: Laya.MeshSprite3D;
-    /** 眼睛：元素状态用它变色（3.4），不增加绘制调用 */
-    readonly eye: Laya.MeshSprite3D;
-}
-
-/** 新建一个模型（对象池的 create）：身体 + 眼睛，按体型 size 缩放，挂在场景下，先隐藏 */
-export function createMonsterModel(scene: Laya.Scene3D, kind: string, size: number): MonsterModel {
-    const a = monsterAssets();
-    const s = size;
-    const root = new Laya.Sprite3D("Monster_" + kind);
-    const body = new Laya.MeshSprite3D(a.body);
-    body.transform.localPosition = new Laya.Vector3(0, 0.5 * s, 0);
-    body.transform.localScale = new Laya.Vector3(s, s, s);
-    root.addChild(body);
-    const eye = new Laya.MeshSprite3D(a.eye);
-    eye.meshRenderer.sharedMaterial = a.eyeMat;
-    eye.transform.localPosition = new Laya.Vector3(0, 0.75 * s, 0.52 * s);
-    eye.transform.localScale = new Laya.Vector3(s, s, s);
-    root.addChild(eye);
-    root.active = false;
-    scene.addChild(root);
-    return { root, body, eye };
-}
-
 /**
- * 元素状态的眼睛材质（3.4）：每种元素一份，所有怪物共用（不在变色时 new）。
- * 用元素的 lookColor 做不受光的纯色，叠层越多越亮（1 层偏暗、3 层满亮）。键是 "element:level"
+ * 状态修正（5.0 接口先行）：精英词缀（5.4）和行为插件（5.8）通过它控制怪物。
+ * Monster 自己不写入 mods（除了 rooted 每帧递减），外部系统按需修改。
  */
-let elementEyeMats: Map<string, Laya.Material> | null = null;
-function elementEyeMat(element: string, level: number): Laya.Material | null {
-    const d = elementDef(element);
-    if (!d || element === NO_ELEMENT || level <= 0) return null;
-    if (!elementEyeMats) elementEyeMats = new Map();
-    const key = element + ":" + level;
-    let m = elementEyeMats.get(key);
-    if (!m) {
-        const c = d.lookColor, k = EYE_BRIGHT_BASE + EYE_BRIGHT_PER_STACK * Math.min(ELEMENT_STACK_MAX, level);
-        const mat = new Laya.UnlitMaterial();
-        mat.albedoColor = new Laya.Color(Math.min(1, c[0] * k), Math.min(1, c[1] * k), Math.min(1, c[2] * k), 1);
-        mat.lock = true;
-        elementEyeMats.set(key, mat);
-        m = mat;
-    }
-    return m;
+export interface MonsterMods {
+    /** 移速倍数（迅捷词缀 1.4；默认 1） */
+    speedMul: number;
+    /** 攻速倍数（迅捷 1.4；默认 1） */
+    atkSpeedMul: number;
+    /** 攻击倍数（狂暴 1.8；默认 1） */
+    atkMul: number;
+    /** 定身剩余秒（> 0 时不能移动；藤蔓怪定身主角用 Player.root，这个是怪物自己被定身） */
+    rooted: number;
+    /** 隐身中（灵视可见时设 false） */
+    hidden: boolean;
+    /** 被什么揭示（0 = 无，ABILITY_BITS.spiritSight = 灵视可见） */
+    revealedBy: number;
+    /** 护盾值（> 0 时先扣护盾；雷伤打护盾 ×2） */
+    shield: number;
+    /** 免疫的元素 id（"" = 无；元素护体词缀） */
+    elementImmune: string;
+    /** 免控（击退、冻结、定身对它无效；坚韧词缀） */
+    controlImmune: boolean;
+    /** 可走能力掩码（游泳怪带 ABILITY_BITS.swim，攀爬怪带 climb；默认 0） */
+    abilities: number;
 }
 
-/** 模型借出后恢复原样（死亡动画改过旋转和缩放）。共用一组向量，不 new（Laya 的 transform 赋值会复制数值） */
-let unit: { one: Laya.Vector3; zero: Laya.Vector3 } | null = null;
-function prepareModel(m: MonsterModel, mat: Laya.Material) {
-    // 第一次用时才建（模块加载时不碰 Laya，Node 里 import 这个文件的类型不会出错）
-    if (!unit) unit = { one: new Laya.Vector3(1, 1, 1), zero: new Laya.Vector3(0, 0, 0) };
-    m.root.transform.localScale = unit.one;
-    m.root.transform.localRotationEuler = unit.zero;
-    m.body.meshRenderer.sharedMaterial = mat;
-    m.root.active = true;
+/** 创建默认的 MonsterMods（全部无效果） */
+function defaultMods(): MonsterMods {
+    return {
+        speedMul: 1, atkSpeedMul: 1, atkMul: 1,
+        rooted: 0, hidden: false, revealedBy: 0,
+        shield: 0, elementImmune: "", controlImmune: false,
+        abilities: 0,
+    };
 }
 
 export class Monster extends Mover implements ArrowTarget, HitReactor {
@@ -152,6 +101,16 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     /** 命中半径（米），world/Targets.ts 的 ArrowTarget.hitRadius */
     readonly hitRadius: number;
     readonly brain: MonsterBrain;
+    /**
+     * 状态修正（5.0）：精英词缀、行为插件写入，默认值不改变任何行为。
+     * 5.0 只接上 speedMul（移速）、rooted（定身，每帧递减）、abilities（自由移动和滑动的可走判断）；
+     * 其余字段（攻速、攻击、隐身、护盾、元素免疫、免控）由使用它们的任务（5.3、5.4、5.8）接到 MonsterBrain 和 MonsterManager
+     */
+    readonly mods: MonsterMods = defaultMods();
+    /**
+     * 行为插件（5.0）：5.8 按 def.behavior 创建后由 MonsterManager 赋值；null = 普通怪（现有 7 种都是 null）
+     */
+    behavior: BehaviorPlugin | null = null;
     /** 这一帧刚开始攻击前摇（扑咬、投石、冲锋、自爆）：MonsterManager 据此提醒主角"即将命中"（极限闪避，批次 B 接线） */
     windupStarted = false;
     /** 体型（3.15）：种类的 size，精英再 × ELITE_SIZE_MUL。命中半径、出手高度、死亡下沉都按它 */
@@ -238,6 +197,8 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
             this.node.transform.localScale = this.hitScale;
         }
         this.brain = new MonsterBrain(def);
+        // 自由移动（Mover.moveFree）的可走判断读 mods.abilities（5.0；默认 0，和原来的 null 一样不带能力）
+        this.abilities = () => this.mods.abilities;
         this.thinkTimer = Math.random() * SPAWN_THINK_RAND;
     }
 
@@ -255,6 +216,8 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
 
     /** 挨了一下：扣血、抖一下、想追玩家；返回是否被打死（死亡动画由 die 开始） */
     hurt(damage: number): boolean {
+        // 行为插件可以吃掉这一下（5.0；没有插件时和原来一样）
+        if (this.behavior && this.behavior.onHit && this.behavior.onHit(this, damage)) return false;
         this.hp -= damage;
         this.hitTimer = HIT_SHAKE;
         this.brain.provoke();
@@ -302,6 +265,8 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     update(dt: number, player: Vec2, dist: number, paths: PathService, granted: boolean, playerOnWalkable: boolean): MonsterAction {
         if (this.dead) return "none";
         const b = this.brain;
+        // 行为插件（5.0）：在决策之前改 mods（没有插件时什么都不做）
+        if (this.behavior && this.behavior.update) this.behavior.update(this, dt, dist);
         // 追击名额变化 → 换颜色；失去名额时停下（之后回到出生点附近闲逛）。
         // 放在 tick 之前：拿到名额的第一帧还没寻过路，不能算"走到了最近处"
         if (granted && this.state !== "chase") { this.setState("chase"); this.reach.startChase(); }
@@ -378,10 +343,15 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         const slid = this.updateSlide(dt);
         if (this.state === "return") this.updateReturn(dt);
 
-        if (!b.canMove || slid) {
+        // 定身（5.0）：rooted > 0 时不走路（照常攻击、受击），按敌人 dt 递减
+        const rooted = this.mods.rooted > 0;
+        if (rooted) this.mods.rooted = Math.max(0, this.mods.rooted - dt);
+        if (!b.canMove || slid || rooted) {
             this.syncNode();
             return action;
         }
+        // 移速倍数（5.0）：每帧按种类速度 × mods.speedMul 重算，默认 1 和原来一样
+        this.speed = this.def.speed * this.mods.speedMul;
         this.think(dt, player, dist, paths, playerOnWalkable);
         if (this.advance(dt) && this.state === "wander") this.state = "idle";
         return action;
@@ -523,9 +493,10 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     }
 
     private canStandAt(x: number, z: number): boolean {
-        const n = this.nav, r = SLIDE_PROBE_RADIUS;
-        return n.walkableWorld(x - r, z - r) && n.walkableWorld(x + r, z - r) &&
-            n.walkableWorld(x - r, z + r) && n.walkableWorld(x + r, z + r);
+        // 带 mods.abilities（5.0）：游泳、攀爬的怪物冲刺和被击退时能进水、上山；默认 0 和原来一样
+        const n = this.nav, r = SLIDE_PROBE_RADIUS, a = this.mods.abilities;
+        return n.walkableWorld(x - r, z - r, a) && n.walkableWorld(x + r, z - r, a) &&
+            n.walkableWorld(x - r, z + r, a) && n.walkableWorld(x + r, z + r, a);
     }
 
     // ---------------- 表现 ----------------
@@ -600,6 +571,7 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         if (this.dead) return;
         this.dead = true;
         this.brain.kill();
+        if (this.behavior && this.behavior.onDeath) this.behavior.onDeath(this);
         this.releaseTelegraph();
         this.dropPath();
         this.slideLeft = 0;

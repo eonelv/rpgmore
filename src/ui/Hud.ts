@@ -52,8 +52,9 @@ export function fpsPosText(fps: number, x: number, z: number): string {
 export function onlineText(seconds: number): string {
     const t = Math.max(0, Math.floor(seconds));
     const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = t % 60;
-    const ss = String(sec).padStart(2, "0");
-    return h > 0 ? `在线 ${h}:${String(m).padStart(2, "0")}:${ss}` : `在线 ${m}:${ss}`;
+    // 补零不用 padStart：tsconfig 的 lib 是 ES2015，没有它（5.0 修复类型检查）
+    const ss = (sec < 10 ? "0" : "") + sec;
+    return h > 0 ? `在线 ${h}:${(m < 10 ? "0" : "") + m}:${ss}` : `在线 ${m}:${ss}`;
 }
 
 export class Hud {

@@ -77,6 +77,14 @@ export const Cell = {
      * 画面：ChunkRenderer 不在 3.3 的范围，暂时走缺省分支，建议按 Bush 画得更密，见 docs/进度/3.3.md。
      */
     Thicket: 14,
+    /**
+     * 灵桥（5.0 接口先行）：跨水、跨深谷的桥，只有开着灵视时能走（设计 05 §4.4）。白天残桥、夜晚完整由 5.2 决定哪些格子算数。
+     * 编号先定下（格子编号一旦定下不能改）；世界生成不产生，由 5.10 的印章生成，画法也在 5.10。
+     * 可走性：WALKABLE 里为 false，开灵视时的放行由 5.2 接到 isWalkableFor（运行时掩码位）
+     */
+    SpiritBridge: 15,
+    /** 灵门（5.0 接口先行）：只有开着灵视时能穿过（设计 05 §4.4）。其余同 SpiritBridge */
+    SpiritGate: 16,
 } as const;
 
 /**
@@ -87,6 +95,8 @@ export const Cell = {
 const WALKABLE = [
     true, true, true, true, false, false, false, false, true, false,
     true, true, false, false, false,
+    // 15 SpiritBridge、16 SpiritGate（5.0）：没有灵视时不可走
+    false, false,
 ];
 
 export function isWalkableKind(kind: number): boolean {

@@ -29,11 +29,13 @@ import { DEFAULT_TAP_RULE, NativePointerLike, PointerKind, PointerRouter, TapRul
 
 /**
  * 游戏动作（§2.3 定稿后只能加不能改）。sprint（冲刺，设计 19 §2.1 Shift）由 1.2 加入；
- * bag（背包，I 键）、character（角色，C 键）由 2.7a 加入（设计 19 §2.1）
+ * bag（背包，I 键）、character（角色，C 键）由 2.7a 加入（设计 19 §2.1）。
+ * jump（跳：空中展开滑翔、攀爬中蹬墙，设计 19 §2.1"空格"）由 5.0 加入：不单独绑键，和 dodge 共用空格，
+ * 5.1 的 PlayerMovement 按移动状态决定空格是翻滚还是跳（InputMap 只认动作，不知道主角状态）
  */
 export type Action = "move" | "attack" | "charge" | "dodge" | "skill1" | "skill2" | "skill3"
     | "ultimate" | "element" | "potion" | "interact" | "spiritSight" | "mount" | "map" | "lockOn" | "menu"
-    | "sprint" | "bag" | "character";
+    | "sprint" | "bag" | "character" | "jump";
 
 /**
  * 只在开发和排查时用的动作，不进入正式键位表（设计 19 没有它们）。

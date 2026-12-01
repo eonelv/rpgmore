@@ -22,8 +22,8 @@ export class Mover {
     /** 朝向（弧度），0 = +Z 方向 */
     heading = 0;
     /**
-     * 自由移动时带的能力位掩码（批次 B 接线，计划修订 #98 ③）：主角由组装根注入 Abilities.mask，用的时候现读；
-     * 怪物不设（null = 不带能力，设计 05 §7）
+     * 自由移动时带的能力位掩码（批次 B 接线，计划修订 #98 ③）：主角由组装根注入 Abilities.mask，用的时候现读。
+     * 怪物由 Monster 构造时设成 () => mods.abilities（5.0）；null = 不带能力（设计 05 §7）
      */
     abilities: (() => number) | null = null;
 

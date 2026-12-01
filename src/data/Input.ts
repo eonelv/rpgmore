@@ -84,6 +84,9 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "skill3", keys: ["NUMBER_3"] },
         { action: "potion", keys: ["F"] },            // 喝药（1.7）
         { action: "mount", keys: ["X"] },             // 召唤 / 收起坐骑（4.7，设计 19 §2.1）
+        // 5.0：灵视（设计 19 §2.1 V 键，获得灵视后才有效，由 5.2 判断）、大招（R 键，5.7）
+        { action: "spiritSight", keys: ["V"] },
+        { action: "ultimate",    keys: ["R"] },
         { action: "map", keys: ["M"] },
         { action: "bag", keys: ["I"] },               // 背包面板（2.7a，设计 19 §2.1）
         { action: "character", keys: ["C"] },         // 角色面板（2.7a）

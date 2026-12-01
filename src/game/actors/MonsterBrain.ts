@@ -46,6 +46,31 @@ export type BrainConfig = Pick<UnitDef, "attacks" | "aggro" | "leash" | "throwRa
 export type BrainEvent = "none" | "biteStart" | "biteEnd" | "throwStart" | "throwRelease" | "cancel"
     | "chargeStart" | "chargeRelease" | "explodeStart" | "explodeEnd";
 
+/**
+ * 行为插件（5.0 接口先行）：每种怪的特殊行为（潜伏、飞行、隐身、定身、毒孢子等），由 5.8 按 UnitDef.behavior 实现。
+ * 插件改的是 Monster.mods（结构接口 BehaviorHost，不 import Monster），决策仍在 MonsterBrain。
+ * 纯逻辑，不依赖 Laya；Monster.update 在 brain.tick 之前调用 update，hurt 时调用 onHit，die 时调用 onDeath。
+ */
+export interface BehaviorHost {
+    readonly brain: MonsterBrain;
+    /** Monster.mods（只用到其中一部分字段时也传整个对象） */
+    readonly mods: {
+        speedMul: number; atkSpeedMul: number; atkMul: number; rooted: number;
+        hidden: boolean; revealedBy: number; shield: number; elementImmune: string;
+        controlImmune: boolean; abilities: number;
+    };
+    readonly pos: { x: number; z: number };
+}
+
+export interface BehaviorPlugin {
+    /** 每帧调用（敌人 dt），在 brain.tick 之前；dist 是到主角的距离（米） */
+    update?(host: BehaviorHost, dt: number, dist: number): void;
+    /** 挨打时调用（扣血之前）；返回 true = 这一下被插件吃掉（例如潜伏中第一下只是惊醒），不扣血 */
+    onHit?(host: BehaviorHost, damage: number): boolean;
+    /** 死亡开始时调用（毒孢子区、分裂之类） */
+    onDeath?(host: BehaviorHost): void;
+}
+
 export class MonsterBrain {
     /** 这一帧有追击名额、正在追击 */
     chasing = false;

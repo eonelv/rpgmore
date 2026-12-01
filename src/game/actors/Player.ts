@@ -11,6 +11,7 @@
  * 也不再受伤；模型向后倒下。回血、药瓶、生命上限随等级、死亡惩罚和复活的时机都在 PlayerLife，这里只提供 dead 状态和 revive()。
  */
 import { events } from "../../core/GameEvents";
+import type { LocomotionState } from "../../core/Types";
 import { ATTACK_FIRE, ATTACK_HOLD, ATTACK_RAISE, ATTACK_TIME, CHARGE_FULL_TIME, PLAYER_SPEED } from "../../data/Player";
 import { ArcherModel, DRAW_MAX } from "../../world/Archer";
 import { Mover } from "../../world/Mover";
@@ -102,6 +103,19 @@ export class Player extends Mover {
     get nextShotCrit() { return this.nextCrit; }
     /** 记录中的即将命中主角的敌方攻击数（DEBUG 读数用） */
     get incomingCount() { return this.dodge.incoming.count; }
+
+    // ---------------- 5.0 接口先行：移动状态（5.1 实现状态机后返回真实值） ----------------
+
+    /** 当前移动状态（5.0 先固定为 "walk"；骑乘由 Mount 管，5.1 把它并进状态机） */
+    get locomotion(): LocomotionState { return "walk"; }
+    /** 在水里（游泳或涉水；5.0 先固定 false。怪物的"湿"环境元素、雷导电读它） */
+    get inWater(): boolean { return false; }
+    /** 离地高度（米；滑翔、下落中 > 0，5.0 先固定 0） */
+    get airHeight(): number { return 0; }
+    /** 被定身 t 秒（藤蔓怪、古藤之母抓人；翻滚可以挣脱）。5.0 是空实现，5.1 接到状态机 */
+    root(t: number): void { void t; }
+    /** 被拖动 (dx, dz) 米（水鬼把主角拖进水里）。5.0 是空实现，5.1 接到状态机 */
+    pull(dx: number, dz: number): void { void dx; void dz; }
 
     /**
      * 被打中：扣 damage 点血（怪物按 Damage.calc 算好的伤害，任务 1.4）。扣到 0 时死亡（1.7）：打断蓄力、普攻、翻滚，放弃寻路路径。
