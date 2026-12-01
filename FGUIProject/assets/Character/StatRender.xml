@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="236,34" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <displayList>
+    <image id="n1_3e8f" name="bg" src="r17ad83" fileName="img/stat_bg.png" xy="0,0" size="236,34">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <loader id="n2_3e8f" name="icon" xy="8,7" size="20,20" align="center" vAlign="middle" fill="scale"/>
+    <text id="n3_3e8f" name="title" xy="34,0" size="150,34" fontSize="13" color="#ece4d0" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+    <text id="n4_3e8f" name="value" xy="150,0" size="76,34" fontSize="14" color="#ece4d0" align="right" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="">
+      <relation target="" sidePair="right-right"/>
+    </text>
+  </displayList>
+</component>

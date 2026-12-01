@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1334,750" opaque="false">
+  <displayList>
+    <component id="n1_1b55" name="status" src="r3d35a5" fileName="StatusPanel.xml" xy="0,0"/>
+    <image id="n2_1b55" name="mmRing" src="rf8b7c4" fileName="img/mm_ring.png" xy="1118,4"/>
+    <image id="n3_1b55" name="mmNorth" src="r523864" fileName="img/mm_north.png" xy="1212,0"/>
+    <text id="n4_1b55" name="mmNorthText" xy="1212,0" size="24,24" fontSize="12" color="#ffffff" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="北"/>
+    <image id="n5_1b55" name="placeBg" src="ra5dc2b" fileName="img/place_plaque.png" xy="1169,206" size="110,26"/>
+    <text id="n6_1b55" name="place" xy="1169,206" size="110,26" fontSize="14" color="#f1e2b4" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" letterSpacing="2" font="KaiTi"/>
+    <text id="n7_1b55" name="weather" xy="1114,236" size="220,20" fontSize="12" color="#ece4d0" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <component id="n8_1b55" name="btnMap" src="r78cee5" fileName="HudBtn.xml" xy="1042,26"/>
+    <component id="n9_1b55" name="btnBag" src="r78cee5" fileName="HudBtn.xml" xy="1042,80"/>
+    <component id="n10_1b55" name="btnChar" src="r78cee5" fileName="HudBtn.xml" xy="1042,134"/>
+    <component id="n11_1b55" name="btnHelp" src="r78cee5" fileName="HudBtn.xml" xy="1042,188"/>
+    <component id="n12_1b55" name="questHead" src="raa0ee1" fileName="QuestHead.xml" xy="1094,266"/>
+    <list id="n13_1b55" name="questList" xy="1094,288" size="230,114" layout="column" overflow="hidden" scroll="vertical" scrollBar="hidden" defaultItem="ui://rpghud01r318a28" autoClearItems="true" selectionMode="none"/>
+    <component id="n14_1b55" name="advice" src="rd53a61" fileName="AdviceBtn.xml" xy="1094,406"/>
+    <component id="n15_1b55" name="w_attack" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n16_1b55" name="w_skill1" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n17_1b55" name="w_skill2" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n18_1b55" name="w_skill3" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n19_1b55" name="w_dodge" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n20_1b55" name="w_potion" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n21_1b55" name="w_mount" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n22_1b55" name="w_chop" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n23_1b55" name="w_bag" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n24_1b55" name="w_character" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n25_1b55" name="elem0" src="r7a759c" fileName="ElemPip.xml" xy="980,558"/>
+    <component id="n26_1b55" name="elem1" src="r7a759c" fileName="ElemPip.xml" xy="1018,558"/>
+    <component id="n27_1b55" name="elem2" src="r7a759c" fileName="ElemPip.xml" xy="1056,558"/>
+  </displayList>
+</component>

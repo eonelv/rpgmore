@@ -12,6 +12,7 @@
  *   通过后主角"骑"在这匹马上，马乱跑（主角跟着马走），屏幕上提示一个方向（上下左右，TAME_PROMPT_SECONDS 换一次）。
  * - update(dt, 移动输入)：输入方向和提示方向夹角在 ±45° 内算对，驯服条涨（TAME_SECONDS 满）；不对时倒退，
  *   换方向后 TAME_GRACE 秒是反应时间（条照常涨、不算错）；不对累计 TAME_SLIP_SECONDS 秒算失衡一次（重新计）。每秒扣 TAME_STAMINA_RATE 灵息。
+ *   没按对持续 TAME_MISS_SHOW 秒以上时通过 miss 报原因给界面（只是提示，不影响判定）。
  * - 结束：条满 → 成功（onTamed，组装根给 Mount.tame 并直接骑上）；失衡 TAME_MAX_SLIPS 次、灵息耗尽、受伤、打开面板 → 被甩下，
  *   TAME_COOLDOWN 秒内不能再试。成功的那匹马从马群里消失（一段时间后补回，阶段 4 只有一匹能驯，补不补不影响）。
  * - 输入：移动输入的屏幕方向（InputMap.readMove 的 x、z，不转镜头），手机上就是摇杆。驯服中组装根不调 PlayerMovement。
@@ -24,8 +25,8 @@ import { SeededRng } from "../../core/Rng";
 import type { Vec2 } from "../../core/Types";
 import {
     HERD_ACTIVE_DIST, HERD_FLEE_DIST, HERD_FLEE_MAX, HERD_FLEE_SPEED, HERD_LEASH, HERD_RADIUS, HERD_REST, HERD_SIZE, HERD_WALK_SPEED,
-    HORSE, MountDef, TAME_COOLDOWN, TAME_DECAY, TAME_DIRS, TAME_GRACE, TAME_MATCH_COS, TAME_MAX_SLIPS, TAME_MIN_STAMINA,
-    TAME_PROMPT_SECONDS, TAME_RANGE, TAME_SECONDS, TAME_SLIP_SECONDS, TAME_STAMINA_RATE, TameDir, TameEnd, TameStart, pickCoat,
+    HORSE, MountDef, TAME_COOLDOWN, TAME_DECAY, TAME_DIRS, TAME_GRACE, TAME_MATCH_COS, TAME_MAX_SLIPS, TAME_MIN_STAMINA, TAME_MISS_SHOW, TAME_MIXED_COS,
+    TAME_PROMPT_SECONDS, TAME_RANGE, TAME_SECONDS, TAME_SLIP_SECONDS, TAME_STAMINA_RATE, TameDir, TameEnd, TameMiss, TameStart, pickCoat,
     tameDirVec,
 } from "../../data/Mounts";
 
@@ -95,6 +96,10 @@ export class Taming {
     private _prompt: TameDir = "up";
     private promptT = 0;
     private graceT = 0;
+    /** 这一帧没按对的原因；按对或在反应时间里为 null */
+    private _miss: TameMiss | null = null;
+    /** 同一种没按对已经持续多久（秒） */
+    private missT = 0;
     private _cooldown = 0;
     /** 驯服中马乱跑的方向和换向计时 */
     private runDir = 0;
@@ -132,6 +137,8 @@ export class Taming {
     get progress(): number { return Math.min(1, this._progress / TAME_SECONDS); }
     get slips(): number { return this._slips; }
     get prompt(): TameDir { return this._prompt; }
+    /** 没按对的原因（驯服界面提示用）：持续 TAME_MISS_SHOW 秒以上才报；按对、没在驯为 null */
+    get miss(): TameMiss | null { return this.cur >= 0 && this.missT >= TAME_MISS_SHOW ? this._miss : null; }
     get cooldown(): number { return this._cooldown; }
     /** 正在驯的马；没在驯为 null */
     get horse(): WildHorse | null { return this.cur >= 0 ? this.horses[this.cur] : null; }
@@ -174,6 +181,8 @@ export class Taming {
         this._progress = 0;
         this._slips = 0;
         this.slipT = 0;
+        this._miss = null;
+        this.missT = 0;
         this.nextPrompt();
         this.runDir = this.rng.range(0, Math.PI * 2);
         this.runT = 0.8;
@@ -225,14 +234,17 @@ export class Taming {
         if (this.opts.stamina.drain(need) < need - 1e-9) { this.end("stamina"); return; }
         // 方向
         const v = tameDirVec(this._prompt), len = Math.hypot(mx, mz);
-        const ok = len > 0.3 && (mx * v.x + mz * v.z) / len >= TAME_MATCH_COS;
+        const cos = len > 0.3 ? (mx * v.x + mz * v.z) / len : -2;
+        const ok = cos >= TAME_MATCH_COS;
         const grace = this.graceT > 0;
         if (grace) this.graceT -= dt;
         if (ok || grace) {
             // 方向对，或者刚换方向的反应时间里：条照常涨
             this._progress += dt;
             if (ok) this.slipT = 0;
+            this.setMiss(null, dt);
         } else {
+            this.setMiss(len <= 0.3 ? "idle" : cos >= TAME_MIXED_COS ? "mixed" : "wrong", dt);
             this._progress = Math.max(0, this._progress - TAME_DECAY * dt);
             this.slipT += dt;
             if (this.slipT >= TAME_SLIP_SECONDS) {
@@ -258,9 +270,16 @@ export class Taming {
         p.x = h.x; p.z = h.z;
     }
 
+    private setMiss(m: TameMiss | null, dt: number) {
+        this.missT = m === null ? 0 : m === this._miss ? this.missT + dt : dt;
+        this._miss = m;
+    }
+
     private end(r: TameEnd) {
         const h = this.horses[this.cur];
         this.cur = -1;
+        this._miss = null;
+        this.missT = 0;
         if (r === "ok") {
             h.present = false;
             if (this.onTamed) this.onTamed(this.def.id, h.coat);

@@ -418,6 +418,9 @@ export class Weather {
     /** 上一帧的雾全白距离（米，= scene.fogStart + fogRange，含天气、时段、雨沙变近；只读） */
     get fogEnd(): number { return this._fogEnd; }
 
+    /** 上一帧设给场景的雾色（gamma 空间，含时段、雨天变暗；对象复用，只读，场景迷雾 world/ExploreFog 用） */
+    get currentFogColor(): Laya.Color { return this.fogColor; }
+
     /** 天气过渡进度 0~1（1 = 已经完全是当前天气；没注入天气时 1） */
     get transition(): number { return this.state ? Math.min(1, this.wT / WEATHER_TRANSITION) : 1; }
 

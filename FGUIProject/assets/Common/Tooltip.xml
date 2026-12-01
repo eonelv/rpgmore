@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="240,140" opaque="false">
+  <displayList>
+    <image id="n1_23fd" name="bg" src="ra33d89" fileName="img/tooltip_bg.png" xy="0,0" size="240,140">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <richtext id="n2_23fd" name="title" xy="14,12" size="212,116" fontSize="13" color="#ece4d0" align="left" vAlign="top" autoSize="height" strokeColor="#11181d" strokeSize="1" text="" ubb="true" leading="7"/>
+  </displayList>
+</component>

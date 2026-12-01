@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="80,80" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="lock" pages="0,open,1,locked" selected="0"/>
+  <displayList>
+    <image id="n1_0ae4" name="ring" src="r7d76c1" fileName="img/skill_mid.png" xy="0,0" size="80,80">
+      <gearDisplay controller="lock" pages="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="n2_0ae4" name="ringLock" src="r34652d" fileName="img/skill_lock.png" xy="0,0" size="80,80">
+      <gearDisplay controller="lock" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <loader id="n3_0ae4" name="icon" xy="22,22" size="36,36" align="center" vAlign="middle" fill="scale">
+      <relation target="" sidePair="width-width,height-height"/>
+    </loader>
+    <graph id="n4_0ae4" name="cd" xy="10,10" size="60,60" type="rect" lineSize="0" fillColor="#a6000000" corner="30" visible="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <text id="n5_0ae4" name="cdText" xy="0,0" size="80,80" fontSize="20" color="#ffffff" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" bold="true" visible="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+    <text id="n6_0ae4" name="lvReq" xy="0,50" size="80,16" fontSize="11" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="">
+      <gearDisplay controller="lock" pages="1"/>
+    </text>
+    <image id="n7_0ae4" name="keyBg" src="r88ab1f" fileName="img/key_cap.png" xy="29,66" pkg="rpgcmn01" size="22,22">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </image>
+    <text id="n8_0ae4" name="title" xy="24,66" size="32,22" fontSize="11" color="#121b22" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="" bold="true">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </text>
+  </displayList>
+  <Button downEffect="scale" downEffectValue="0.92"/>
+</component>

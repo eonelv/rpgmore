@@ -113,6 +113,25 @@ export function markerPlace(dx: number, dy: number, S: number, margin: number, o
     return out;
 }
 
+/**
+ * 圆形小地图的贴边（主界面设计稿的小地图是圆的）：离圆心超过 半径 − margin 时沿中心 → 目标方向贴到圆上
+ */
+export function markerPlaceRound(dx: number, dy: number, S: number, margin: number, out: MarkerPlace): MarkerPlace {
+    const r = S / 2 - margin;
+    const d = Math.hypot(dx, dy);
+    if (d <= r || d === 0) {
+        out.x = S / 2 + dx;
+        out.y = S / 2 + dy;
+        out.edge = false;
+        return out;
+    }
+    const k = r / d;
+    out.x = S / 2 + dx * k;
+    out.y = S / 2 + dy * k;
+    out.edge = true;
+    return out;
+}
+
 interface Tile {
     tex: Laya.Texture;
     t2d: Laya.Texture2D;
@@ -140,6 +159,8 @@ interface Tile {
 export class Minimap {
     readonly view = new Laya.Sprite();
     private mapLayer = new Laya.Sprite();
+    /** 小地图的圆形遮罩（大地图不用） */
+    private roundMask = new Laya.Sprite();
     private iconLayer = new Laya.Sprite();
     private tiles = new Map<number, Tile>();
     private pixels = new Uint8Array(CHUNK_CELLS * CHUNK_CELLS * 4);
@@ -225,6 +246,15 @@ export class Minimap {
             this.view.pos(Laya.stage.width - this.size - 10, 10);
         }
         this.view.scrollRect = new Laya.Rectangle(0, 0, this.size, this.size);
+        // 小地图是圆的（外面的金环由 FGUI 主界面画）；大地图还是方的
+        const mg = this.roundMask.graphics;
+        mg.clear();
+        if (this.big) {
+            this.view.mask = null;
+        } else {
+            mg.drawCircle(this.size / 2, this.size / 2, this.size / 2, "#ffffff");
+            this.view.mask = this.roundMask;
+        }
         this.lastKey = "";
     }
 
@@ -347,6 +377,8 @@ export class Minimap {
         if (!this.center || !this.view.visible) return null;
         const lx = sx - this.view.x, ly = sy - this.view.y, S = this.size;
         if (lx < 0 || ly < 0 || lx > S || ly > S) return null;
+        // 小地图是圆的：圆外（四个角）不算
+        if (!this.big && (lx - S / 2) ** 2 + (ly - S / 2) ** 2 > (S / 2) ** 2) return null;
         const k = this.range / S;
         return { x: this.center.x + (lx - S / 2) * k, z: this.center.z + (ly - S / 2) * k };
     }
@@ -416,8 +448,11 @@ export class Minimap {
             px - sn * L * 0.5 + cs * L * 0.55, py - cs * L * 0.5 - sn * L * 0.55,
             px - sn * L * 0.5 - cs * L * 0.55, py - cs * L * 0.5 + sn * L * 0.55,
         ], "#3388ff", "#ffffff", 1.5);
-        g.drawRect(0, 0, S, S, null, "#ffffff", 2);
-        g.drawLine(S / 2, 3, S / 2, 12, "#ffffff", 1);   // 北 = -Z = 上方
+        // 大地图画白框和北线；小地图的金环、"北"由 FGUI 主界面画
+        if (this.big) {
+            g.drawRect(0, 0, S, S, null, "#ffffff", 2);
+            g.drawLine(S / 2, 3, S / 2, 12, "#ffffff", 1);   // 北 = -Z = 上方
+        }
     }
 
     /** 聚落（房子：方块 + 屋顶）和首领巢穴（暗红菱形 + 白边）。不在地图里的不画；大地图上写名字 */
@@ -481,7 +516,8 @@ export class Minimap {
         if (!src) return;
         const S = this.size, R = MAP_MARK_R, m = this.mark;
         for (const q of src.markers) {
-            markerPlace((q.x - player.x) * scale, (q.z - player.z) * scale, S, MAP_MARK_EDGE, m);
+            const place = this.big ? markerPlace : markerPlaceRound;
+            place((q.x - player.x) * scale, (q.z - player.z) * scale, S, MAP_MARK_EDGE, m);
             const c = q.main ? MAP_MARK_COLOR.main : MAP_MARK_COLOR.area;
             if (m.edge) {
                 // 小三角：从圆心往"中心 → 目标"方向伸出去

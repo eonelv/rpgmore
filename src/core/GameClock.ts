@@ -37,6 +37,9 @@ export const MOON_CHANGE_HOUR = 12;
 /** 时段：清晨 5–8 / 白天 8–17 / 黄昏 17–19 / 夜晚 19–5 */
 export type DayPhase = "dawn" | "day" | "dusk" | "night";
 
+/** 时段的名字（DEBUG 读数、主界面天气一行） */
+export const PHASE_NAMES: Readonly<Record<DayPhase, string>> = { dawn: "清晨", day: "白天", dusk: "黄昏", night: "夜晚" };
+
 /** 休息能跳到的时刻（设计 07 §3"跳到下一个清晨、正午、黄昏或午夜"，任务 4.1；休息的 UI 和交互在 4.5 家园） */
 export type RestTarget = "dawn" | "noon" | "dusk" | "midnight";
 /** 各休息时刻对应的游戏小时：清晨、黄昏取时段开始，正午 12:00，午夜 0:00 */
@@ -119,7 +122,7 @@ export class GameClock implements Persistent<GameClockSave> {
     /** DEBUG 读数，例如 "第 3 天 07:30 清晨 月相 2" */
     describe(): string {
         const h = this.hour, hh = Math.floor(h), mm = Math.floor((h - hh) * MINUTES_PER_HOUR);
-        const name: Record<DayPhase, string> = { dawn: "清晨", day: "白天", dusk: "黄昏", night: "夜晚" };
+        const name = PHASE_NAMES;
         const pad = (n: number) => ("0" + n).slice(-2);
         return `第 ${this.day} 天 ${pad(hh)}:${pad(mm)} ${name[this.phase]} 月相 ${this.moonPhase}`;
     }

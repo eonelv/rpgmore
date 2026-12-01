@@ -88,22 +88,22 @@ test("首领表：裂风狼王 6 级亲风弱火给风，焚枫者 12 级亲火�
     assert.equal(bossDef("nope"), null);
 });
 
-test("首领生命 = 普通怪 × 40、攻击 = 普通怪 × 2（6 级 6535 / 65.86，12 级 8757 / 88.25）", () => {
+test("首领生命 = 普通怪 × 40、攻击 = 普通怪 × 2（6 级 6535 / 66，12 级 8757 / 88；攻击取整）", () => {
     const k = bossStats(WOLF_KING), n = monsterStats({ hpMul: 1, atkMul: 1 }, 6);
     assert.equal(k.level, 6);
     assert.equal(k.maxHp, 6535);
-    near(k.atk, 65.856, 1e-3);
+    assert.equal(k.atk, 66);      // 65.856
     // 普通 163.364 取整为 163，首领先乘 40 再取整（6535），所以比值按未取整的普通生命算
     near(k.maxHp / 163.364, 40, 0.01);
     assert.equal(n.maxHp, 163);
-    near(k.atk / n.atk, 2, 1e-9);
+    near(k.atk / n.atk, 2, 0.02);   // 各自取整：66 / 33
     const f = bossStats(BURNER), fn = monsterStats({ hpMul: 1, atkMul: 1 }, 12);
     assert.equal(fn.maxHp, 219);
     near(f.maxHp / 218.923, 40, 0.01);
     assert.equal(f.level, 12);
     assert.equal(f.maxHp, 8757);
-    near(f.atk, 88.254, 1e-3);
-    near(f.atk / fn.atk, 2, 1e-9);
+    assert.equal(f.atk, 88);      // 88.254
+    near(f.atk / fn.atk, 2, 0.02);  // 88 / 44
 });
 
 test("亲和、弱点的抗性倍数：狼王 风 ×0.5、火 ×1.3；焚枫者 火 ×0.5、冰 ×1.3；其他 ×1", () => {

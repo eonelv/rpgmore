@@ -14,12 +14,11 @@
  */
 import { test, assert } from "./run.ts";
 import { ButtonPlace, layoutTouchButtons, topRightButtonsBottom } from "../../src/ui/TouchControls.ts";
-import { PLAYER_BARS_BOTTOM } from "../../src/ui/PlayerBars.ts";
+import { statusRect } from "../../src/ui/HudLayout.ts";
 
 /** 小地图（ui/Minimap：边长 200，离右边、上边 10） */
 const MINIMAP = 200, MINIMAP_MARGIN = 10;
-/** 左上状态区：x 从 10 到 舞台宽 − 220（PlayerBars 的 MINIMAP_RESERVE），y 从 10 到 PLAYER_BARS_BOTTOM */
-const BARS_RESERVE = 220, BARS_MARGIN = 10;
+/** 左上状态区：ui/HudLayout 的 statusRect（手机，按舞台宽缩放） */
 /** TouchControls.buttonAt 的命中半径是 1.15r：按命中圆检查，保证不误触 */
 const HIT = 1.15;
 /** 新按钮和其他按钮命中圆之间至少留的距离（像素） */
@@ -49,7 +48,8 @@ function isNew(b: ButtonPlace): boolean { return b.group === "topRight" || SKILL
 function check(name: string, W: number, H: number, inset: number) {
     const places = layoutTouchButtons(W, H, inset);
     const minimap: Rect = { x0: W - MINIMAP_MARGIN - MINIMAP, y0: MINIMAP_MARGIN, x1: W - MINIMAP_MARGIN, y1: MINIMAP_MARGIN + MINIMAP };
-    const bars: Rect = { x0: BARS_MARGIN, y0: BARS_MARGIN, x1: W - BARS_RESERVE, y1: PLAYER_BARS_BOTTOM };
+    const sr = statusRect(W, true);
+    const bars: Rect = { x0: sr.x, y0: sr.y, x1: sr.x + sr.w, y1: sr.y + sr.h };
     const tag = `${name} inset=${inset}`;
     for (const p of places) {
         assert.ok(p.x - p.r >= 0 && p.x + p.r <= W && p.y - p.r >= 0 && p.y + p.r <= H, `${tag}：${p.id} 超出屏幕`);

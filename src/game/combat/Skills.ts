@@ -225,7 +225,7 @@ export class SkillSystem {
         }
     }
 
-    // ---- HUD 读的状态（ui/SkillBarHud 的 SkillBarView） ----
+    // ---- HUD 读的状态（ui/HudData 的 SkillBarView） ----
 
     /** 槽数 */
     get slotCount(): number { return this.bar.count; }

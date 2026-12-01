@@ -25,3 +25,4 @@
 | `gen/banners/*.png` | 任务 3.12 程序生成占位：同上，渐变底 + 区域名；正式素材见 `docs/素材需求/S3-第一章.md` §5，替换后改本行 | 项目自有 | 2026-11-28 |
 | `gen/icons/consumable/*.png`、`gen/icons/home/*.png`、`gen/icons/weather/*.png`、`gen/icons/time/*.png` | 任务 4.12 程序生成占位：`tools/gen/s4_placeholder.py`（Python 3.12 + Pillow 12.3），几何图形 + 名字，非最终美术。汉字用系统字体 Microsoft YaHei 渲染成位图（未分发字体文件）；正式素材见 `docs/素材需求/S4-世界会变.md` §3–§6，替换后改本行 | 项目自有 | 2026-11-29 |
 | `gen/ui/icon_mount.png`、`gen/ui/tame_*.png`、`gen/ui/bar_fill_tame.png` | 任务 4.12 程序生成占位：同上；正式素材见 `docs/素材需求/S4-世界会变.md` §7，替换后改本行（`gen/ui/*.png` 那行也覆盖这些文件，本行写明来源） | 项目自有 | 2026-11-29 |
+| `resources/audio/music/*.mp3` | 程序合成占位：`tools/gen/music_placeholder.py`（Python 3.12 + numpy 2.5 + lameenc），加法合成的拨弦、笛子、胡琴、唢呐和鼓，五声音阶旋律（固定种子），非最终音乐；正式音乐见 `docs/素材需求/S4-世界会变.md` §8，替换后改本行 | 项目自有 | 2026-12-01 |

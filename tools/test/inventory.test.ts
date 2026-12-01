@@ -75,9 +75,9 @@ test("新开局：送 1 级白装猎弓和布衣并装上，背包空，nextUid 
     assert.equal(inv.serialize().starterGiven, true);
     assert.equal(inv.saveKey, "inventory");
     assert.equal(inv.capacity, 60);
-    // 白装开局：攻击 20 + 7.7 = 27.7，生命 200 + 64 = 264（2.1 日志 #74 ② 的新数据）
+    // 白装开局：攻击 20 + 8（7.7 取整）= 28，生命 200 + 64 = 264（2.1 日志 #74 ② 的新数据）
     const s = recalc(1, inv.equippedItems());
-    near(s.atk, 27.7, 1e-9);
+    assert.equal(s.atk, 28);
     assert.equal(s.maxHp, 264);
 });
 
@@ -441,45 +441,45 @@ test("recalc：装备栏为空 = 基础值 ×1（1 级攻击 20、生命 200、�
     assert.deepEqual([p.atk, p.maxHp, p.def], [s.atk, s.maxHp, s.def]);
 });
 
-test("recalc：1 级白装（猎弓 + 布衣）攻击 27.7、生命 264、防御 29.7", () => {
-    // 攻击 20 + 7.7；生命 200 + 64；防御 18 + 0.65 × 18 × 1 = 29.7
+test("recalc：1 级白装（猎弓 + 布衣）攻击 28、生命 264、防御 30", () => {
+    // 攻击 20 + 8（7.7 取整）；生命 200 + 64；防御 18 + 12（0.65 × 18 × 1 = 11.7 取整）= 30
     const s = recalc(1, [bow(1), armor(2)]);
-    near(s.atk, 27.7, 1e-9);
+    assert.equal(s.atk, 28);
     assert.equal(s.maxHp, 264);
-    near(s.def, 29.7, 1e-9);
+    assert.equal(s.def, 30);
 });
 
 test("recalc：1 级蓝装 +5（标准装）攻击约 32、生命约 300、防御约 36（设计 02 §3）", () => {
-    // 弓 7.7 × 1.3 × 1.2 = 12.012 → 32.012；衣服生命 64 × 1.56 = 99.84 → 299.84 → 300；防御 11.7 × 1.56 = 18.252 → 36.252
+    // 弓 7.7 × 1.3 × 1.2 = 12.012 → 12，攻击 32；衣服生命 64 × 1.56 = 99.84 → 100，生命 300；防御 11.7 × 1.56 = 18.252 → 18，防御 36
     const s = recalc(1, [bow(1, { quality: "blue", enhance: 5 }), armor(2, { quality: "blue", enhance: 5 })]);
-    near(s.atk, 32.012, 1e-9);
+    assert.equal(s.atk, 32);
     assert.equal(s.maxHp, 300);
-    near(s.def, 36.252, 1e-9);
-    near(s.atk, 32, 0.05);
+    assert.equal(s.def, 36);
 });
 
 test("recalc：20 级蓝装 +5 攻击约 81、生命约 758（设计 02 §3 表）", () => {
-    // g(20) = 1.05^19 = 2.52695；攻击 (20 + 12.012) × 2.52695 = 80.89；生命 (200 + 99.84) × 2.52695 = 757.68 → 758
+    // g(20) = 1.05^19 = 2.52695；弓主属性 30.35 → 30，攻击 50.54 + 30 = 80.54 → 81；
+    // 衣服生命 252.29 → 252，生命 505.39 + 252 = 757.39 → 757（主属性先取整，比不取整的 758 少 1）
     const s = recalc(20, [bow(1, { level: 20, quality: "blue", enhance: 5 }), armor(2, { level: 20, quality: "blue", enhance: 5 })]);
-    near(s.atk, 80.89, 0.01);
-    assert.equal(s.maxHp, 758);
-    // 防御 18 × 20 + 0.65 × 18 × 20 × 1.56 = 360 + 365.04 = 725.04
-    near(s.def, 725.04, 1e-6);
+    assert.equal(s.atk, 81);
+    assert.equal(s.maxHp, 757);
+    // 防御 18 × 20 + 0.65 × 18 × 20 × 1.56 = 360 + 365.04 → 360 + 365 = 725
+    assert.equal(s.def, 725);
 });
 
 test("recalc：攻击%、生命% 乘在（基础 + 主属性）上；饰品主属性和词条相加；增伤存进新字段", () => {
     const items = [
-        bow(1),                                                                                 // 攻击 7.7
-        armor(2, { quality: "green", affixes: [{ id: "atkPct", value: 0.02, boosts: 0 }] }),   // 生命 64 × 1.15 = 73.6，防御 11.7 × 1.15 = 13.455
-        trinket(3, { quality: "green", affixes: [{ id: "hpPct", value: 0.02, boosts: 0 }] }),  // 暴击率 0.04 × 1.15 = 0.046
-        trinket(4, { mainOption: "critDmg", quality: "green", affixes: [{ id: "fireDmg", value: 0.03, boosts: 0 }] }), // 暴击伤害 0.1 × 1.15 = 0.115
+        bow(1),                                                                                 // 攻击 7.7 → 8
+        armor(2, { quality: "green", affixes: [{ id: "atkPct", value: 0.02, boosts: 0 }] }),   // 生命 64 × 1.15 = 73.6 → 74，防御 11.7 × 1.15 = 13.455 → 13
+        trinket(3, { quality: "green", affixes: [{ id: "hpPct", value: 0.02, boosts: 0 }] }),  // 暴击率 0.04 × 1.15 = 4.6% → 5%
+        trinket(4, { mainOption: "critDmg", quality: "green", affixes: [{ id: "fireDmg", value: 0.03, boosts: 0 }] }), // 暴击伤害 0.1 × 1.15 = 11.5% → 12%
     ];
     const s = recalc(1, items);
-    near(s.atk, 27.7 * 1.02, 1e-9);                 // 28.254（乘在 27.7 上，不是 20 上）
-    assert.equal(s.maxHp, 279);                     // (200 + 73.6) × 1.02 = 279.07 → 279
-    near(s.def, 31.455, 1e-9);
-    near(s.critRate, 0.096, 1e-12);                 // 0.05 + 0.046
-    near(s.critDmg, 1.615, 1e-12);                  // 1.5 + 0.115
+    assert.equal(s.atk, 29);                        // 28 × 1.02 = 28.56 → 29（乘在 28 上，不是 20 上：20 × 1.02 只有 20）
+    assert.equal(s.maxHp, 279);                     // (200 + 74) × 1.02 = 279.48 → 279
+    assert.equal(s.def, 31);                        // 18 + 13
+    near(s.critRate, 0.10, 1e-12);                  // 0.05 + 0.05
+    near(s.critDmg, 1.62, 1e-12);                   // 1.5 + 0.12
     near(s.fireDmg, 0.03, 1e-12);
     assert.equal(s.iceDmg, 0);
     // 传入的装备不被修改
@@ -499,10 +499,10 @@ test("recalc：其余词条（防御%、暴击、精通、攻速、移速、冷�
     near(s.moveSpeed, 0.01, 1e-12);
     near(s.cdr, 0.02, 1e-12);
     assert.equal(s.maxStamina, 105);
-    near(s.mastery, 52, 1e-9);                      // 40 × 1.3
-    near(s.critRate, 0.05 + 0.01 + 0.046, 1e-12);   // 基础 + 词条 + 绿饰品暴击率 0.046
-    near(s.def, (18 + 11.7 * 1.3) * 1.1, 1e-9);     // (18 + 15.21) × 1.1 = 36.531
-    near(s.atk, 32.012, 1e-9);
+    assert.equal(s.mastery, 52);                    // 40 × 1.3
+    near(s.critRate, 0.05 + 0.01 + 0.05, 1e-12);    // 基础 + 词条 + 绿饰品暴击率 4.6% → 5%
+    assert.equal(s.def, 36);                        // (18 + 15) × 1.1 = 36.3 → 36（15.21 → 15）
+    assert.equal(s.atk, 32);
 });
 
 test("recalc：按设计 02 §2 上限截断（暴击率 75%、攻速 +50%）", () => {
@@ -530,10 +530,10 @@ test("验收：1 级狼 102 血、小恶魔 90 血", () => {
     assert.equal(monsterStats(UNIT_DEFS.imp, 1).maxHp, 90);
 });
 
-test("验收：新开局白装每箭 26~29，狼、小恶魔都固定 4 箭（不暴击）", () => {
+test("验收：新开局白装每箭 27~29，狼、小恶魔都固定 4 箭（不暴击）", () => {
     const a = recalc(1, [bow(1), armor(2)]);
-    // 27.7 × 0.95 = 26.3 → 26；27.7 × 1.05 = 29.09 → 29。狼 102：3 箭最多 87，4 箭最少 104；小恶魔 90：3 箭最多 87，4 箭最少 104
-    assert.deepEqual([arrow(a, "wolf", 0), arrow(a, "wolf", 0.999999)], [26, 29]);
+    // 28 × 0.95 = 26.6 → 27；28 × 1.05 = 29.4 → 29。狼 102：3 箭最多 87，4 箭最少 108；小恶魔 90：3 箭最多 87，4 箭最少 108
+    assert.deepEqual([arrow(a, "wolf", 0), arrow(a, "wolf", 0.999999)], [27, 29]);
     assert.deepEqual(arrowRange(a, "wolf"), [4, 4]);
     assert.deepEqual(arrowRange(a, "imp"), [4, 4]);
 });

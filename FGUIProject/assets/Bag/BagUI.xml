@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1000,640" opaque="true">
+  <controller name="tab" pages="0,equip,1,mat" selected="0"/>
+  <displayList>
+    <component id="n1_45e5" name="frame" src="r3ecc2f" fileName="PanelFrame.xml" xy="0,0" pkg="rpgcmn01" size="1000,640">
+      <relation target="" sidePair="width-width,height-height"/>
+      <Label title="背 包"/>
+    </component>
+    <component id="n2_45e5" name="tabEquip" src="rcd7c2a" fileName="TabBtn.xml" xy="28,34" pkg="rpgcmn01">
+      <Button title="装备" controller="tab" page="0"/>
+    </component>
+    <component id="n3_45e5" name="tabMat" src="rcd7c2a" fileName="TabBtn.xml" xy="138,34" pkg="rpgcmn01">
+      <Button title="素材" controller="tab" page="1"/>
+    </component>
+    <image id="n4_45e5" name="tabLine" src="rfdb392" fileName="img/tab_line.png" xy="20,72" pkg="rpgcmn01" size="960,2"/>
+    <text id="n5_45e5" name="notice" xy="260,40" size="450,28" fontSize="13" color="#ffb347" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <component id="n6_45e5" name="chipAll" src="rc40f69" fileName="ChipBtn.xml" xy="28,86" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title="全部"/>
+    </component>
+    <component id="n7_45e5" name="chipBow" src="rc40f69" fileName="ChipBtn.xml" xy="98,86" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title="弓"/>
+    </component>
+    <component id="n8_45e5" name="chipArmor" src="rc40f69" fileName="ChipBtn.xml" xy="168,86" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title="衣服"/>
+    </component>
+    <component id="n9_45e5" name="chipTrinket" src="rc40f69" fileName="ChipBtn.xml" xy="238,86" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title="饰品"/>
+    </component>
+    <component id="n10_45e5" name="chipQAll" src="rc40f69" fileName="ChipBtn.xml" xy="318,86" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title="全部"/>
+    </component>
+    <component id="n11_45e5" name="chipQGreen" src="rc40f69" fileName="ChipBtn.xml" xy="388,86" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title="优秀+"/>
+    </component>
+    <component id="n12_45e5" name="chipQBlue" src="rc40f69" fileName="ChipBtn.xml" xy="458,86" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title="精良+"/>
+    </component>
+    <component id="n13_45e5" name="chipQPurple" src="rc40f69" fileName="ChipBtn.xml" xy="528,86" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title="史诗+"/>
+    </component>
+    <component id="n14_45e5" name="chipQOrange" src="rc40f69" fileName="ChipBtn.xml" xy="598,86" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title="传说"/>
+    </component>
+    <list id="n15_45e5" name="itemList" xy="28,124" size="676,456" layout="flow_hz" overflow="scroll" scroll="vertical" scrollBar="hidden" defaultItem="ui://rpgcmn01rfb0566" autoClearItems="true" lineGap="4" colGap="4" selectionMode="none">
+      <gearDisplay controller="tab" pages="0"/>
+    </list>
+    <list id="n16_45e5" name="matList" xy="28,90" size="940,482" layout="flow_hz" overflow="scroll" scroll="vertical" scrollBar="hidden" defaultItem="ui://rpgbag01r11a8d2" autoClearItems="true" lineGap="10" colGap="20" selectionMode="none">
+      <gearDisplay controller="tab" pages="1"/>
+    </list>
+    <text id="n17_45e5" name="matEmpty" xy="28,100" size="400,30" fontSize="15" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="素材袋是空的">
+      <gearDisplay controller="tab" pages="1"/>
+    </text>
+    <image id="n18_45e5" name="goldIco" src="rdc1595" fileName="img/ico_gold.png" xy="28,594" pkg="rpgcmn01"/>
+    <text id="n19_45e5" name="gold" xy="56,590" size="140,32" fontSize="16" color="#f1cd5a" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <text id="n20_45e5" name="count" xy="200,590" size="200,32" fontSize="13" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <image id="n21_45e5" name="detailBg" src="rd1ac16" fileName="img/detail_bg.png" xy="718,86" pkg="rpgcmn01" size="258,530">
+      <gearDisplay controller="tab" pages="0"/>
+    </image>
+    <component id="n22_45e5" name="detail" src="r4bc4e4" fileName="DetailText.xml" xy="734,100" pkg="rpgcmn01" size="226,400">
+      <gearDisplay controller="tab" pages="0"/>
+    </component>
+    <text id="n23_45e5" name="status" xy="734,508" size="226,40" fontSize="13" color="#ffb347" align="left" vAlign="bottom" autoSize="none" strokeColor="#11181d" strokeSize="1" text="">
+      <gearDisplay controller="tab" pages="0"/>
+    </text>
+    <component id="n24_45e5" name="btnAct1" src="r91db9f" fileName="BtnJade.xml" xy="734,560" pkg="rpgcmn01" size="108,40">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title=""/>
+    </component>
+    <component id="n25_45e5" name="btnAct2" src="r91db9f" fileName="BtnJade.xml" xy="852,560" pkg="rpgcmn01" size="108,40">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title=""/>
+    </component>
+    <component id="n26_45e5" name="tooltip" src="r23fd11" fileName="Tooltip.xml" xy="300,200" pkg="rpgcmn01" touchable="false" visible="false"/>
+    <component id="n27_45e5" name="btnClose" src="r4c9a2a" fileName="BtnClose.xml" xy="966,-14" pkg="rpgcmn01"/>
+  </displayList>
+</component>

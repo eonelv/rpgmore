@@ -48,10 +48,12 @@ const NAME_FONT = 16;
 const STATE_FONT = 14;
 /** 顶部位置的上边距 */
 const TOP_Y = 10;
-/** 左边让给状态区的宽度：边距 10 + 条宽上限 260 + 药瓶 8 + 3 × 13 + 间隔 13（PlayerBars 的常量） */
-export const BOSS_LEFT_RESERVE = 330;
-/** 右边让给小地图的宽度：小地图边长 200 + 边距 10 + 间隔 10 */
+/** 左边让给状态区的宽度：状态区设计宽 444（ui/HudLayout 的 STATUS_W）+ 间隔 6 */
+export const BOSS_LEFT_RESERVE = 450;
+/** 右边让给小地图的宽度：小地图边长 200 + 边距 10 + 间隔 10（手机） */
 export const BOSS_RIGHT_RESERVE = 220;
+/** 电脑：右边还有小地图左边那一列菜单按钮（ui/HudLayout 的 pcMenuLayout，左边在 W − 292）+ 间隔 8 */
+export const BOSS_RIGHT_RESERVE_PC = 300;
 /** 窄屏时离舞台左边的距离、离横幅和右边按钮/追踪栏的间隔 */
 const NARROW_SIDE = 10;
 const NARROW_GAP = 6;
@@ -111,7 +113,7 @@ export function bossBarLayout(W: number, H: number, touch: boolean, bottomInset 
     const h = NAME_H + BOSS_BAR_H;
     // 手机横屏时追踪栏在小地图左边、顶部（questTrackerLayout 的 side）：右边界收到栏的左边
     const tr = questTrackerLayout(W, H, touch, bottomInset, 0, false);
-    const right = tr.mode === "side" ? tr.x - NARROW_GAP : W - BOSS_RIGHT_RESERVE;
+    const right = tr.mode === "side" ? tr.x - NARROW_GAP : W - (touch ? BOSS_RIGHT_RESERVE : BOSS_RIGHT_RESERVE_PC);
     const avail = right - BOSS_LEFT_RESERVE;
     if (avail >= BOSS_BAR_W_MIN) {
         const w = Math.min(BOSS_BAR_W_MAX, avail);

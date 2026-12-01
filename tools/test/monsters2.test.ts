@@ -328,7 +328,7 @@ test("接线：精英营地的怪全是精英：生命 ×4、攻击 ×1.5、放�
     for (const m of camp) {
         assert.equal(m.elite, true);
         near(m.stats.maxHp, normal.maxHp * 4, 2);                // 各自取整，差不超过 2
-        near(m.stats.atk, normal.atk * 1.5, 1e-9);
+        near(m.stats.atk, normal.atk * 1.5, 1);                  // 各自取整，差不超过 1
         near(m.size, BOAR.size * 1.3, 1e-9);
         assert.ok(m.hitRadius > plain.hitRadius);
     }

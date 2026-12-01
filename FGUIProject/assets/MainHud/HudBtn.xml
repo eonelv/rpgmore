@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="52,52" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <displayList>
+    <image id="n1_78ce" name="bg" src="r915362" fileName="img/round_btn.png" xy="0,0"/>
+    <loader id="n2_78ce" name="icon" xy="12,12" size="28,28" align="center" vAlign="middle" fill="scale"/>
+    <image id="n3_78ce" name="keyBg" src="r88ab1f" fileName="img/key_cap.png" xy="34,34" pkg="rpgcmn01" size="20,20"/>
+    <text id="n4_78ce" name="title" xy="34,34" size="20,20" fontSize="11" color="#121b22" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="" bold="true"/>
+  </displayList>
+  <Button downEffect="scale" downEffectValue="0.92"/>
+</component>

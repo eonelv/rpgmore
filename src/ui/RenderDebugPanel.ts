@@ -39,16 +39,19 @@ const ENTRY_W = 56;
 const PAD = 8;
 /** 读数刷新间隔（毫秒） */
 const READ_MS = 500;
-/** 读数字号 */
-const READ_FONT = 14;
+/** 读数字号、行距 */
+const READ_FONT = 16;
+const READ_LEADING = 6;
+/** 读数区最小宽度（像素）：开关少、按钮区窄时也不挤成一列字 */
+const READ_MIN_W = 520;
 
-/** 读数文字（纯函数，测试用）："名字：值"，用"　｜　"隔开，自动换行。读数抛异常时写"出错"，不影响别的 */
+/** 读数文字（纯函数，测试用）：每条一行"名字：值"（太长时自动换行）。读数抛异常时写"出错"，不影响别的 */
 export function gmReadoutText(list: readonly { name: string; read: () => string }[]): string {
     return list.map(r => {
         let v: string;
         try { v = r.read(); } catch { v = "出错"; }
         return `${r.name}：${v}`;
-    }).join("　｜　");
+    }).join("\n");
 }
 
 /**
@@ -121,9 +124,11 @@ export class RenderDebugPanel {
         this.sheet.on(Laya.Event.MOUSE_DOWN, this, (ev: Laya.Event) => ev.stopPropagation());
         const rt = this.readText;
         rt.fontSize = READ_FONT;
-        rt.color = "#e8e8e8";
+        rt.color = "#ffffff";
+        rt.stroke = 2;
+        rt.strokeColor = "#000000";
         rt.wordWrap = true;
-        rt.leading = 4;
+        rt.leading = READ_LEADING;
         rt.overflow = "hidden";
         rt.mouseEnabled = false;
         this.sheet.addChild(rt);
@@ -200,9 +205,9 @@ export class RenderDebugPanel {
             this.grid.addChild(t);
             this.buttons.push({ text: t, on: it.get });
         });
-        this.gridW = g.w;
+        this.gridW = Math.max(g.w, Math.min(READ_MIN_W, Laya.stage.width - 2 * MARGIN));
         this.gridH = g.h;
-        this.readText.width = g.w - 2 * PAD;
+        this.readText.width = this.gridW - 2 * PAD;
         this.readText.text = gmReadoutText(readouts());
         this.layoutSheet();
     }
@@ -219,7 +224,7 @@ export class RenderDebugPanel {
         const readH = Math.min(Math.ceil(rt.textHeight), maxRead);
         rt.height = readH;
         rt.pos(PAD, PAD);
-        const top = readH > 0 ? PAD + readH : 0;
+        const top = readH > 0 ? PAD + readH + GAP : 0;
         this.grid.pos(0, top);
         const w = this.gridW, h = top + this.gridH;
         this.sheet.size(w, h);

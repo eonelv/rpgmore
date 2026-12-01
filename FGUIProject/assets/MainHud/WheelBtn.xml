@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="80,80" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="style" pages="0,gold,1,silver,2,lock" selected="0"/>
+  <displayList>
+    <image id="n1_c10c" name="ringGold" src="r4574b1" fileName="img/ring_gold.png" xy="0,0">
+      <gearDisplay controller="style" pages="0"/>
+    </image>
+    <image id="n2_c10c" name="ringSilver" src="r65d50d" fileName="img/ring_silver.png" xy="0,0">
+      <gearDisplay controller="style" pages="1"/>
+    </image>
+    <image id="n3_c10c" name="ringLock" src="r500e26" fileName="img/ring_lock.png" xy="0,0">
+      <gearDisplay controller="style" pages="2"/>
+    </image>
+    <loader id="n4_c10c" name="icon" xy="18,18" size="44,44" align="center" vAlign="middle" fill="scale"/>
+    <image id="n5_c10c" name="cd" src="r9c85d9" fileName="img/cd_mask.png" xy="0,0" visible="false"/>
+    <text id="n6_c10c" name="cdText" xy="0,0" size="80,80" fontSize="24" color="#ffffff" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="2" text="" bold="true"/>
+    <text id="n7_c10c" name="lvReq" xy="0,46" size="80,18" fontSize="14" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="">
+      <gearDisplay controller="style" pages="2"/>
+    </text>
+    <text id="n8_c10c" name="caption" xy="0,50" size="80,22" fontSize="15" color="#ffffff" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="2" text="" bold="true"/>
+    <image id="n9_c10c" name="hi" src="r44e51d" fileName="img/ring_hi.png" xy="0,0" visible="false"/>
+    <image id="n10_c10c" name="keyBg" src="r88ab1f" fileName="img/key_cap.png" xy="29,62" pkg="rpgcmn01" size="22,20"/>
+    <text id="n11_c10c" name="title" xy="20,62" size="40,20" fontSize="12" color="#121b22" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="" bold="true"/>
+  </displayList>
+  <Button downEffect="scale" downEffectValue="0.92"/>
+</component>

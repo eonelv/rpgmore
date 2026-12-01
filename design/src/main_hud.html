@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><title>主界面 HUD</title>
+<link rel="stylesheet" href="style.css">
+<style>
+/* ---- 左上：头像 + 状态条 ---- */
+.status { left: 18px; top: 16px; width: 380px; height: 130px; }
+.portrait {
+    position: absolute; left: 0; top: 0; width: 84px; height: 84px; border-radius: 50%;
+    background: radial-gradient(circle at 50% 35%, #3a5866, #17242c 70%);
+    border: 3px solid var(--gold); box-shadow: 0 0 0 2px #17242c, 0 0 0 3px var(--gold-dim), 0 4px 10px rgba(0,0,0,0.5);
+    overflow: hidden;
+}
+.portrait svg { width: 100%; height: 100%; }
+.lvbadge {
+    position: absolute; left: -6px; top: 58px; width: 34px; height: 34px; transform: rotate(45deg);
+    background: linear-gradient(135deg, #6a4a34, #2e1f16); border: 2px solid var(--gold); box-shadow: 0 2px 5px rgba(0,0,0,0.6);
+}
+.lvbadge b { position: absolute; inset: 0; transform: rotate(-45deg); display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--gold-hi); }
+.bars { position: absolute; left: 96px; top: 10px; width: 270px; }
+.namebar { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; text-shadow: 0 1px 2px #000; }
+.namebar .nm { font-size: 16px; color: var(--gold-hi); }
+.namebar .el { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 12px; color: #bdf3e6; }
+.namebar .el i { width: 18px; height: 18px; display: inline-block; }
+.hpwrap { position: relative; }
+.hpwrap .bar { height: 18px; border-radius: 9px; }
+.hpwrap .num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+.flask { position: absolute; right: -30px; top: -6px; width: 28px; height: 30px; }
+.flask .c { position: absolute; right: -4px; bottom: -4px; font-size: 11px; font-weight: bold; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.subbar { margin-top: 5px; }
+.subrow { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--text-dim); text-shadow: 0 1px 1px #000; }
+.subrow .bar { flex: 1; }
+.buffs { position: absolute; left: 112px; top: 132px; display: flex; gap: 4px; }
+.buff { width: 26px; height: 26px; border-radius: 4px; border: 1px solid var(--gold-dim); background: rgba(10,16,20,0.7); position: relative; }
+.buff .ico { position: absolute; inset: 3px; } .buff .ico svg { width: 100%; height: 100%; }
+.buff span { position: absolute; bottom: -14px; left: 0; right: 0; text-align: center; font-size: 10px; text-shadow: 0 0 2px #000; }
+
+/* ---- 右上：小地图 ---- */
+.mm { right: 22px; top: 20px; width: 200px; height: 200px; }
+.mm-disc {
+    position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
+    border: 3px solid var(--gold); box-shadow: 0 0 0 3px #17242c, 0 0 0 4px var(--gold-dim), 0 6px 14px rgba(0,0,0,0.5);
+}
+.mm-disc svg { width: 100%; height: 100%; }
+.mm-n { position: absolute; left: 50%; top: -10px; transform: translateX(-50%); width: 22px; height: 22px; border-radius: 50%; background: #7c2622; border: 2px solid var(--gold); font-size: 11px; display: flex; align-items: center; justify-content: center; color: #fff; }
+.mm-place { position: absolute; left: 50%; bottom: -16px; transform: translateX(-50%); padding: 3px 18px; white-space: nowrap; font-size: 14px; letter-spacing: 2px; color: var(--gold-hi); background: linear-gradient(180deg, #4a3426, #2a1c14); border: 1px solid var(--gold); border-radius: 3px; }
+.mm-info { position: absolute; right: 0; top: 234px; width: 200px; display: flex; justify-content: center; gap: 10px; font-size: 12px; color: var(--text); text-shadow: 0 1px 2px #000; }
+.mm-btns { position: absolute; right: 224px; top: 28px; display: flex; flex-direction: column; gap: 8px; }
+.rbtn { width: 46px; height: 46px; border-radius: 50%; position: relative; background: radial-gradient(circle at 50% 35%, #2d4450, #142028); border: 2px solid var(--gold-dim); box-shadow: 0 3px 6px rgba(0,0,0,0.5); }
+.rbtn .ico { position: absolute; inset: 9px; } .rbtn .ico svg { width: 100%; height: 100%; }
+.rbtn .k { position: absolute; right: -6px; bottom: -4px; transform: scale(0.85); }
+.rbtn .reddot { position: absolute; right: 0; top: 0; width: 10px; height: 10px; border-radius: 50%; background: #ff5a4a; border: 1px solid #fff; }
+
+/* ---- 任务追踪 ---- */
+.quest { right: 18px; top: 262px; width: 250px; }
+.qhead { display: flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 13px; color: var(--gold-hi); background: linear-gradient(90deg, rgba(74,52,38,0), rgba(74,52,38,0.9) 30%); border-bottom: 1px solid var(--gold-dim); justify-content: flex-end; letter-spacing: 2px; }
+.qitem { padding: 8px 10px 8px 14px; background: linear-gradient(90deg, rgba(12,18,22,0), rgba(12,18,22,0.75) 25%); position: relative; text-align: right; }
+.qitem + .qitem { margin-top: 2px; }
+.qitem .t { font-size: 14px; text-shadow: 0 1px 2px #000; }
+.qitem .t .mark { display: inline-block; width: 16px; height: 16px; margin-left: 4px; vertical-align: -2px; border-radius: 3px; text-align: center; font-size: 12px; line-height: 16px; font-weight: bold; color: #2a1c14; }
+.qitem .s { font-size: 12px; color: var(--text-dim); margin-top: 3px; text-shadow: 0 1px 2px #000; }
+.qitem .s b { color: var(--text); font-weight: normal; }
+.qitem .d { font-size: 11px; color: var(--jade-hi); margin-top: 2px; }
+.qitem.main .mark { background: #f1cd5a; }
+.qitem.side .mark { background: #c8ccd2; }
+.qitem.main::after { content: ""; position: absolute; right: 0; top: 6px; bottom: 6px; width: 3px; background: #f1cd5a; border-radius: 2px; }
+.qitem.side::after { content: ""; position: absolute; right: 0; top: 6px; bottom: 6px; width: 3px; background: #c8ccd2; border-radius: 2px; }
+
+/* ---- 事件卡片 ---- */
+.card { right: 18px; top: 448px; width: 250px; padding: 8px 12px; display: flex; gap: 10px; align-items: center; background: linear-gradient(90deg, rgba(31,77,74,0), rgba(31,77,74,0.9) 20%); border-right: 3px solid var(--jade-hi); }
+.card .ico { width: 34px; height: 34px; flex: none; } .card .ico svg { width: 100%; height: 100%; }
+.card .tt { font-size: 13px; color: #c9f5ec; } .card .ds { font-size: 11px; color: var(--text-dim); }
+
+/* ---- 拾取提示 ---- */
+.loot { left: 18px; top: 300px; display: flex; flex-direction: column; gap: 4px; }
+.lootrow { display: flex; align-items: center; gap: 6px; padding: 3px 14px 3px 6px; font-size: 13px; background: linear-gradient(90deg, rgba(12,18,22,0.8), rgba(12,18,22,0)); text-shadow: 0 1px 2px #000; }
+.lootrow .ico { width: 24px; height: 24px; } .lootrow .ico svg { width: 100%; height: 100%; }
+
+/* ---- 区域横幅 ---- */
+.banner { left: 50%; top: 92px; transform: translateX(-50%); text-align: center; width: 520px; }
+.banner .big { font-size: 40px; letter-spacing: 16px; color: #fff8e6; text-shadow: 0 2px 6px rgba(0,0,0,0.7), 0 0 20px rgba(241, 226, 180, 0.5); }
+.banner .line { height: 2px; margin: 4px auto; width: 360px; background: linear-gradient(90deg, transparent, #f1e2b4, transparent); }
+.banner .small { font-size: 14px; letter-spacing: 6px; color: #f1e2b4; text-shadow: 0 1px 3px #000; }
+
+/* ---- 敌人头顶 ---- */
+.mob { position: absolute; text-align: center; width: 90px; }
+.mob .n { font-size: 12px; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
+.mob .bar { height: 6px; margin-top: 2px; }
+.mob .bar > i::after { display: none; }
+.dmg { position: absolute; font-weight: bold; font-size: 22px; color: #fff; text-shadow: 0 2px 0 #3a2a10, 0 0 4px #000; font-style: italic; }
+.dmg.crit { font-size: 30px; color: #ffcf4a; }
+.dmg.wind { color: #9fe8d8; font-size: 18px; }
+
+/* ---- 交互提示 ---- */
+.talk { left: 50%; top: 422px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 16px 6px 8px; background: rgba(12,18,22,0.8); border: 1px solid var(--gold-dim); border-radius: 20px; font-size: 14px; }
+.talk .key { width: 26px; height: 26px; font-size: 14px; border-radius: 13px; }
+
+/* ---- 底部：操作提示 ---- */
+.hint { left: 50%; bottom: 76px; transform: translateX(-50%); padding: 6px 22px; font-size: 14px; color: var(--text); background: linear-gradient(90deg, rgba(12,18,22,0), rgba(12,18,22,0.8) 20%, rgba(12,18,22,0.8) 80%, rgba(12,18,22,0)); text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.hint .key { margin: 0 3px; }
+
+/* ---- 右下：技能 ---- */
+.skills { right: 26px; bottom: 22px; width: 330px; height: 180px; }
+.sk { position: absolute; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #2d4450, #10181e 75%); border: 3px solid #c7ccd0; box-shadow: 0 0 0 2px #17242c, 0 4px 10px rgba(0,0,0,0.55), inset 0 0 10px rgba(0,0,0,0.6); }
+.sk::before { content: ""; position: absolute; left: 50%; top: -9px; width: 10px; height: 10px; transform: translateX(-50%) rotate(45deg); background: linear-gradient(135deg, #f4f6f8, #9aa2a8); border: 1px solid #17242c; }
+.sk .ico { position: absolute; inset: 22%; } .sk .ico svg { width: 100%; height: 100%; }
+.sk .k { white-space: nowrap; position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%); }
+.sk .cd { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(rgba(0,0,0,0.65) 0 62%, transparent 62% 100%); }
+.sk .cdn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: bold; text-shadow: 0 0 4px #000; }
+.sk.lock { border-color: #6d7378; }
+.sk.lock .ico { opacity: 0.6; filter: grayscale(1); }
+.sk.lock .lvreq { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-size: 11px; color: var(--text-dim); text-shadow: 0 0 2px #000; }
+.sk.atk { width: 104px; height: 104px; right: 0; bottom: 0; border-color: var(--gold); box-shadow: 0 0 0 2px #17242c, 0 0 0 4px var(--gold-dim), 0 6px 14px rgba(0,0,0,0.55), inset 0 0 14px rgba(0,0,0,0.6); }
+.sk.s1 { width: 66px; height: 66px; right: 120px; bottom: 6px; }
+.sk.s2 { width: 66px; height: 66px; right: 104px; bottom: 86px; }
+.sk.s3 { width: 66px; height: 66px; right: 30px; bottom: 120px; }
+.sk.sm { width: 50px; height: 50px; }
+.sk.roll { right: 200px; bottom: 6px; }
+.sk.pot { right: 196px; bottom: 70px; }
+.sk.pot .c { position: absolute; right: -2px; bottom: -2px; font-size: 12px; font-weight: bold; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.ult { position: absolute; right: -6px; bottom: -6px; width: 116px; height: 116px; border-radius: 50%; background: conic-gradient(from 200deg, #f1c766 0 46%, rgba(255,255,255,0.08) 46% 100%); -webkit-mask: radial-gradient(circle, transparent 54px, #000 55px); mask: radial-gradient(circle, transparent 54px, #000 55px); }
+.elem { position: absolute; right: 116px; bottom: 156px; display: flex; gap: 4px; align-items: center; }
+.elem .e { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #4b5a62; background: #10181e; position: relative; }
+.elem .e .ico { position: absolute; inset: 4px; } .elem .e .ico svg { width: 100%; height: 100%; }
+.elem .e.on { border-color: #9fe8d8; box-shadow: 0 0 10px rgba(159, 232, 216, 0.7); }
+.elem .e.off { opacity: 0.45; }
+
+/* ---- 左下 ---- */
+.gm { left: 18px; bottom: 18px; }
+.chat { left: 18px; bottom: 64px; width: 300px; font-size: 12px; line-height: 20px; text-shadow: 0 1px 2px #000; }
+.chat div { padding: 0 8px; background: linear-gradient(90deg, rgba(12,18,22,0.55), rgba(12,18,22,0)); }
+.note { position: absolute; left: 0; right: 0; bottom: 0; }
+</style></head>
+<body>
+<div class="scene"></div>
+
+<!-- 敌人头顶 + 伤害数字 -->
+<div class="mob" style="left:790px; top:488px"><div class="n">灰狼 <span class="mute">Lv3</span></div><div class="bar thin"><i class="fill-hp" style="width:42%"></i></div></div>
+<div class="mob" style="left:860px; top:528px"><div class="n">灰狼 <span class="mute">Lv3</span></div><div class="bar thin"><i class="fill-hp" style="width:100%"></i></div></div>
+<div class="dmg crit" style="left:830px; top:440px">1286</div>
+<div class="dmg" style="left:770px; top:462px">412</div>
+<div class="dmg wind" style="left:852px; top:470px">风蚀 96</div>
+
+<!-- 左上：状态 -->
+<div class="abs status">
+    <div class="portrait"><svg viewBox="0 0 84 84"><circle cx="42" cy="34" r="14" fill="#f0d2b0"/><polygon points="27,32 42,10 57,32" fill="#2a2a32"/><polygon points="14,84 20,58 42,50 64,58 70,84" fill="#3f6e6a"/><polygon points="30,56 42,50 54,56 42,70" fill="#e4d6b0"/></svg></div>
+    <div class="lvbadge"><b>5</b></div>
+    <div class="bars">
+        <div class="namebar"><span class="nm kai">无名游侠</span><span class="el"><i class="ico" data-ico="wind"></i>风</span></div>
+        <div class="hpwrap">
+            <div class="bar"><i class="fill-hp-lag" style="width:78%"></i><i class="fill-hp" style="width:68%"></i></div>
+            <div class="num">1,632 / 2,400</div>
+            <div class="flask"><div class="ico" data-ico="potion" style="width:28px;height:30px"></div><span class="c">3</span></div>
+        </div>
+        <div class="subrow"><span style="width:28px">灵息</span><div class="bar thin"><i class="fill-spirit" style="width:55%"></i></div></div>
+        <div class="subrow"><span style="width:28px">能量</span><div class="bar thin"><i class="fill-ult" style="width:46%"></i></div></div>
+        <div class="subrow"><span style="width:28px">经验</span><div class="bar thin"><i class="fill-exp" style="width:63%"></i></div><span>63%</span></div>
+    </div>
+    <div class="buffs">
+        <div class="buff"><div class="ico" data-ico="crit"></div><span>32s</span></div>
+        <div class="buff"><div class="ico" data-ico="horse"></div></div>
+    </div>
+</div>
+
+<!-- 资源 -->
+<div class="abs" style="left:22px; top:112px; display:flex; gap:14px; font-size:13px; text-shadow:0 1px 2px #000">
+    <span style="display:flex;align-items:center;gap:4px"><i class="ico" data-ico="gold" style="width:20px;height:20px;display:inline-block"></i>3,480</span>
+</div>
+
+<!-- 横幅 -->
+<div class="abs banner"><div class="small">长 风 原</div><div class="line"></div><div class="big kai">牧歌坪</div><div class="line"></div><div class="small">Lv 1 ~ 6</div></div>
+
+<!-- 右上：小地图 -->
+<div class="abs mm">
+    <div class="mm-disc"><svg viewBox="0 0 200 200">
+        <rect width="200" height="200" fill="#6f9a56"/>
+        <polygon points="0,0 80,0 60,50 0,70" fill="#7ea862"/><polygon points="120,0 200,0 200,60 150,40" fill="#5f8a4c"/>
+        <polygon points="0,130 50,120 80,200 0,200" fill="#5f8a4c"/><polygon points="140,140 200,120 200,200 120,200" fill="#86b46a"/>
+        <path d="M-10 150 Q60 110 100 120 T210 70" stroke="#7fb4d6" stroke-width="10" fill="none"/>
+        <path d="M30 0 Q60 80 100 100 T130 200" stroke="#d8c79a" stroke-width="3" fill="none" stroke-dasharray="6 3"/>
+        <rect x="58" y="44" width="34" height="20" fill="#1e2b33" opacity="0.6"/>
+        <g transform="translate(150,40)"><polygon points="-8,0 0,-8 8,0" fill="#a8473a"/><rect x="-6" y="0" width="12" height="8" fill="#e4d6b0"/></g>
+        <g transform="translate(160,150)"><polygon points="0,-8 7,0 0,8 -7,0" fill="#8e2a2a" stroke="#f1c766" stroke-width="1.5"/></g>
+        <text x="40" y="160" font-size="16" font-weight="bold" fill="#f1cd5a" stroke="#2a1c14" stroke-width="1">!</text>
+        <text x="130" y="96" font-size="15" font-weight="bold" fill="#c8ccd2" stroke="#2a1c14" stroke-width="1">?</text>
+        <g fill="#e2604f"><circle cx="120" cy="110" r="3"/><circle cx="126" cy="116" r="3"/><circle cx="114" cy="118" r="3"/></g>
+        <polygon points="100,90 108,110 100,105 92,110" fill="#fff" stroke="#2a1c14" stroke-width="1.5"/>
+        <path d="M100 100 L70 40 A70 70 0 0 1 130 40 Z" fill="#ffffff" opacity="0.12"/>
+        <text x="190" y="12" font-size="14" font-weight="bold" fill="#f1cd5a" stroke="#2a1c14" stroke-width="1" text-anchor="end">!</text>
+    </svg></div>
+    <div class="mm-n">北</div>
+    <div class="mm-place kai">牧歌坪</div>
+</div>
+<div class="abs mm-info" style="right:22px">
+    <span>☀ 晴 · 午后</span><span class="mute">|</span><span class="mute">(-182, 296)</span>
+</div>
+<div class="abs mm-btns">
+    <div class="rbtn"><div class="ico" data-ico="map"></div><span class="key k">M</span></div>
+    <div class="rbtn"><div class="ico" data-ico="bag"></div><span class="key k">I</span><span class="reddot"></span></div>
+    <div class="rbtn"><div class="ico" data-ico="person"></div><span class="key k">C</span></div>
+    <div class="rbtn"><div class="ico" data-ico="house"></div></div>
+</div>
+
+<!-- 任务追踪 -->
+<div class="abs quest">
+    <div class="qhead kai">任务 <span style="font-size:10px">▾</span></div>
+    <div class="qitem main"><div class="t">驱赶狼群<span class="mark">!</span></div><div class="s">击败灰狼 <b>4 / 6</b></div><div class="d">约 86 米</div></div>
+    <div class="qitem side"><div class="t">牧场主的委托<span class="mark">!</span></div><div class="s">采集车前草 <b>2 / 5</b></div><div class="d">约 240 米</div></div>
+</div>
+
+<!-- 事件卡片 -->
+<div class="abs card"><div class="ico" data-ico="wind"></div><div><div class="tt">获得能力：风箭</div><div class="ds">按 Q 切换元素</div></div></div>
+
+<!-- 拾取 -->
+<div class="abs loot">
+    <div class="lootrow"><i class="ico" data-ico="hide"></i>狼皮 <span style="color:var(--q-white)">×2</span></div>
+    <div class="lootrow"><i class="ico" data-ico="ring"></i><span style="color:var(--q-blue)">精良 铜戒</span></div>
+    <div class="lootrow"><i class="ico" data-ico="gold"></i><span style="color:#f1cd5a">+36</span></div>
+</div>
+
+<!-- 交互 -->
+<div class="abs talk"><span class="key">E</span>采集 车前草</div>
+
+<!-- 底部提示 -->
+<div class="abs hint">按住 <span class="key">K</span> 蓄力，松开发射；被红圈锁定时按 <span class="key">空格</span> 翻滚</div>
+
+<!-- 右下：技能区 -->
+<div class="abs skills">
+    <div class="elem"><div class="e off"><div class="ico" data-ico="lock"></div></div><div class="e on"><div class="ico" data-ico="wind"></div></div><div class="e off"><div class="ico" data-ico="fire"></div></div><span class="key" style="margin-left:2px">Q</span></div>
+    <div class="ult"></div>
+    <div class="sk atk"><div class="ico" data-ico="bow"></div><span class="key k">J</span></div>
+    <div class="sk s1"><div class="ico" data-ico="scatter"></div><div class="cd"></div><div class="cdn">4</div><span class="key k">1</span></div>
+    <div class="sk s2"><div class="ico" data-ico="leap"></div><span class="key k">2</span></div>
+    <div class="sk s3 lock"><div class="ico" data-ico="rain"></div><div class="lvreq">Lv 10</div><span class="key k">3</span></div>
+    <div class="sk sm roll"><div class="ico" data-ico="speed"></div><span class="key k" style="font-size:10px">空格</span></div>
+    <div class="sk sm pot"><div class="ico" data-ico="potion"></div><span class="c">3</span><span class="key k">F</span></div>
+</div>
+
+<!-- 左下 -->
+<div class="abs chat">
+    <div><span style="color:#f1cd5a">[系统]</span> 风车岗的首领 <span style="color:#e2604f">裂风狼王</span> 出现了</div>
+    <div><span style="color:#9fe8d8">[天气]</span> 傍晚起风，长风原风箭伤害提高</div>
+</div>
+<div class="abs gm"><span class="btn sm" style="min-width:48px; background:linear-gradient(180deg,#5b6266,#3e4447); border-color:#6d6a60">GM</span></div>
+
+<script src="icons.js"></script><script src="scene.js"></script>
+</body></html>

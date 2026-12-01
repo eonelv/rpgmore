@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="230,38" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="kind" pages="0,main,1,side" selected="0"/>
+  <displayList>
+    <image id="n1_318a" name="bg" src="re6d249" fileName="img/fade_dark.png" xy="0,0" size="230,37">
+      <relation target="" sidePair="width-width"/>
+    </image>
+    <graph id="n2_318a" name="barMain" xy="227,3" size="3,32" type="rect" lineSize="0" fillColor="#fff1cd5a">
+      <gearDisplay controller="kind" pages="0"/>
+      <relation target="" sidePair="right-right"/>
+    </graph>
+    <graph id="n3_318a" name="barSide" xy="227,3" size="3,32" type="rect" lineSize="0" fillColor="#ffc8ccd2">
+      <gearDisplay controller="kind" pages="1"/>
+      <relation target="" sidePair="right-right"/>
+    </graph>
+    <text id="n4_318a" name="dist" xy="8,2" size="70,17" fontSize="11" color="#5fc0b2" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <text id="n5_318a" name="title" xy="70,1" size="152,18" fontSize="14" color="#ece4d0" align="right" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="">
+      <relation target="" sidePair="width-width"/>
+    </text>
+    <text id="n6_318a" name="step" xy="8,19" size="214,17" fontSize="12" color="#a59f8e" align="right" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="">
+      <relation target="" sidePair="width-width"/>
+    </text>
+  </displayList>
+</component>

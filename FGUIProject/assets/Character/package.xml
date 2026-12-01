@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="rpgchr01">
+  <resources>
+    <component id="r3e8ffd" name="StatRender.xml" path="/" exported="true"/>
+    <component id="rce9a1f" name="AbilityRender.xml" path="/" exported="true"/>
+    <component id="rccc389" name="CharacterUI.xml" path="/" exported="true"/>
+    <image id="r6c65cd" name="stage_bg.png" path="/img/" exported="true"/>
+    <image id="r499d5d" name="stage_ring.png" path="/img/" exported="true"/>
+    <image id="r03aa00" name="hero.png" path="/img/" exported="true"/>
+    <image id="r17ad83" name="stat_bg.png" path="/img/" exported="true" scale="9grid" scale9grid="6,6,28,22"/>
+    <image id="r9d5470" name="sec_line.png" path="/img/" exported="true"/>
+    <image id="rd4024b" name="ability_on.png" path="/img/" exported="true"/>
+    <image id="ra5a053" name="ability_off.png" path="/img/" exported="true"/>
+    <image id="ra99798" name="ab_wind.png" path="/img/" exported="true"/>
+    <image id="r3a82be" name="ab_wind_off.png" path="/img/" exported="true"/>
+    <image id="raf9f73" name="ab_fire.png" path="/img/" exported="true"/>
+    <image id="rf80ebc" name="ab_fire_off.png" path="/img/" exported="true"/>
+    <image id="r4a5077" name="ab_swim.png" path="/img/" exported="true"/>
+    <image id="rc34189" name="ab_swim_off.png" path="/img/" exported="true"/>
+    <image id="r4346aa" name="ab_ice.png" path="/img/" exported="true"/>
+    <image id="r346624" name="ab_ice_off.png" path="/img/" exported="true"/>
+    <image id="r22a2e9" name="ab_climb.png" path="/img/" exported="true"/>
+    <image id="r8a8ea2" name="ab_climb_off.png" path="/img/" exported="true"/>
+    <image id="ra59f07" name="ab_spiritSight.png" path="/img/" exported="true"/>
+    <image id="rbfdd33" name="ab_spiritSight_off.png" path="/img/" exported="true"/>
+    <image id="r778f36" name="ab_glide.png" path="/img/" exported="true"/>
+    <image id="r8df03f" name="ab_glide_off.png" path="/img/" exported="true"/>
+    <image id="r76e072" name="ab_thunder.png" path="/img/" exported="true"/>
+    <image id="rac305a" name="ab_thunder_off.png" path="/img/" exported="true"/>
+    <image id="rc47040" name="ab_heatResist.png" path="/img/" exported="true"/>
+    <image id="r2253d1" name="ab_heatResist_off.png" path="/img/" exported="true"/>
+    <image id="r25b1bd" name="ab_breakRock.png" path="/img/" exported="true"/>
+    <image id="rce106a" name="ab_breakRock_off.png" path="/img/" exported="true"/>
+    <image id="r3f117c" name="ab_poisonResist.png" path="/img/" exported="true"/>
+    <image id="r8a643d" name="ab_poisonResist_off.png" path="/img/" exported="true"/>
+    <image id="r53fbd1" name="ab_coldResist.png" path="/img/" exported="true"/>
+    <image id="re5a493" name="ab_coldResist_off.png" path="/img/" exported="true"/>
+    <image id="r455e80" name="ab_seafaring.png" path="/img/" exported="true"/>
+    <image id="rda73b7" name="ab_seafaring_off.png" path="/img/" exported="true"/>
+    <image id="ra462ad" name="st_atk.png" path="/img/" exported="true"/>
+    <image id="r92d6c3" name="st_maxHp.png" path="/img/" exported="true"/>
+    <image id="r4858d7" name="st_def.png" path="/img/" exported="true"/>
+    <image id="raf0038" name="st_critRate.png" path="/img/" exported="true"/>
+    <image id="r631989" name="st_critDmg.png" path="/img/" exported="true"/>
+    <image id="r451d13" name="st_mastery.png" path="/img/" exported="true"/>
+    <image id="rb7d484" name="st_attackSpeed.png" path="/img/" exported="true"/>
+    <image id="ra2831f" name="st_moveSpeed.png" path="/img/" exported="true"/>
+    <image id="re28bb9" name="st_cdr.png" path="/img/" exported="true"/>
+    <image id="r34e35b" name="st_maxStamina.png" path="/img/" exported="true"/>
+    <image id="rd8a5b9" name="st_windDmg.png" path="/img/" exported="true"/>
+    <image id="r43a2f6" name="st_fireDmg.png" path="/img/" exported="true"/>
+    <image id="ra33e29" name="st_iceDmg.png" path="/img/" exported="true"/>
+    <image id="r20eeb9" name="st_thunderDmg.png" path="/img/" exported="true"/>
+  </resources>
+  <publish/>
+</packageDescription>

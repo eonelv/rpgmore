@@ -1,5 +1,6 @@
 /**
  * 驯服界面（任务 4.7；设计 06 §2）：屏幕下方居中，一行提示（方向和失衡次数）+ 驯服条。手机上同样用摇杆完成。
+ * 提示写“长按”（要一直按住，不是按一下）。没按对持续一小会儿时那一行换成红字说明原因，驯服条也变红，按对后恢复。
  *
  * 读的是结构接口 TamingView（game/actors/Taming 满足），不 import game 的类（实现计划 §2.1）。
  * 位置：tamingLayout（纯函数），和钓鱼界面一样在操作提示的矩形里，显示时组装根让操作提示让开。
@@ -9,13 +10,15 @@ import { UI_Z } from "./Layers";
 import { HintRect } from "./kit/Hint";
 import { FALLBACK, TEXT_COLOR } from "./kit/Skins";
 import { hintLayout } from "./TutorialLayout";
-import { TAME_DIR_TEXT, TAME_MAX_SLIPS, TameDir } from "../data/Mounts";
+import { TAME_DIR_TEXT, TAME_MAX_SLIPS, TameDir, TameMiss } from "../data/Mounts";
 
 export interface TamingView {
     readonly active: boolean;
     readonly progress: number;
     readonly slips: number;
     readonly prompt: TameDir;
+    /** 没按对的原因；按对为 null */
+    readonly miss: TameMiss | null;
 }
 
 export const TAME_HUD_W_MAX = 320;
@@ -25,12 +28,20 @@ const GAP = 4;
 export const TAME_HUD_H = TAME_TEXT_H + GAP + TAME_BAR_H;
 export const TAME_HUD_STEPS = 100;
 const COLOR_FILL = "#ffb74d";
+const COLOR_MISS = "#ff6b5b";
 
-/** 那一行文字（纯函数）。touch：手机说"推摇杆"，电脑说"按" */
+/** 那一行文字（纯函数）。touch：手机说"摇杆一直推"，电脑说"长按" */
 export function tamingHudText(v: TamingView, touch: boolean): string {
     if (!v.active) return "";
     const left = Math.max(0, TAME_MAX_SLIPS - v.slips);
-    return `${touch ? "推摇杆" : "按"} ${TAME_DIR_TEXT[v.prompt]}　还能失衡 ${left} 次`;
+    const dir = `${touch ? "摇杆一直推" : "长按"} ${TAME_DIR_TEXT[v.prompt]}`;
+    const tail = `　还能失衡 ${left} 次`;
+    switch (v.miss) {
+        case "idle": return `${touch ? "摇杆松开了" : "松手了"}！${dir}${tail}`;
+        case "mixed": return `${touch ? "推斜了" : "松开别的方向键"}！${dir}${tail}`;
+        case "wrong": return `方向不对！${dir}${tail}`;
+        default: return `${dir}${tail}`;
+    }
 }
 
 export function tamingStep(p: number): number {
@@ -53,6 +64,7 @@ export class TamingHud {
     private rect: HintRect = { x: 0, y: 0, w: 0, h: 0 };
     private shownStep = -1;
     private shownText = "";
+    private shownMiss = false;
 
     constructor(private view: TamingView, private layout: () => HintRect, private touch: boolean) {
         const r = this.root;
@@ -88,13 +100,16 @@ export class TamingHud {
         if (!on) { this.shownStep = -1; this.shownText = ""; return; }
         const s = tamingHudText(this.view, this.touch);
         if (s !== this.shownText) { this.shownText = s; this.text.text = s; }
+        const miss = this.view.miss !== null;
         const st = tamingStep(this.view.progress);
-        if (st === this.shownStep) return;
+        if (st === this.shownStep && miss === this.shownMiss) return;
+        if (miss !== this.shownMiss) this.text.color = miss ? COLOR_MISS : TEXT_COLOR.title;
         this.shownStep = st;
+        this.shownMiss = miss;
         const g = this.fill.graphics;
         g.clear();
         const w = Math.round(this.rect.w * st / TAME_HUD_STEPS);
-        if (w > 0) g.drawRect(0, TAME_TEXT_H + GAP, w, TAME_BAR_H, COLOR_FILL);
+        if (w > 0) g.drawRect(0, TAME_TEXT_H + GAP, w, TAME_BAR_H, miss ? COLOR_MISS : COLOR_FILL);
     }
 
     destroy() {

@@ -165,8 +165,8 @@ export const TUTORIALS: readonly TutorialDef[] = [
         pc: "这是你的家园：靠近营火按 E，在面板里选休息（跳过时间、补满药瓶），素材够了可以盖仓库、工坊、马厩",
         touch: "这是你的家园：靠近营火点交互键，在面板里选休息（跳过时间、补满药瓶），素材够了可以盖仓库、工坊、马厩", button: "chop", action: "interact" },
     // 50:00 马厩 1 级后 → 驯马（任务 4.11，设计 21 §3、06 §2）
-    { id: "tame", trigger: "stableBuilt", level: "event", pc: "马厩建好了：去牧歌坪找野马，靠近按 E 跳上去，按提示的方向保持平衡就能驯服",
-        touch: "马厩建好了：去牧歌坪找野马，靠近点交互键跳上去，用摇杆按提示的方向保持平衡就能驯服", button: null, action: null },
+    { id: "tame", trigger: "stableBuilt", level: "event", pc: "马厩建好了：去牧歌坪找野马，靠近按 E 跳上去，长按提示的方向键（W/A/S/D 或方向键，一直按住）保持平衡就能驯服",
+        touch: "马厩建好了：去牧歌坪找野马，靠近点交互键跳上去，摇杆一直推向提示的方向保持平衡就能驯服", button: null, action: null },
     // 驯服后：召唤 / 下马（设计 06 §3：X 键，手机坐骑键）
     { id: "mount", trigger: "tamed", level: "op", pc: "有马了：按 X 下马，之后再按 X 召唤；骑着按住 Shift 冲刺",
         touch: "有马了：点坐骑下马，之后再点坐骑召唤", button: "mount", action: "mount" },

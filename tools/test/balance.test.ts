@@ -158,8 +158,9 @@ test("§6.1 1 到 60 级总计约 17.8 万", () => {
   assert.ok(t >= 177500 && t < 178500, String(t));
 });
 
-test("§6.2 同级普通怪约 25 只升一级", () => {
-  for (const L of [1, 20, 59]) near(xpToNext(L) / monsterXp(L), 25, 0.01);
+test("§6.2 同级普通怪约 25 只升一级（经验取整后相差不到 1 只）", () => {
+  // xpToNext、monsterXp 都四舍五入成整数，比例不再正好是 25（20 级 = 24.48）
+  for (const L of [1, 20, 59]) near(xpToNext(L) / monsterXp(L), 25, 1);
 });
 
 test("§6.2 经验递减：d<5 不减，高出 10 级只剩 10%", () => {

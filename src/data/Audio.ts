@@ -203,7 +203,7 @@ export const SFX_LIST: readonly SfxEntry[] = [
 // ═════════════════════════ 音乐（任务 4.10，设计 22 §4.1，素材需求 S4 §8 的 M1–M5） ═════════════════════════
 //
 // 音乐不进 SFX_LIST：core/Audio 的 play() 不循环、整首解码（2 分钟立体声约 42 MB），音乐由 core/Music 流式播放。
-// 文件路径相对资源根（assets/），即 assets/audio/music/bgm_changfeng.ogg 的 URL 是 "audio/music/bgm_changfeng.ogg"；
+// 文件路径相对资源根（assets/），即 assets/resources/audio/music/bgm_changfeng.mp3 的 URL 是 "resources/audio/music/bgm_changfeng.mp3"；
 // 运行时由组装根传给 Music 的 resolveUrl 换成最终地址。文件不存在时播放器只警告一次并静音该曲。
 // 所有曲目都是整首无缝循环（S4 §8：0:00.000 到文件末尾），所以没有循环起点、终点字段；以后有前奏的曲子再加。
 
@@ -216,11 +216,11 @@ export interface MusicEntry extends MusicDef {
 }
 
 /** 音乐文件的目录（相对资源根） */
-const MUSIC_DIR = "audio/music/";
+const MUSIC_DIR = "resources/audio/music/";
 
-/** 按文件基名生成 ogg、m4a 两个路径 */
+/** 按文件基名生成 mp3 路径（音乐只用 MP3，所有平台共用） */
 function music(id: MusicId, base: string, volume: number): MusicEntry {
-    return { id, ogg: `${MUSIC_DIR}${base}.ogg`, m4a: `${MUSIC_DIR}${base}.m4a`, volume, loop: true };
+    return { id, file: `${MUSIC_DIR}${base}.mp3`, volume, loop: true };
 }
 
 /**

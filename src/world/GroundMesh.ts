@@ -139,6 +139,34 @@ void main()
 }
 `;
 
+// 深度 pass（相机深度图、阴影投射用）：和引擎 BlinnPhong 的 ShadowCaster pass 一样，只写深度。
+// 没有它地面不进深度图，场景迷雾（world/ExploreFog）的后期处理在地面上读到的是远平面
+const DEPTH_VS = `
+#define SHADER_NAME RpgGroundDepthVS
+#include "DepthVertex.glsl";
+void main()
+{
+    Vertex vertex;
+    getVertexParams(vertex);
+    mat4 worldMat = getWorldMatrix();
+    vec4 pos = worldMat * vec4(vertex.positionOS, 1.0);
+    vec3 positionWS = pos.xyz / pos.w;
+    mat4 normalMat = transpose(inverse(worldMat));
+    vec3 normalWS = normalize((normalMat * vec4(vertex.normalOS, 0.0)).xyz);
+    vec4 positionCS = DepthPositionCS(positionWS, normalWS);
+    gl_Position = remapPositionZ(positionCS);
+}
+`;
+
+const DEPTH_FS = `
+#define SHADER_NAME RpgGroundDepthFS
+#include "DepthFrag.glsl";
+void main()
+{
+    gl_FragColor = getDepthColor();
+}
+`;
+
 let registered = false;
 /**
  * 注册地面 shader（只注册一次）。必须在引擎初始化之后、创建地面材质之前调用。
@@ -174,6 +202,7 @@ function ensureGroundShader() {
     const sub = new Laya.SubShader(attr, uniforms, defaults);
     shader.addSubShader(sub);
     sub.addShaderPass(VS, FS);
+    sub.addShaderPass(DEPTH_VS, DEPTH_FS, "ShadowCaster");
 }
 
 /** 地面材质。gravel：山路砂石的颜色（乘砂石贴图） */

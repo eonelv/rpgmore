@@ -22,9 +22,13 @@ function pnoise(x: number, y: number, px: number, py: number, seed: number): num
     const x0 = Math.floor(x), y0 = Math.floor(y);
     let fx = x - x0, fy = y - y0;
     fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
-    const wx = (i: number) => ((i % px) + px) % px, wy = (j: number) => ((j % py) + py) % py;
-    const a = hash2(wx(x0), wy(y0), seed), b = hash2(wx(x0 + 1), wy(y0), seed);
-    const c = hash2(wx(x0), wy(y0 + 1), seed), d = hash2(wx(x0 + 1), wy(y0 + 1), seed);
+    // 坐标按周期取模（不用内联箭头函数：名字 wx 会和小游戏全局 wx 冲突被改名）
+    const ix0 = ((x0 % px) + px) % px;
+    const ix1 = (((x0 + 1) % px) + px) % px;
+    const iy0 = ((y0 % py) + py) % py;
+    const iy1 = (((y0 + 1) % py) + py) % py;
+    const a = hash2(ix0, iy0, seed), b = hash2(ix1, iy0, seed);
+    const c = hash2(ix0, iy1, seed), d = hash2(ix1, iy1, seed);
     return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
 }
 

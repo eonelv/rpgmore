@@ -1,0 +1,15 @@
+{
+  "path": "..\\assets\\resources\\ui",
+  "fileExtension": "fui",
+  "binaryFormat": true,
+  "compressDesc": true,
+  "codeGeneration": {
+    "allowGenCode": false
+  },
+  "atlasSetting": {
+    "maxSize": 2048,
+    "paging": true,
+    "sizeOption": "pot",
+    "trimImage": false
+  }
+}

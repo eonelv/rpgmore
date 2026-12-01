@@ -76,6 +76,9 @@ export class AreaBanner {
     }
 
     /** 当前所在区域和小地名（HUD 用） */
+    /** 当前地名（没有小地名时是区域名）：主界面小地图下的地名牌 */
+    get placeName(): string { return this.placeText || this.areaText; }
+
     get area() { return this.placeText ? `${this.areaText} · ${this.placeText}` : this.areaText; }
 
     private layout() {

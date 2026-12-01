@@ -7,7 +7,7 @@
  */
 import type { InputAction } from "../core/InputMap";
 import { INPUT_BINDINGS, TOP_RIGHT_BUTTONS, TOUCH_BUTTONS } from "../data/Input";
-import { keyDisplayName } from "./PcButtons";
+import { keyDisplayName } from "./HudData";
 
 /** 面板里的一行：head = 小标题；dim = 次要（说明、空列表） */
 export interface HelpLine {

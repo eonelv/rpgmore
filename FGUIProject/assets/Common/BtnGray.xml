@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="120,44" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <displayList>
+    <image id="n1_7231" name="bg" src="r9a9641" fileName="img/btn_gray.png" xy="0,0" size="120,44">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <text id="n2_7231" name="title" xy="0,0" size="120,40" fontSize="16" color="#f3f0e6" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" letterSpacing="4">
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+  </displayList>
+  <Button downEffect="scale" downEffectValue="0.95"/>
+</component>

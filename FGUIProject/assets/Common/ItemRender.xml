@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="64,64" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="quality" pages="0,none,1,white,2,green,3,blue,4,purple,5,orange" selected="0"/>
+  <displayList>
+    <image id="n1_fb05" name="bg" src="rc1d49b" fileName="img/slot_bg.png" xy="-6,-6" size="76,76">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="n2_fb05" name="frame_white" src="r306dca" fileName="img/frame_white.png" xy="-6,-6" size="76,76">
+      <gearDisplay controller="quality" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="n3_fb05" name="frame_green" src="r8586f9" fileName="img/frame_green.png" xy="-6,-6" size="76,76">
+      <gearDisplay controller="quality" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="n4_fb05" name="frame_blue" src="r57bd06" fileName="img/frame_blue.png" xy="-6,-6" size="76,76">
+      <gearDisplay controller="quality" pages="3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="n5_fb05" name="frame_purple" src="rfc6326" fileName="img/frame_purple.png" xy="-6,-6" size="76,76">
+      <gearDisplay controller="quality" pages="4"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="n6_fb05" name="frame_orange" src="r2a9044" fileName="img/frame_orange.png" xy="-6,-6" size="76,76">
+      <gearDisplay controller="quality" pages="5"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <loader id="n7_fb05" name="icon" xy="7,7" size="50,50" align="center" vAlign="middle" fill="scale">
+      <relation target="" sidePair="width-width,height-height"/>
+    </loader>
+    <image id="n8_fb05" name="hover" src="r18c72c" fileName="img/slot_hover.png" xy="-6,-6" size="76,76">
+      <gearDisplay controller="button" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="n9_fb05" name="sel" src="rea7351" fileName="img/slot_sel.png" xy="-6,-6" size="76,76">
+      <gearDisplay controller="button" pages="1,3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <text id="n10_fb05" name="lv" xy="2,44" size="58,18" fontSize="12" color="#f3eee0" align="right" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+    </text>
+    <image id="n11_fb05" name="eqTag" src="r831e72" fileName="img/tag_bg.png" xy="3,3" size="18,15" color="#2f857d" visible="false"/>
+    <text id="n12_fb05" name="eqText" xy="3,2" size="18,16" fontSize="10" color="#ffffff" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="" visible="false"/>
+    <graph id="n13_fb05" name="newDot" xy="52,4" size="8,8" type="rect" lineSize="0" fillColor="#ffff5a4a" corner="4" visible="false">
+      <relation target="" sidePair="right-right"/>
+    </graph>
+  </displayList>
+  <Button mode="Check"/>
+</component>

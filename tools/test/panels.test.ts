@@ -3,7 +3,8 @@
  * 长按和 tooltip 位置、布局纯函数，以及用假的 Laya 测背包和角色面板的打开、关闭、切换、悬停对比、装备和卸下。
  *
  * 设计数值用字面量（计划修订 #51），手算写在注释里：
- *   1 级基础攻击 20、生命 200、防御 18；弓攻击 7.7 × g(1) = 7.7；蓝 ×1.3；强化 +5 = ×1.2；衣服生命 64、防御 0.65 × 18 × L = 11.7。
+ *   1 级基础攻击 20、生命 200、防御 18；弓攻击 round(7.7 × g(1)) = 8；蓝 ×1.3；强化 +5 = ×1.2；衣服生命 64、防御 round(0.65 × 18 × L) = 12。
+ *   数值全部是整数：装备每项主属性四舍五入，recalc 的攻击、防御四舍五入，比例取整百分比。
  * 面板测试用真实的 Inventory 和 recalc，通过 PanelData 的结构接口调用。
  */
 import { test, assert, near } from "./run.ts";
@@ -64,45 +65,45 @@ const texts = (ls: { text: string }[]) => ls.map(l => l.text);
 
 // ───────── 对比 ─────────
 
-test("对比：白猎弓换蓝弓 +5，攻击 +4.3（绿）", () => {
+test("对比：白猎弓换蓝弓 +5，攻击 +4（绿）", () => {
     const inv = freshInv();
-    // 现在：20 + 7.7 = 27.7；换上：20 + 7.7 × 1.3 × 1.2 = 32.012；差 4.312
+    // 现在：20 + 8 = 28；换上：20 + round(7.7 × 1.3 × 1.2 = 12.012) = 32；差 4
     const r = compareItem(bow(100, { templateId: "bow_longwind", quality: "blue", enhance: 5 }), asView(inv), RULES);
     assert.equal(r.slot, "bow");
     assert.equal(r.current.templateId, "bow_hunter");
-    assert.deepEqual(r.deltas.map(d => [d.label, d.text]), [["攻击", "+4.3"]]);
-    near(r.deltas[0].delta, 4.312, 1e-9);
+    assert.deepEqual(r.deltas.map(d => [d.label, d.text]), [["攻击", "+4"]]);
+    near(r.deltas[0].delta, 4, 1e-9);
     const lines = compareLines(bow(100, { templateId: "bow_longwind", quality: "blue", enhance: 5 }), asView(inv), RULES);
-    assert.deepEqual(texts(lines), ["长风弓 +5", "对比 弓：猎弓", "攻击 +4.3"]);
+    assert.deepEqual(texts(lines), ["长风弓 +5", "对比 弓：猎弓", "攻击 +4"]);
     assert.equal(lines[2].color, PANEL_COLOR.up);
     assert.equal(lines[0].color, "#4AA3FF", "名字用品质色");
 });
 
-test("对比：反过来换回白弓，攻击 -4.3（红）", () => {
+test("对比：反过来换回白弓，攻击 -4（红）", () => {
     const inv = emptyInv();
     inv.addItem(bow(1, { quality: "blue", enhance: 5 }));
     assert.ok(inv.equip(1));
     const lines = compareLines(bow(2), asView(inv), RULES);
-    assert.deepEqual(texts(lines).slice(2), ["攻击 -4.3"]);
+    assert.deepEqual(texts(lines).slice(2), ["攻击 -4"]);
     assert.equal(lines[2].color, PANEL_COLOR.down);
 });
 
 test("对比：衣服同时比生命和防御", () => {
     const inv = freshInv();
     // 生命：round(200 + 64 × 1.3 × 1.2) = round(299.84) = 300，现在 264 → +36
-    // 防御：18 + 11.7 × 1.56 = 36.252，现在 29.7 → +6.552
+    // 防御：18 + round(11.7 × 1.56 = 18.252) = 36，现在 18 + 12 = 30 → +6
     const r = compareItem(armor(100, { quality: "blue", enhance: 5 }), asView(inv), RULES);
-    assert.deepEqual(r.deltas.map(d => d.label + " " + d.text), ["生命 +36", "防御 +6.6"]);
+    assert.deepEqual(r.deltas.map(d => d.label + " " + d.text), ["生命 +36", "防御 +6"]);
 });
 
 test("对比：用 recalc 算整体属性，攻击% 词条按乘区算（不只比主属性）", () => {
     const inv = freshInv();
-    // 绿弓 1 级 + 攻击 5%：(20 + 7.7 × 1.15) × 1.05 = 30.29775；现在 27.7 → +2.59775。
-    // 只比主属性的话是 7.7 × 0.15 = 1.155，加 5% 单件也只有约 1.6
+    // 绿弓 1 级 + 攻击 5%：round((20 + round(7.7 × 1.15 = 8.855) = 9) × 1.05 = 30.45) = 30；现在 28 → +2。
+    // 只比主属性的话是 9 − 8 = 1，加 5% 单件也只有约 1.5
     const g = bow(100, { quality: "green", affixes: [{ id: "atkPct", value: 0.05, boosts: 0 }] });
     const r = compareItem(g, asView(inv), RULES);
-    assert.deepEqual(r.deltas.map(d => d.text), ["+2.6"]);
-    near(r.deltas[0].delta, 2.59775, 1e-9);
+    assert.deepEqual(r.deltas.map(d => d.text), ["+2"]);
+    near(r.deltas[0].delta, 2, 1e-9);
 });
 
 test("对比：空槽装上饰品；元素精通已生效（3.4），不再标注", () => {
@@ -177,22 +178,22 @@ test("对比：只有一个饰品槽满时只和空槽比（直接装上）；�
 
 // ───────── 详情框里的对比段 ─────────
 
-test("详情对比：背包里的蓝弓 +5 对比身上的白猎弓，攻击 +4.3（绿）", () => {
+test("详情对比：背包里的蓝弓 +5 对比身上的白猎弓，攻击 +4（绿）", () => {
     const inv = freshInv();
     const lines = detailCompareLines(bow(100, { templateId: "bow_longwind", quality: "blue", enhance: 5 }), asView(inv), RULES);
-    assert.deepEqual(texts(lines), [DETAIL_COMPARE_HEAD, "对比 弓：猎弓", "攻击 +4.3"]);
+    assert.deepEqual(texts(lines), [DETAIL_COMPARE_HEAD, "对比 弓：猎弓", "攻击 +4"]);
     assert.equal(DETAIL_COMPARE_HEAD, "—— 和身上的对比 ——");
     assert.equal(lines[0].color, PANEL_COLOR.dim);
     assert.equal(lines[1].color, PANEL_COLOR.dim);
     assert.equal(lines[2].color, PANEL_COLOR.up);
 });
 
-test("详情对比：身上是蓝弓 +5、背包里是白弓，攻击 -4.3（红）；同样的属性写属性没有变化", () => {
+test("详情对比：身上是蓝弓 +5、背包里是白弓，攻击 -4（红）；同样的属性写属性没有变化", () => {
     const inv = emptyInv();
     inv.addItem(bow(1, { quality: "blue", enhance: 5 }));
     assert.ok(inv.equip(1));
     const lines = detailCompareLines(bow(2), asView(inv), RULES);
-    assert.deepEqual(texts(lines).slice(1), ["对比 弓：猎弓 +5", "攻击 -4.3"]);
+    assert.deepEqual(texts(lines).slice(1), ["对比 弓：猎弓 +5", "攻击 -4"]);
     assert.equal(lines[2].color, PANEL_COLOR.down);
     assert.deepEqual(texts(detailCompareLines(bow(3, { quality: "blue", enhance: 5 }), asView(inv), RULES)).slice(1),
         ["对比 弓：猎弓 +5", "属性没有变化"]);
@@ -200,9 +201,9 @@ test("详情对比：身上是蓝弓 +5、背包里是白弓，攻击 -4.3（红
 
 test("详情对比：部位没有装备时提示，装上后全是增加（绿）", () => {
     const inv = emptyInv();
-    // 衣服：生命 64、防御 11.7（见文件头）
+    // 衣服：生命 64、防御 12（见文件头）
     const lines = detailCompareLines(armor(1), asView(inv), RULES);
-    assert.deepEqual(texts(lines), [DETAIL_COMPARE_HEAD, "衣服：该部位没有装备", "生命 +64", "防御 +11.7"]);
+    assert.deepEqual(texts(lines), [DETAIL_COMPARE_HEAD, "衣服：该部位没有装备", "生命 +64", "防御 +12"]);
     assert.ok(lines.slice(2).every(l => l.color === PANEL_COLOR.up));
     // 饰品一个槽空：只和空槽比（和 tooltip 的 compareTargets 一样）
     inv.addItem(trinket(2)); inv.equip(2, "trinket1");
@@ -283,9 +284,9 @@ test("详情：名字、品质行、主属性、词条；未生效的标注（#8
         playAffixes: ["triShot"],
     });
     const lines = itemLines(it, RULES);
-    // 攻击 7.7 × 1.05^11 × 1.5 × 1.2 = 23.705…；攻击% 5% × 1.5 = 7.5%
+    // 攻击 7.7 × 1.05^11 × 1.5 × 1.2 = 23.705… → 24；攻击% 5% × 1.5 = 7.5% → 8%
     assert.deepEqual(texts(lines), [
-        "长风弓 +5", "史诗 · 弓 · 等级 12", "攻击 23.7", "攻击 +7.5%", "火伤 +8%", "三连：每第 5 次普攻射出 3 支箭（未生效）",
+        "长风弓 +5", "史诗 · 弓 · 等级 12", "攻击 24", "攻击 +8%", "火伤 +8%", "三连：每第 5 次普攻射出 3 支箭（未生效）",
     ]);
     assert.equal(lines[0].color, "#B36BFF");
     assert.equal(lines[3].color, PANEL_COLOR.up);
@@ -294,7 +295,7 @@ test("详情：名字、品质行、主属性、词条；未生效的标注（#8
 });
 
 test("详情：衣服两项主属性；饰品的攻速、移速、灵息标注未生效（精通、对精英增伤、冷却已生效）", () => {
-    assert.deepEqual(texts(itemLines(armor(1), RULES)).slice(2), ["生命 64", "防御 11.7"]);
+    assert.deepEqual(texts(itemLines(armor(1), RULES)).slice(2), ["生命 64", "防御 12"]);
     const t = trinket(2, {
         mainOption: "mastery", quality: "blue",
         affixes: [{ id: "eliteDmg", value: 0.05, boosts: 0 }, { id: "maxStamina", value: 10, boosts: 0 }],
@@ -317,14 +318,14 @@ test("名字：没强化不写 +0；模板未知写 id", () => {
 
 // ───────── 属性格式 ─────────
 
-test("格式化：点数 1 位小数（100 以上取整）、百分比 1 位小数、去掉 .0", () => {
-    assert.equal(fmtPoints(27.7), "27.7");
+test("格式化：点数取整数、百分比取整百分比", () => {
+    assert.equal(fmtPoints(27.72), "28");
     assert.equal(fmtPoints(20), "20");
     assert.equal(fmtPoints(29.96), "30");
     assert.equal(fmtPoints(150.4), "150");
     assert.equal(fmtPoints(NaN), "0");
     assert.equal(fmtPct(0.05), "5%");
-    assert.equal(fmtPct(0.073), "7.3%");
+    assert.equal(fmtPct(0.073), "7%");
     assert.equal(fmtPct(1.5), "150%");
     assert.equal(fmtPct(0.0004), "0%");
     const row = (k: string) => STAT_ROWS.find(r => r.key === k);
@@ -604,14 +605,14 @@ test("背包面板：打开显示格子、格数和金币；I 再按一次关闭
     });
 });
 
-test("背包面板：悬停弹出对比 tooltip（攻击 +4.3），移开消失", async () => {
+test("背包面板：悬停弹出对比 tooltip（攻击 +4），移开消失", async () => {
     const { bag, ch } = await mkPanels(false);
     withLaya(() => {
         bag.open();
         const s = bag.grid.slots[0].view as unknown as FakeSprite;
         s.event("mouseover");
         assert.equal(bag.tooltip.visible, true);
-        assert.deepEqual(bag.tooltip.lines, ["长风弓 +5", "对比 弓：猎弓", "攻击 +4.3"]);
+        assert.deepEqual(bag.tooltip.lines, ["长风弓 +5", "对比 弓：猎弓", "攻击 +4"]);
         s.event("mouseout");
         assert.equal(bag.tooltip.visible, false);
         (bag.grid.slots[1].view as unknown as FakeSprite).event("mouseover");
@@ -647,7 +648,7 @@ test("背包面板：手机长按 0.45 秒弹出，松手消失；按一下不�
         bag.update(0.2);
         assert.equal(bag.tooltip.visible, false);
         bag.update(0.3);
-        assert.deepEqual(bag.tooltip.lines.slice(2), ["攻击 +4.3"]);
+        assert.deepEqual(bag.tooltip.lines.slice(2), ["攻击 +4"]);
         stage.event("mouseup");
         assert.equal(bag.tooltip.visible, false);
         s.event("mousedown"); bag.update(0.1); stage.event("mouseup"); bag.update(1);
@@ -681,8 +682,8 @@ test("背包面板：选中装备，详情在属性下面直接显示和身上�
     withLaya(() => {
         bag.open();
         (bag.grid.slots[0].view as unknown as FakeSprite).event("mousedown");
-        // 长风弓 +5：攻击 7.7 × 1.3 × 1.2 = 12.012；对比身上的白猎弓 +4.3
-        assert.deepEqual(bag.detail.lines, ["长风弓 +5", "精良 · 弓 · 等级 1", "攻击 12", DETAIL_COMPARE_HEAD, "对比 弓：猎弓", "攻击 +4.3"]);
+        // 长风弓 +5：攻击 round(7.7 × 1.3 × 1.2 = 12.012) = 12；对比身上的白猎弓 +4
+        assert.deepEqual(bag.detail.lines, ["长风弓 +5", "精良 · 弓 · 等级 1", "攻击 12", DETAIL_COMPARE_HEAD, "对比 弓：猎弓", "攻击 +4"]);
         assert.equal(bag.tooltip.visible, false, "选中不弹 tooltip");
         assert.deepEqual(bag.detail.buttonLabels, ["装备"]);
         bag.close(); bag.destroy(); ch.destroy();
@@ -694,7 +695,7 @@ test("角色面板：选中身上的装备，详情只有装备本身（没有�
     withLaya(() => {
         ch.open();
         (ch.slots.slots[0].view as unknown as FakeSprite).event("mousedown");
-        assert.deepEqual(ch.detail.lines, ["猎弓", "普通 · 弓 · 等级 1", "攻击 7.7"]);
+        assert.deepEqual(ch.detail.lines, ["猎弓", "普通 · 弓 · 等级 1", "攻击 8"]);
         assert.equal(ch.detail.allLines.indexOf(DETAIL_COMPARE_HEAD), -1);
         ch.close(); bag.destroy(); ch.destroy();
     });
@@ -879,7 +880,7 @@ for (const [name, W, H] of STAGES) {
             // 装备本身 5 行（名字、品质、精通、攻击%、生命%）+ 对比标题 1 + 两段 14 行（tooltip 用例的 15 行去掉名字）= 20
             const all = det.allLines;
             assert.equal(all.length, 20);
-            assert.deepEqual(all.slice(4, 8), ["生命 +10%", DETAIL_COMPARE_HEAD, "对比 饰品 1：铜戒", "攻击 +2.8"]);
+            assert.deepEqual(all.slice(4, 8), ["生命 +10%", DETAIL_COMPARE_HEAD, "对比 饰品 1：铜戒", "攻击 +3"]);
             assert.deepEqual(det.buttonLabels, ["装到饰品 1", "装到饰品 2"]);
             const rows = det.rows;
             assert.ok(rows >= 9, `详情至少放 9 行（实际 ${rows}）`);
@@ -929,7 +930,7 @@ for (const [name, W, H] of STAGES) {
         const inv = emptyInv();
         inv.addItem(bow(1)); inv.equip(1);
         inv.addItem(armor(2)); inv.equip(2);
-        // 饰品 1：橙暴击率 4% × 1.75 = 7%，攻速 3%、移速 2%；饰品 2：橙暴伤 10% × 1.75 = 17.5%，冷却 3%、灵息 10
+        // 饰品 1：橙暴击率 4% × 1.75 = 7%，攻速 3%、移速 2%；饰品 2：橙暴伤 10% × 1.75 = 17.5% → 18%，冷却 3%、灵息 10
         inv.addItem(trinket(3, { quality: "orange", affixes: [{ id: "attackSpeed", value: 0.03, boosts: 0 }, { id: "moveSpeed", value: 0.02, boosts: 0 }] }));
         inv.equip(3, "trinket1");
         inv.addItem(trinket(4, { templateId: "trinket_charm", quality: "orange", mainOption: "critDmg", affixes: [{ id: "cdr", value: 0.03, boosts: 0 }, { id: "maxStamina", value: 10, boosts: 0 }] }));
@@ -937,11 +938,11 @@ for (const [name, W, H] of STAGES) {
         // 背包放满 60 件同样的橙精通戒（精通 40 × 1.75 = 70，攻击 10%、生命 10%），每个格子都能悬停
         for (let i = 0; i < 60; i++) inv.addItem(trinket(100 + i, { quality: "orange", mainOption: "mastery",
             affixes: [{ id: "atkPct", value: 0.1, boosts: 0 }, { id: "hpPct", value: 0.1, boosts: 0 }] }));
-        // 手算：攻击 27.7 × 0.1 = +2.77 → +2.8；生命 round(264 × 1.1) − 264 = 290 − 264 = +26
+        // 手算：攻击 28 × 0.1 = +2.8 → +3；生命 round(264 × 1.1) − 264 = 290 − 264 = +26
         const expect = [
             "铜戒",
-            "对比 饰品 1：铜戒", "攻击 +2.8", "生命 +26", "暴击率 -7%", "元素精通 +70", "攻速 -3%（未生效）", "移速 -2%（未生效）",
-            "对比 饰品 2：护身符", "攻击 +2.8", "生命 +26", "暴击伤害 -17.5%", "元素精通 +70", "冷却缩减 -3%", "灵息上限 -10（未生效）",
+            "对比 饰品 1：铜戒", "攻击 +3", "生命 +26", "暴击率 -7%", "元素精通 +70", "攻速 -3%（未生效）", "移速 -2%（未生效）",
+            "对比 饰品 2：护身符", "攻击 +3", "生命 +26", "暴击伤害 -18%", "元素精通 +70", "冷却缩减 -3%", "灵息上限 -10（未生效）",
         ];
         withLaya(stage => {
             (stage as any).width = W; (stage as any).height = H;
@@ -1009,8 +1010,8 @@ test("角色面板：4 个装备栏、属性字面量、能力墙剪影；卸下
         assert.equal(ch.slots.slots.length, 4);
         assert.equal(ch.slots.slots[0].current.quality, "white");
         assert.equal(ch.slots.slots[2].current, null);
-        // 攻击 20 + 7.7；生命 round(200 + 64) = 264；防御 18 + 11.7
-        assert.deepEqual(ch.statTexts.slice(0, 5), ["攻击  27.7", "生命  264", "防御  29.7", "暴击率  5%", "暴击伤害  150%"]);
+        // 攻击 20 + 8；生命 round(200 + 64) = 264；防御 18 + 12
+        assert.deepEqual(ch.statTexts.slice(0, 5), ["攻击  28", "生命  264", "防御  30", "暴击率  5%", "暴击伤害  150%"]);
         assert.equal(ch.statTexts.length, 10);
         assert.deepEqual(ch.sideStatTexts, ch.statTexts, "横屏时装备页右边也列属性");
         assert.equal(ch.abilityTexts.length, 13);

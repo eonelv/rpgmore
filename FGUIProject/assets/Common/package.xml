@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="rpgcmn01">
+  <resources>
+    <component id="r91db9f" name="BtnJade.xml" path="/" exported="true"/>
+    <component id="rb1b2b5" name="BtnWarm.xml" path="/" exported="true"/>
+    <component id="r72310e" name="BtnGray.xml" path="/" exported="true"/>
+    <component id="r4c9a2a" name="BtnClose.xml" path="/" exported="true"/>
+    <component id="rcd7c2a" name="TabBtn.xml" path="/" exported="true"/>
+    <component id="rc40f69" name="ChipBtn.xml" path="/" exported="true"/>
+    <component id="rfb0566" name="ItemRender.xml" path="/" exported="true"/>
+    <component id="r4bc4e4" name="DetailText.xml" path="/" exported="true"/>
+    <component id="r23fd11" name="Tooltip.xml" path="/" exported="true"/>
+    <component id="r3ecc2f" name="PanelFrame.xml" path="/" exported="true"/>
+    <image id="r8c19bc" name="panel_bg.png" path="/img/" exported="true" scale="9grid" scale9grid="22,22,52,52"/>
+    <image id="r74b542" name="corner.png" path="/img/" exported="true"/>
+    <image id="r00811b" name="title_plaque.png" path="/img/" exported="true" scale="9grid" scale9grid="52,12,156,24"/>
+    <image id="r66df86" name="btn_close.png" path="/img/" exported="true"/>
+    <image id="r16d480" name="tab_normal.png" path="/img/" exported="true" scale="9grid" scale9grid="14,14,76,20"/>
+    <image id="r43e76c" name="tab_selected.png" path="/img/" exported="true" scale="9grid" scale9grid="14,14,76,20"/>
+    <image id="rfdb392" name="tab_line.png" path="/img/" exported="true"/>
+    <image id="ra33022" name="btn_jade.png" path="/img/" exported="true" scale="9grid" scale9grid="16,12,88,22"/>
+    <image id="r5dbd67" name="btn_jade_down.png" path="/img/" exported="true" scale="9grid" scale9grid="16,12,88,22"/>
+    <image id="r645681" name="btn_warm.png" path="/img/" exported="true" scale="9grid" scale9grid="16,12,88,22"/>
+    <image id="r9a9641" name="btn_gray.png" path="/img/" exported="true" scale="9grid" scale9grid="16,12,88,22"/>
+    <image id="r9b005f" name="chip_off.png" path="/img/" exported="true" scale="9grid" scale9grid="14,8,36,12"/>
+    <image id="r2baea1" name="chip_on.png" path="/img/" exported="true" scale="9grid" scale9grid="14,8,36,12"/>
+    <image id="rc1d49b" name="slot_bg.png" path="/img/" exported="true"/>
+    <image id="r306dca" name="frame_white.png" path="/img/" exported="true"/>
+    <image id="r8586f9" name="frame_green.png" path="/img/" exported="true"/>
+    <image id="r57bd06" name="frame_blue.png" path="/img/" exported="true"/>
+    <image id="rfc6326" name="frame_purple.png" path="/img/" exported="true"/>
+    <image id="r2a9044" name="frame_orange.png" path="/img/" exported="true"/>
+    <image id="rea7351" name="slot_sel.png" path="/img/" exported="true"/>
+    <image id="r18c72c" name="slot_hover.png" path="/img/" exported="true"/>
+    <image id="rd18c97" name="divider_line.png" path="/img/" exported="true"/>
+    <image id="r61cdbc" name="diamond.png" path="/img/" exported="true"/>
+    <image id="ra33d89" name="tooltip_bg.png" path="/img/" exported="true" scale="9grid" scale9grid="10,10,28,28"/>
+    <image id="rd1ac16" name="detail_bg.png" path="/img/" exported="true" scale="9grid" scale9grid="8,8,32,32"/>
+    <image id="r88ab1f" name="key_cap.png" path="/img/" exported="true" scale="9grid" scale9grid="6,6,12,8"/>
+    <image id="rdc1595" name="ico_gold.png" path="/img/" exported="true"/>
+    <image id="r831e72" name="tag_bg.png" path="/img/" exported="true" scale="9grid" scale9grid="4,4,16,8"/>
+    <image id="r166b36" name="icon_bow_01.png" path="/img/" exported="true"/>
+    <image id="r538f6e" name="icon_bow_02.png" path="/img/" exported="true"/>
+    <image id="r890b0e" name="icon_armor_01.png" path="/img/" exported="true"/>
+    <image id="rf3f8f9" name="icon_armor_02.png" path="/img/" exported="true"/>
+    <image id="rf6ff83" name="icon_trinket_01.png" path="/img/" exported="true"/>
+    <image id="rd83a50" name="icon_trinket_02.png" path="/img/" exported="true"/>
+    <image id="rb0f80b" name="icon_mat_oak.png" path="/img/" exported="true"/>
+    <image id="r462bb3" name="icon_mat_plantain.png" path="/img/" exported="true"/>
+    <image id="r93ed12" name="icon_mat_copper.png" path="/img/" exported="true"/>
+    <image id="r2387bd" name="icon_mat_wolfHide.png" path="/img/" exported="true"/>
+    <image id="r84855d" name="icon_mat_crucian.png" path="/img/" exported="true"/>
+    <image id="r8fe2f7" name="icon_mat_maple.png" path="/img/" exported="true"/>
+    <image id="raa2dcf" name="icon_mat_daisy.png" path="/img/" exported="true"/>
+    <image id="r45be12" name="icon_mat_boarBristle.png" path="/img/" exported="true"/>
+    <image id="r803b78" name="icon_mat_creekFish.png" path="/img/" exported="true"/>
+    <image id="r4ec951" name="icon_mat_windbell.png" path="/img/" exported="true"/>
+    <image id="r50e3a5" name="icon_mat_mapleHeart.png" path="/img/" exported="true"/>
+  </resources>
+  <publish/>
+</packageDescription>

@@ -45,10 +45,8 @@ import { registerReadout, registerToggle } from "./Debug";
 /** 清单里的一首曲子（data/Audio 的 MUSIC_LIST 每一行） */
 export interface MusicDef {
     readonly id: string;
-    /** OGG Vorbis 文件（Android、PC 浏览器），路径相对资源根 */
-    readonly ogg: string;
-    /** M4A AAC 文件（iOS、小游戏），路径相对资源根 */
-    readonly m4a: string;
+    /** MP3 文件，路径相对资源根（所有平台共用一份：浏览器、iOS、微信 / 抖音小游戏都支持 MP3） */
+    readonly file: string;
     /** 默认音量（0~1） */
     readonly volume: number;
     /** 是否循环（第一批全部整首循环） */
@@ -142,31 +140,6 @@ export function fillImpulse(ch: Float32Array, decay: number, seed: number): Floa
         ch[i] = noise * Math.pow(1 - i / n, decay);
     }
     return ch;
-}
-
-/** 运行平台（选格式用） */
-export interface FormatEnv {
-    /** 微信、抖音小游戏 */
-    miniGame: boolean;
-    /** iOS / iPadOS（包括 iOS 上的各种浏览器，内核都是 WebKit） */
-    ios: boolean;
-    /** 浏览器能播 OGG Vorbis */
-    canOgg: boolean;
-}
-
-/**
- * 选文件格式（设计 22 §4.1：OGG 给 Android/PC，M4A 给 iOS）。小游戏一律 M4A（微信 iOS 不支持 OGG，两个平台都支持 AAC）；
- * iOS 一律 M4A（新版 Safari 能播部分 OGG，但循环和流式不可靠）；其余浏览器能播 OGG 就用 OGG，否则 M4A
- */
-export function pickMusicFormat(env: FormatEnv): "ogg" | "m4a" {
-    if (env.miniGame || env.ios) return "m4a";
-    return env.canOgg ? "ogg" : "m4a";
-}
-
-/** 按 UA 判断 iOS（iPadOS 13+ 的 UA 是 Macintosh，要看触点数） */
-export function isIOSUserAgent(ua: string, platform: string, maxTouchPoints: number): boolean {
-    if (/iPad|iPhone|iPod/.test(ua)) return true;
-    return platform === "MacIntel" && maxTouchPoints > 1;
 }
 
 // ───────────────────────── 后端 ─────────────────────────
@@ -538,13 +511,12 @@ export interface MusicGlobals {
     tt?: unknown;
     /** 有 document.createElement 的浏览器环境 */
     document?: { createElement(tag: string): unknown } | null;
-    navigator?: { userAgent?: string; platform?: string; maxTouchPoints?: number } | null;
 }
 
 /** 检测结果 */
 export type MusicPlatform =
     | { kind: "minigame"; name: "tt" | "wx"; api: MiniGameAudioApi }
-    | { kind: "web"; ios: boolean; canOgg: boolean }
+    | { kind: "web" }
     | { kind: "none" };
 
 declare const wx: unknown;
@@ -555,7 +527,6 @@ function runtimeGlobals(): MusicGlobals {
         wx: typeof wx !== "undefined" ? wx : undefined,
         tt: typeof tt !== "undefined" ? tt : undefined,
         document: typeof document !== "undefined" ? document : null,
-        navigator: typeof navigator !== "undefined" ? navigator : null,
     };
 }
 
@@ -572,21 +543,7 @@ export function detectMusicPlatform(g: MusicGlobals = runtimeGlobals()): MusicPl
     if (hasInnerAudio(g.wx)) return { kind: "minigame", name: "wx", api: g.wx };
     const doc = g.document;
     if (!doc || typeof doc.createElement !== "function") return { kind: "none" };
-    const nav = g.navigator || {};
-    const ios = isIOSUserAgent(nav.userAgent || "", nav.platform || "", nav.maxTouchPoints || 0);
-    let canOgg = false;
-    try {
-        const el = doc.createElement("audio") as { canPlayType?(t: string): string };
-        canOgg = !!el && typeof el.canPlayType === "function" && el.canPlayType('audio/ogg; codecs="vorbis"') !== "";
-    } catch (e) { canOgg = false; }
-    return { kind: "web", ios, canOgg };
-}
-
-/** 按平台选格式 */
-export function formatFor(p: MusicPlatform): "ogg" | "m4a" {
-    if (p.kind === "minigame") return pickMusicFormat({ miniGame: true, ios: false, canOgg: false });
-    if (p.kind === "web") return pickMusicFormat({ miniGame: false, ios: p.ios, canOgg: p.canOgg });
-    return "m4a";
+    return { kind: "web" };
 }
 
 /** 按平台建后端 */
@@ -605,7 +562,7 @@ export interface MusicGestureTarget {
 }
 
 export interface MusicOptions {
-    /** 平台（不填则自动检测）。决定格式和默认后端 */
+    /** 平台（不填则自动检测）。决定默认后端 */
     platform?: MusicPlatform;
     /** 后端（测试时注入）。不填按平台建 */
     backend?: MusicBackend;
@@ -658,7 +615,6 @@ function clamp01(v: number): number {
 export class Music {
     /** DEBUG"静音音乐"：音量写 0，但照常播放和淡入淡出（关掉后接着放） */
     muted = false;
-    readonly format: "ogg" | "m4a";
     private tracks = new Map<string, Track>();
     private slots: Slot[] = [newSlot(), newSlot(), newSlot()];
     /** 当前主轨是 A 还是 B */
@@ -684,12 +640,11 @@ export class Music {
 
     constructor(list: readonly MusicDef[], private host: MusicHost, opts: MusicOptions = {}) {
         const platform = opts.platform || detectMusicPlatform();
-        this.format = formatFor(platform);
         this.backend = opts.backend || createMusicBackend(platform, host);
         const resolve = opts.resolveUrl || ((p: string) => p);
         for (const def of list) {
             if (this.tracks.has(def.id)) console.warn(`[Music] 曲目 ID 重复：${def.id}，后一条覆盖前一条`);
-            this.tracks.set(def.id, { def, url: resolve(this.format === "ogg" ? def.ogg : def.m4a), failed: false });
+            this.tracks.set(def.id, { def, url: resolve(def.file), failed: false });
         }
         this.slots.forEach(s => { s.onError = () => this.onSlotError(s); });
         this.gestureTarget = opts.gestureTarget === undefined ? defaultGestureTarget() : opts.gestureTarget;
@@ -849,7 +804,7 @@ export class Music {
             ? `低通 ${Math.round(this.fx.lowpassHz)}Hz 混响 ${Math.round(this.fx.wet * 100)}%`
             : "无效果链";
         const state = this.dead ? "不可用" : !this.ready ? "等待手势" : "";
-        return `${this.backend.name}/${this.format}${state ? " " + state : ""}${this.muted ? " 静音" : ""}`
+        return `${this.backend.name}${state ? " " + state : ""}${this.muted ? " 静音" : ""}`
             + ` 主 ${parts.length ? parts.join(" + ") : "无"}`
             + ` 战斗层 ${l.track ? l.track.def.id : "无"} ${fadeCurve(l.level).toFixed(2)}`
             + ` 夜晚 ${this.night.toFixed(2)}（音量×${this.fx.volumeMul.toFixed(2)} ${fx}）`

@@ -44,7 +44,7 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     { action: "potion", id: "potion", label: "药", dx: -1.2, dy: -3.0, r: 0.55 },
     // 技能键（3.5，设计 19 §2.2 草图：技1 在上、技2 居中、技3 在左下）。攻击键周围已经排满，三个键放在现有按钮外圈的空位，半径 0.45R。
     // 用 tools/test/touchlayout.test.ts 的同一套检查逐格搜过：三种屏幕、DEBUG 底部 0 / 54 像素下，命中圆（1.15r）和所有按钮至少隔 4 像素，
-    // 不压小地图和状态区，都在屏幕内，而且在摇杆区（屏幕左 45%）之外。冷却遮罩由 ui/SkillBarHud 画在这三个键上
+    // 不压小地图和状态区，都在屏幕内，而且在摇杆区（屏幕左 45%）之外。冷却遮罩由 FGUI 主界面（eone/game/module/mainhud/MainHudUI）画在这三个键上
     { action: "skill1", id: "skill1", label: "技1", dx: -2.5, dy: -3.1, r: 0.45 },
     { action: "skill2", id: "skill2", label: "技2", dx: -3.1, dy: -2.1, r: 0.45 },
     { action: "skill3", id: "skill3", label: "技3", dx: -3.3, dy: 0.9, r: 0.45 },

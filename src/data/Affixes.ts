@@ -3,7 +3,8 @@
  *
  * - 数值词条的取值范围按 60 级给出（设计 03 §4.1"以 60 级为准"）。低等级按 affixLevelMul(L) 线性缩放（2.1 定）：
  *     k(L) = 0.25 + 0.75 × (L − 1) / 59，1 级 0.25、60 级 1；60 级以上按 1（不再增长）。
- *   实际范围 = [min × k(L), max × k(L)]，再按 decimals 四舍五入。原因见 docs/进度/2.1.md。
+ *   实际范围 = [min × k(L), max × k(L)]，再按 decimals 四舍五入（最少 1 个单位：1% 或 1 点）。原因见 docs/进度/2.1.md。
+ * - 数值全部是整数：比例类保留整百分比（2 位小数，0.07 = 7%），点数类取整数。
  * - 比例类数值一律存比例（0.05 = +5%），点数类（元素精通、灵息上限）存点数。
  * - 每个部位能出哪些词条（2.1 定）：
  *   ① 和这件装备的主属性同一属性的词条不出（弓不出攻击%，衣服不出生命%、防御%，暴击率主属性的饰品不出暴击率词条，依此类推）；
@@ -46,7 +47,7 @@ export interface StatAffixDef {
     readonly min: number;
     /** 60 级时的最大值 */
     readonly max: number;
-    /** 四舍五入保留的小数位：比例 3 位（0.1%），点数 0 位 */
+    /** 四舍五入保留的小数位：比例 2 位（整百分比），点数 0 位 */
     readonly decimals: number;
     /** 能出在哪些部位 */
     readonly slots: readonly ItemSlot[];
@@ -57,8 +58,9 @@ export interface StatAffixDef {
 }
 
 const ALL: readonly ItemSlot[] = ["bow", "armor", "trinket"];
-/** 比例类词条的小数位 */
-const PCT = 3;
+/** 比例类数值的小数位：2 位 = 整百分比（主属性的暴击率、暴击伤害也用它） */
+export const PCT_DECIMALS = 2;
+const PCT = PCT_DECIMALS;
 /** 点数类词条的小数位 */
 const PTS = 0;
 
@@ -102,16 +104,21 @@ export function roundTo(v: number, decimals: number): number {
     return Math.round(v * p) / p;
 }
 
+/** 词条值按小数位四舍五入，最少 1 个单位（1% 或 1 点），低等级的小词条不会变成 0 */
+export function roundAffix(def: StatAffixDef, v: number): number {
+    return Math.max(Math.pow(10, -def.decimals), roundTo(v, def.decimals));
+}
+
 /** 某词条在 level 级装备上的取值范围 [最小, 最大]（已四舍五入） */
 export function affixRange(def: StatAffixDef, level: number): [number, number] {
     const k = affixLevelMul(level);
-    return [roundTo(def.min * k, def.decimals), roundTo(def.max * k, def.decimals)];
+    return [roundAffix(def, def.min * k), roundAffix(def, def.max * k)];
 }
 
 /** 按 r ∈ [0,1) 在 level 级的范围内取值（已四舍五入，一定落在 affixRange 内） */
 export function affixValueAt(def: StatAffixDef, level: number, r: number): number {
     const k = affixLevelMul(level);
-    return roundTo((def.min + (def.max - def.min) * r) * k, def.decimals);
+    return roundAffix(def, (def.min + (def.max - def.min) * r) * k);
 }
 
 /**

@@ -88,23 +88,23 @@ test("Stats：playerStats 默认裸装 ×1（2.2 删除默认标准装）：1 �
 
 // ── 怪物属性工厂 ──
 
-test("怪物工厂：1 级狼 生命 = 0.8 × 4 × 32 = 102.4 → 102，攻击 = 1.0 × 0.086 × 300 = 25.8", () => {
+test("怪物工厂：1 级狼 生命 = 0.8 × 4 × 32 = 102.4 → 102，攻击 = 1.0 × 0.086 × 300 = 25.8 → 26", () => {
     const s = monsterStats(UNIT_DEFS.wolf, 1);
     assert.equal(s.maxHp, 102);
-    near(s.atk, 25.8, 1e-9);
+    assert.equal(s.atk, 26);
     assert.equal(s.def, 0);
     assert.equal(s.critRate, 0);
     assert.equal(s.level, 1);
 });
 
 test("怪物工厂：其余 3 种 1 级（小恶魔 0.7/0.9、史莱姆 0.6/0.6、幽灵 1.0/1.0）", () => {
-    // 生命 = 倍数 × 128，攻击 = 倍数 × 25.8
+    // 生命 = 倍数 × 128，攻击 = 倍数 × 25.8，都取整
     assert.equal(monsterStats(UNIT_DEFS.imp).maxHp, 90);      // 89.6
-    near(monsterStats(UNIT_DEFS.imp).atk, 23.22, 1e-9);
+    assert.equal(monsterStats(UNIT_DEFS.imp).atk, 23);    // 23.22
     assert.equal(monsterStats(UNIT_DEFS.slime).maxHp, 77);    // 76.8
-    near(monsterStats(UNIT_DEFS.slime).atk, 15.48, 1e-9);
+    assert.equal(monsterStats(UNIT_DEFS.slime).atk, 15);  // 15.48
     assert.equal(monsterStats(UNIT_DEFS.ghost).maxHp, 128);
-    near(monsterStats(UNIT_DEFS.ghost).atk, 25.8, 1e-9);
+    assert.equal(monsterStats(UNIT_DEFS.ghost).atk, 26);  // 25.8
 });
 
 test("怪物工厂：默认等级 = 阶段 1 固定 1 级；精英 ×4 生命 ×1.5 攻击", () => {
@@ -113,7 +113,7 @@ test("怪物工厂：默认等级 = 阶段 1 固定 1 级；精英 ×4 生命 ×
     assert.equal(monsterStats(STD_MONSTER).maxHp, 128);
     const e = monsterStats(STD_MONSTER, 1, "elite");
     assert.equal(e.maxHp, 512);
-    near(e.atk, 38.7, 1e-9);
+    assert.equal(e.atk, 39);   // 38.7
 });
 
 test("Units：4 种怪物的倍数照设计 09 §3", () => {
@@ -162,12 +162,12 @@ test("Damage：元素克制倍数只在元素伤害时生效", () => {
     near(calc({ attacker, defender: d, side: "playerHitsMonster", rand: NO_CRIT_NO_VAR(), elementMul: 2 }).raw, 100, 1e-9);
 });
 
-test("Damage：1 级狼打 1 级玩家 = 25.8 × (1 − 36/276) = 22.43 → 22", () => {
+test("Damage：1 级狼打 1 级玩家 = 26 × (1 − 36/276) = 22.61 → 23", () => {
     // 减伤 = 36 / (36 + 40 × 1 + 200) = 0.13043
     const r = calc({ attacker: monsterStats(UNIT_DEFS.wolf), defender: stdPlayer(1), side: "monsterHitsPlayer", rand: NO_CRIT_NO_VAR() });
     near(r.reduction, 36 / 276, 1e-12);
-    near(r.raw, 6192 / 276, 1e-9);
-    assert.equal(r.amount, 22);
+    near(r.raw, 26 * 240 / 276, 1e-9);
+    assert.equal(r.amount, 23);
     assert.equal(r.crit, false);
 });
 
@@ -234,7 +234,7 @@ const DOC_CHECKS: ReadonlyArray<[number, number, number, number, number]> = [
     [20, 25, 53, 413, 8],
     [20, 30, 24, 527, 22],
     [30, 20, 172, 324, 2],
-    [40, 20, 322, 324, 2],   // 文档"1~2 箭"：322 对 323，差一点，不暴击 2 箭
+    [40, 20, 323, 323, 1],   // 文档"1~2 箭"：攻击取整后 215 × 1.5 = 322.5 → 323，正好 1 箭
 ];
 for (const [pl, ml, per, hp, arrows] of DOC_CHECKS) {
     test(`Damage：设计 02 §4.1 验算 ${pl} 级打 ${ml} 级普通怪 ≈ ${per}/箭，生命 ≈ ${hp}，${arrows} 箭`, () => {
@@ -288,12 +288,12 @@ test("Progression：刚好升级、溢出经验", () => {
     near(p.xp, 41, 1e-9);
 });
 
-test("Progression：一次连续升 3 级（100 + 109 + 118.81 = 327.81）", () => {
+test("Progression：一次连续升 3 级（100 + 109 + 119 = 328）", () => {
     const p = new Progression();
     const r = p.gain(330);
     assert.equal(r.levelsGained, 3);
     assert.equal(r.level, 4);
-    near(p.xp, 2.19, 1e-9);
+    assert.equal(p.xp, 2);
     assert.equal(r.gained, 330);
 });
 
@@ -305,30 +305,31 @@ test("Progression：负数、NaN 不加经验", () => {
 });
 
 test("Progression：击杀经验和经验递减（设计 02 §6.2）", () => {
-    near(killXp(1, 1), 4, 1e-9);                               // 4 × 1.09^0
-    near(killXp(1, 1, 1, true), 20, 1e-9);                     // 精英 ×5
-    near(killXp(1, 1, 2), 8, 1e-9);                            // xpMul ×2
-    near(killXp(6, 1), 4 * 0.85, 1e-9);                        // 高 5 级：1 − 0.15 × 1 = 0.85
-    near(killXp(9, 1), 4 * 0.4, 1e-9);                         // 高 8 级：1 − 0.15 × 4 = 0.4
-    near(killXp(20, 10), 4 * Math.pow(1.09, 9) * 0.1, 1e-9);   // 高 10 级：只剩 10%（4 × 2.17189 × 0.1 = 0.8688）
-    near(killXp(30, 10), 4 * Math.pow(1.09, 9) * 0.1, 1e-9);   // 下限 10%
-    near(killXp(5, 1), 4, 1e-9);                               // 高 4 级不递减
-    near(killXp(1, 10), 4 * Math.pow(1.09, 9), 1e-9);          // 打高级怪不加成
+    // 经验全部是整数：怪物经验先取整（10 级 4 × 1.09^9 = 8.69 → 9），递减后再四舍五入，最少 1 点
+    assert.equal(killXp(1, 1), 4);                    // 4 × 1.09^0
+    assert.equal(killXp(1, 1, 1, true), 20);          // 精英 ×5
+    assert.equal(killXp(1, 1, 2), 8);                 // xpMul ×2
+    assert.equal(killXp(6, 1), 3);                    // 高 5 级：4 × 0.85 = 3.4 → 3
+    assert.equal(killXp(9, 1), 2);                    // 高 8 级：4 × 0.4 = 1.6 → 2
+    assert.equal(killXp(20, 10), 1);                  // 高 10 级：9 × 0.1 = 0.9 → 1
+    assert.equal(killXp(30, 10), 1);                  // 下限 10%，最少 1 点
+    assert.equal(killXp(5, 1), 4);                    // 高 4 级不递减
+    assert.equal(killXp(1, 10), 9);                   // 打高级怪不加成
     const p = new Progression();
     p.setLevel(20);
-    near(p.gainFromKill(10).gained, 0.86876, 1e-4);
+    assert.equal(p.gainFromKill(10).gained, 1);
 });
 
 test("Progression：满级后递减按 60 和怪物等级比较（设计 02 §7）", () => {
-    near(killXp(60, 50), 4 * Math.pow(1.09, 49) * 0.1, 1e-6);  // 高 10 级 → 10%
-    near(killXp(60, 56), 4 * Math.pow(1.09, 55), 1e-6);        // 高 4 级 → 不递减
+    assert.equal(killXp(60, 50), 27);    // 高 10 级 → 10%：273 × 0.1 = 27.3 → 27
+    assert.equal(killXp(60, 56), 458);   // 高 4 级 → 不递减
 });
 
 test("Progression：60 级封顶，之后经验转境界（每 14800 升 1 级境界）", () => {
     const p = new Progression();
     p.setLevel(59);
-    // 59 级升 60 需要 100 × 1.09^58 = 14816.2
-    let r = p.gain(14816.2017 + 100);
+    // 59 级升 60 需要 100 × 1.09^58 = 14816.2 → 14816
+    let r = p.gain(14816 + 100);
     assert.equal(p.level, 60);
     assert.equal(r.levelsGained, 1);
     assert.equal(p.maxed, true);
@@ -354,14 +355,14 @@ test("Progression：境界 200 封顶后不再累计经验", () => {
     assert.equal(p.realm, 200);
 });
 
-test("Progression：从 1 级一路升到 60 级（设计 02 §6.1 总计约 17.8 万，精确值 178329.55）", () => {
+test("Progression：从 1 级一路升到 60 级（设计 02 §6.1 总计约 17.8 万，每级取整后合计 178334）", () => {
     const p = new Progression();
-    const r = p.gain(178330);
+    const r = p.gain(178335);
     assert.equal(r.level, 60);
     assert.equal(r.levelsGained, 59);
-    near(p.xp, 0.4465, 1e-3);
+    assert.equal(p.xp, 1);
     const q = new Progression();
-    q.gain(178329);
+    q.gain(178333);
     assert.equal(q.level, 59);
 });
 
@@ -372,7 +373,7 @@ test("Progression：serialize / deserialize 往返", () => {
     const q = new Progression();
     q.deserialize(data);
     assert.equal(q.level, 4);
-    near(q.xp, 2.19, 1e-9);
+    assert.equal(q.xp, 2);
     assert.deepEqual(q.serialize(), p.serialize());
 
     const m = new Progression();

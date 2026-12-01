@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="290,44" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="kind" pages="0,quest,1,talk,2,bye" selected="0"/>
+  <displayList>
+    <image id="n1_dac0" name="bg" src="r2d6d1f" fileName="img/dlg_choice_bg.png" xy="0,0" size="290,44">
+      <gearDisplay controller="kind" pages="0,1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="n2_dac0" name="bgBye" src="r0c0ce6" fileName="img/dlg_choice_bye.png" xy="0,4" size="290,36">
+      <gearDisplay controller="kind" pages="2"/>
+      <relation target="" sidePair="width-width"/>
+    </image>
+    <image id="n3_dac0" name="bgHover" src="re28e3a" fileName="img/dlg_choice_hover.png" xy="0,0" size="290,44">
+      <gearDisplay controller="button" pages="1,2,3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="n4_dac0" name="markQuest" src="rd1abf5" fileName="img/dlg_mark_quest.png" xy="8,7">
+      <gearDisplay controller="kind" pages="0"/>
+    </image>
+    <text id="n5_dac0" name="markQuestText" xy="8,7" size="30,30" fontSize="15" color="#3a2208" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="!" bold="true">
+      <gearDisplay controller="kind" pages="0"/>
+    </text>
+    <image id="n6_dac0" name="markTalk" src="r99a2a5" fileName="img/dlg_mark_talk.png" xy="8,7">
+      <gearDisplay controller="kind" pages="1"/>
+    </image>
+    <text id="n7_dac0" name="markTalkText" xy="8,5" size="30,30" fontSize="15" color="#0e2a27" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="…" bold="true">
+      <gearDisplay controller="kind" pages="1"/>
+    </text>
+    <image id="n8_dac0" name="markBye" src="r465001" fileName="img/dlg_mark_bye.png" xy="8,7">
+      <gearDisplay controller="kind" pages="2"/>
+    </image>
+    <text id="n9_dac0" name="markByeText" xy="8,7" size="30,30" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="×">
+      <gearDisplay controller="kind" pages="2"/>
+    </text>
+    <text id="n10_dac0" name="title" xy="44,0" size="150,44" fontSize="15" color="#ece4d0" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+    <image id="n11_dac0" name="tagQuest" src="rd67bab" fileName="img/dlg_tag_quest.png" xy="196,13" size="58,18">
+      <gearDisplay controller="kind" pages="0"/>
+    </image>
+    <image id="n12_dac0" name="tagTalk" src="rc335bf" fileName="img/dlg_tag_talk.png" xy="196,13" size="58,18">
+      <gearDisplay controller="kind" pages="1"/>
+    </image>
+    <text id="n13_dac0" name="tag" xy="196,13" size="58,18" fontSize="11" color="#e8b54a" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text=""/>
+    <image id="n14_dac0" name="keyBg" src="r88ab1f" fileName="img/key_cap.png" xy="256,11" pkg="rpgcmn01" size="26,22">
+      <relation target="" sidePair="right-right"/>
+    </image>
+    <text id="n15_dac0" name="key" xy="256,11" size="26,22" fontSize="11" color="#121b22" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="" bold="true">
+      <relation target="" sidePair="right-right"/>
+    </text>
+  </displayList>
+</component>

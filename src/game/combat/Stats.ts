@@ -18,6 +18,7 @@ import {
     baseAtk, baseDef, baseHp, monsterAtk, monsterHp,
 } from "../../data/Balance";
 import { STAGE1_MONSTER_LEVEL, UnitDef } from "../../data/Units";
+import { PCT_DECIMALS, roundTo } from "../../data/Affixes";
 import type { ItemInstance } from "../items/Item";
 import { itemAffixTotals, itemMainStat } from "../items/Item";
 
@@ -27,9 +28,9 @@ export interface Stats {
     level: number;
     /** 生命上限（点，取整） */
     maxHp: number;
-    /** 攻击（点） */
+    /** 攻击（点，取整） */
     atk: number;
-    /** 防御（点）；怪物为 0 */
+    /** 防御（点，取整）；怪物为 0 */
     def: number;
     /** 暴击率（比例 0~1） */
     critRate: number;
@@ -106,8 +107,8 @@ export function playerStats(level: number, gear: GearMul = NO_GEAR, bonus: StatB
     return clampStats({
         level,
         maxHp: Math.round(baseHp(level) * gear.hp),
-        atk: baseAtk(level) * gear.atk,
-        def: baseDef(level) * gear.def,
+        atk: Math.round(baseAtk(level) * gear.atk),
+        def: Math.round(baseDef(level) * gear.def),
         critRate: BASE_CRIT_RATE + (bonus.critRate ?? 0),
         critDmg: BASE_CRIT_DMG + (bonus.critDmg ?? 0),
         mastery: bonus.mastery ?? 0,
@@ -141,10 +142,10 @@ export function recalc(level: number, equipped: readonly ItemInstance[]): Stats 
     return clampStats({
         level,
         maxHp: Math.round((baseHp(level) + hp) * (1 + a.hpPct)),
-        atk: (baseAtk(level) + atk) * (1 + a.atkPct),
-        def: (baseDef(level) + def) * (1 + a.defPct),
-        critRate: BASE_CRIT_RATE + critRate + a.critRate,
-        critDmg: BASE_CRIT_DMG + critDmg + a.critDmg,
+        atk: Math.round((baseAtk(level) + atk) * (1 + a.atkPct)),
+        def: Math.round((baseDef(level) + def) * (1 + a.defPct)),
+        critRate: roundTo(BASE_CRIT_RATE + critRate + a.critRate, PCT_DECIMALS),
+        critDmg: roundTo(BASE_CRIT_DMG + critDmg + a.critDmg, PCT_DECIMALS),
         mastery: mastery + a.mastery,
         attackSpeed: a.attackSpeed,
         moveSpeed: a.moveSpeed,
@@ -167,7 +168,7 @@ export function monsterStats(def: Pick<UnitDef, "hpMul" | "atkMul">, level: numb
     return {
         level,
         maxHp: Math.round(monsterHp(level, tier) * def.hpMul),
-        atk: monsterAtk(level, tier) * def.atkMul,
+        atk: Math.round(monsterAtk(level, tier) * def.atkMul),
         def: MONSTER_DEF,
         critRate: MONSTER_CRIT_RATE,
         critDmg: BASE_CRIT_DMG,

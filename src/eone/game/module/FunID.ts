@@ -1,0 +1,14 @@
+/**
+ * FunID - 功能 ID（UIMgr.registerUI / openUI 用）。
+ * 子界面 FunID 必须是 100 的整数倍，UIMgr.openUI 会把非整百 ID 取整到所在百位。
+ */
+export class FunID {
+    /** 主界面 HUD */
+    public static readonly MAIN_HUD = 100;
+    /** 背包 */
+    public static readonly BAG = 200;
+    /** 角色 */
+    public static readonly CHARACTER = 300;
+    /** NPC 对话 */
+    public static readonly DIALOG = 400;
+}

@@ -254,9 +254,9 @@ export const XP_DECAY_OFFSET = 4;
 /** 经验递减的下限 10%（比例），设计 02 §6.2 */
 export const XP_DECAY_MIN = 0.1;
 
-/** 升到 L+1 级所需经验（设计 02 §6.1） */
+/** 升到 L+1 级所需经验（设计 02 §6.1），四舍五入成整数：经验全部是整数 */
 export function xpToNext(level: number): number {
-    return XP_BASE * Math.pow(XP_GROWTH, level - 1);
+    return Math.round(XP_BASE * Math.pow(XP_GROWTH, level - 1));
 }
 /** 从 from 级升到 to 级的总经验（设计 02 §6.1） */
 export function totalXp(from: number, to: number): number {
@@ -271,19 +271,19 @@ export const BOSS_REPEAT_XP_MUL = 0.2;
 /** 区域首领经验（设计 02 §6.2）：level 为首领等级，first = 本存档第一次击杀。不做等级差递减（设计只对普通怪写了递减） */
 export function bossXp(level: number, first: boolean): number {
     const x = xpToNext(level) * BOSS_FIRST_XP_MUL;
-    return first ? x : x * BOSS_REPEAT_XP_MUL;
+    return Math.round(first ? x : x * BOSS_REPEAT_XP_MUL);
 }
 /** 点亮小地名的经验 = 升级所需(区域等级) × 0.5（设计 02 §6.2，任务 3.9）。level 为小地名所在位置的区域等级 */
 export function placeXp(areaLevel: number): number {
-    return xpToNext(areaLevel) * PLACE_XP_MUL;
+    return Math.round(xpToNext(areaLevel) * PLACE_XP_MUL);
 }
 /** 首次到达锁点的经验 = 升级所需(区域等级) × 0.3（设计 02 §6.2，任务 3.9）。level 为锁点所在位置的区域等级 */
 export function lockSpotXp(areaLevel: number): number {
-    return xpToNext(areaLevel) * LOCK_SPOT_XP_MUL;
+    return Math.round(xpToNext(areaLevel) * LOCK_SPOT_XP_MUL);
 }
-/** 普通怪经验（设计 02 §6.2），L 为怪物等级；不含档次倍数和递减 */
+/** 普通怪经验（设计 02 §6.2），L 为怪物等级；不含档次倍数和递减。四舍五入成整数 */
 export function monsterXp(level: number): number {
-    return MONSTER_XP_BASE * Math.pow(XP_GROWTH, level - 1);
+    return Math.round(MONSTER_XP_BASE * Math.pow(XP_GROWTH, level - 1));
 }
 
 /**

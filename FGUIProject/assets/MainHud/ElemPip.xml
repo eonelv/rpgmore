@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="34,34" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="on" pages="0,off,1,on" selected="0"/>
+  <displayList>
+    <image id="n1_7a75" name="bgOff" src="rbcb9f2" fileName="img/elem_off.png" xy="0,0">
+      <gearDisplay controller="on" pages="0"/>
+    </image>
+    <image id="n2_7a75" name="bgOn" src="r638371" fileName="img/elem_on.png" xy="0,0">
+      <gearDisplay controller="on" pages="1"/>
+    </image>
+    <loader id="n3_7a75" name="icon" xy="7,7" size="20,20" align="center" vAlign="middle" fill="scale"/>
+  </displayList>
+</component>

@@ -8,7 +8,7 @@
  * - 任务栏：按追踪满 MAX_TRACKED 条、展开时的位置算（questTrackerLayout），追踪的条数变了提示也不跳位置；
  * - 手机：全部触屏按钮的命中圆（1.15r，右下组含技 1~3、右上组的背包、角色）的外接矩形；
  *   摇杆区：屏幕左 45%、从摇杆静止位置的上缘（再留 STICK_MARGIN）到底；
- * - 电脑：技能栏的方块（skillBarLayout）。
+ * - 电脑：右下技能盘的圆（ui/HudLayout 的 pcWheelLayout）的外接矩形。
  * 和区域横幅的关系（让位规则）：重大横幅总是排在区域横幅副标题下面（bannerBottom + MAJOR_GAP 起），两者可以同时显示、不重叠，
  * 所以重大横幅不必等区域横幅放完；区域横幅（zOrder 0）位置不动，让位的是重大横幅。
  * 首领血条窄屏时也放在副标题下面（ui/BossBar），重大横幅只在首领战之外出（回访在首杀之后），这里不避开它。
@@ -16,7 +16,7 @@
 import { MAX_TRACKED } from "../data/Quests";
 import { bannerBottom } from "./BossBar";
 import { questTrackerLayout } from "./QuestTracker";
-import { skillBarLayout } from "./SkillBarHud";
+import { pcWheelLayout } from "./HudLayout";
 import { layoutTouchButtons } from "./TouchControls";
 import { talkPromptRect } from "./panels/TalkPrompt";
 import { HINT_BOX_H, HintRect } from "./kit/Hint";
@@ -60,9 +60,8 @@ export function tutorialObstacles(W: number, H: number, touch: boolean, inset: n
         const restY = H - inset - R * 1.6;
         out.push({ x0: 0, y0: restY - R - STICK_MARGIN, x1: W * 0.45, y1: H });
     } else {
-        for (const s of skillBarLayout(W, H, 3, false, inset)) {
-            const h = s.size / 2;
-            out.push({ x0: s.x - h, y0: s.y - h, x1: s.x + h, y1: s.y + h });
+        for (const c of pcWheelLayout(W, H, inset)) {
+            out.push({ x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r });
         }
     }
     // 靠近 NPC 时的交谈提示框（电脑"按 E 交谈"、手机"交谈"，都在屏幕下方居中）

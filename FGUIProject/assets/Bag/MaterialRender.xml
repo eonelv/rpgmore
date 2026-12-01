@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="300,64" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <displayList>
+    <image id="n1_11a8" name="bg" src="rd1ac16" fileName="img/detail_bg.png" xy="0,0" pkg="rpgcmn01" size="300,64">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <component id="n2_11a8" name="item" src="rfb0566" fileName="ItemRender.xml" xy="6,4" pkg="rpgcmn01" size="56,56" touchable="false"/>
+    <text id="n3_11a8" name="title" xy="72,8" size="150,26" fontSize="16" color="#ece4d0" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <text id="n4_11a8" name="area" xy="72,34" size="150,22" fontSize="12" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <text id="n5_11a8" name="count" xy="200,8" size="90,48" fontSize="20" color="#f1e2b4" align="right" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+  </displayList>
+</component>

@@ -116,12 +116,12 @@ test("位置：3 种屏幕 × 电脑/手机 × DEBUG 底部 0/54：操作提示�
     }
 });
 
-test("位置：障碍里有摇杆区（手机左 45%）、小地图；电脑有技能栏", () => {
+test("位置：障碍里有摇杆区（手机左 45%）、小地图；电脑有技能盘", () => {
     const o = tutorialObstacles(1334, 750, true, 0);
     assert.ok(o.some(b => b.x0 === 0 && b.x1 === 1334 * 0.45 && b.y1 === 750), "摇杆区");
     assert.ok(o.some(b => b.x0 === 1124 && b.y0 === 10 && b.y1 === 210), "小地图");
     const p = tutorialObstacles(1334, 750, false, 0);
-    assert.ok(p.some(b => b.y1 === 750 - 12), "技能栏方块底边离底 12");
+    assert.ok(p.some(b => b.y1 === 750 - 66 + 56), "技能盘攻击键（圆心离右下 66、半径 56）");
     assert.equal(boxesOverlap({ x0: 0, y0: 0, x1: 10, y1: 10 }, { x0: 10, y0: 0, x1: 20, y1: 10 }), false, "贴边不算");
 });
 

@@ -110,10 +110,10 @@ test("Loot.drop 改走 dropResult 后行为不变：同样的 kind / 等级 / �
 
 // ───────── 首领经验 ─────────
 
-test("首领经验公式：首杀 = 升级所需 × 1.5，再次 = 首杀 × 0.2", () => {
-    near(bossXp(6, true), xpToNext(6) * 1.5, 1e-9);
-    near(bossXp(6, false), xpToNext(6) * 1.5 * 0.2, 1e-9);
-    near(bossXp(12, true), xpToNext(12) * 1.5, 1e-9);
+test("首领经验公式：首杀 = 升级所需 × 1.5，再次 = 首杀 × 0.2（四舍五入成整数）", () => {
+    assert.equal(bossXp(6, true), Math.round(xpToNext(6) * 1.5));
+    assert.equal(bossXp(6, false), Math.round(xpToNext(6) * 1.5 * 0.2));
+    assert.equal(bossXp(12, true), Math.round(xpToNext(12) * 1.5));
 });
 
 test("XpRewards：bossKilled 首杀狼王给 升级所需(6) × 1.5，再次 × 0.3；不认识的首领不给", () => {
@@ -123,10 +123,10 @@ test("XpRewards：bossKilled 首杀狼王给 升级所需(6) × 1.5，再次 × 
         const total = () => totalXp(1, p.level) + p.xp;
         const t0 = total();
         events.emit("bossKilled", { bossId: "galeWolfKing", first: true, pos: { x: 0, z: 0 } });
-        near(total() - t0, xpToNext(6) * 1.5, 1e-6);
+        assert.equal(total() - t0, Math.round(xpToNext(6) * 1.5));
         const t1 = total();
         events.emit("bossKilled", { bossId: "galeWolfKing", first: false, pos: { x: 0, z: 0 } });
-        near(total() - t1, xpToNext(6) * 0.3, 1e-6);
+        assert.equal(total() - t1, Math.round(xpToNext(6) * 0.3));
         const t2 = total();
         events.emit("bossKilled", { bossId: "nope", first: true, pos: { x: 0, z: 0 } });
         assert.equal(total(), t2);

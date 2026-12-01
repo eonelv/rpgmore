@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1000,640" opaque="true">
+  <controller name="tab" pages="0,equip,1,stats,2,ability" selected="0"/>
+  <displayList>
+    <component id="n1_ccc3" name="frame" src="r3ecc2f" fileName="PanelFrame.xml" xy="0,0" pkg="rpgcmn01" size="1000,640">
+      <relation target="" sidePair="width-width,height-height"/>
+      <Label title="角 色"/>
+    </component>
+    <component id="n2_ccc3" name="tabEquip" src="rcd7c2a" fileName="TabBtn.xml" xy="28,34" pkg="rpgcmn01">
+      <Button title="装备" controller="tab" page="0"/>
+    </component>
+    <component id="n3_ccc3" name="tabStats" src="rcd7c2a" fileName="TabBtn.xml" xy="138,34" pkg="rpgcmn01">
+      <Button title="属性" controller="tab" page="1"/>
+    </component>
+    <component id="n4_ccc3" name="tabAbility" src="rcd7c2a" fileName="TabBtn.xml" xy="248,34" pkg="rpgcmn01">
+      <Button title="世界能力" controller="tab" page="2"/>
+    </component>
+    <image id="n5_ccc3" name="tabLine" src="rfdb392" fileName="img/tab_line.png" xy="20,72" pkg="rpgcmn01" size="960,2"/>
+    <image id="n6_ccc3" name="stageBg" src="r6c65cd" fileName="img/stage_bg.png" xy="28,90" size="420,526"/>
+    <text id="n7_ccc3" name="powerHead" xy="28,104" size="420,18" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="战 力" letterSpacing="6"/>
+    <text id="n8_ccc3" name="power" xy="28,122" size="420,44" fontSize="34" color="#f1e2b4" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" font="Georgia"/>
+    <image id="n9_ccc3" name="ring" src="r499d5d" fileName="img/stage_ring.png" xy="118,513"/>
+    <image id="n10_ccc3" name="hero" src="r03aa00" fileName="img/hero.png" xy="138,160"/>
+    <component id="n11_ccc3" name="slotBow" src="rfb0566" fileName="ItemRender.xml" xy="46,210" pkg="rpgcmn01" size="72,72"/>
+    <text id="n12_ccc3" name="slotBowLabel" xy="32,286" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="弓" letterSpacing="2"/>
+    <component id="n13_ccc3" name="slotArmor" src="rfb0566" fileName="ItemRender.xml" xy="46,350" pkg="rpgcmn01" size="72,72"/>
+    <text id="n14_ccc3" name="slotArmorLabel" xy="32,426" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="衣服" letterSpacing="2"/>
+    <component id="n15_ccc3" name="slotTrinket1" src="rfb0566" fileName="ItemRender.xml" xy="358,210" pkg="rpgcmn01" size="72,72"/>
+    <text id="n16_ccc3" name="slotTrinket1Label" xy="344,286" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="饰品 1" letterSpacing="2"/>
+    <component id="n17_ccc3" name="slotTrinket2" src="rfb0566" fileName="ItemRender.xml" xy="358,350" pkg="rpgcmn01" size="72,72"/>
+    <text id="n18_ccc3" name="slotTrinket2Label" xy="344,426" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="饰品 2" letterSpacing="2"/>
+    <richtext id="n19_ccc3" name="nameLine" xy="28,576" size="420,30" fontSize="14" color="#ece4d0" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" ubb="true"/>
+    <image id="n20_ccc3" name="detailBg" src="rd1ac16" fileName="img/detail_bg.png" xy="470,90" pkg="rpgcmn01" size="502,526">
+      <gearDisplay controller="tab" pages="0"/>
+    </image>
+    <component id="n21_ccc3" name="detail" src="r4bc4e4" fileName="DetailText.xml" xy="490,106" pkg="rpgcmn01" size="462,420">
+      <gearDisplay controller="tab" pages="0"/>
+    </component>
+    <text id="n22_ccc3" name="status" xy="490,528" size="300,30" fontSize="13" color="#ffb347" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="">
+      <gearDisplay controller="tab" pages="0"/>
+    </text>
+    <component id="n23_ccc3" name="btnUnequip" src="rb1b2b5" fileName="BtnWarm.xml" xy="834,562" pkg="rpgcmn01" size="118,40">
+      <gearDisplay controller="tab" pages="0"/>
+      <Button title="卸下"/>
+    </component>
+    <image id="n24_ccc3" name="secStatsDot" src="r61cdbc" fileName="img/diamond.png" xy="470,98" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="1"/>
+    </image>
+    <text id="n25_ccc3" name="secStats" xy="486,90" size="120,26" fontSize="15" color="#f1e2b4" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="基础属性" letterSpacing="4" font="KaiTi">
+      <gearDisplay controller="tab" pages="1"/>
+    </text>
+    <image id="n26_ccc3" name="secStatsLine" src="r9d5470" fileName="img/sec_line.png" xy="590,103" size="382,1">
+      <gearDisplay controller="tab" pages="1"/>
+    </image>
+    <list id="n27_ccc3" name="statList" xy="470,124" size="502,230" layout="flow_hz" overflow="scroll" scroll="vertical" scrollBar="hidden" defaultItem="ui://rpgchr01r3e8ffd" autoClearItems="true" lineGap="6" colGap="14" selectionMode="none">
+      <gearDisplay controller="tab" pages="1"/>
+    </list>
+    <image id="n28_ccc3" name="secElemDot" src="r61cdbc" fileName="img/diamond.png" xy="470,378" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="1"/>
+    </image>
+    <text id="n29_ccc3" name="secElem" xy="486,370" size="120,26" fontSize="15" color="#f1e2b4" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="元素伤害" letterSpacing="4" font="KaiTi">
+      <gearDisplay controller="tab" pages="1"/>
+    </text>
+    <image id="n30_ccc3" name="secElemLine" src="r9d5470" fileName="img/sec_line.png" xy="590,383" size="382,1">
+      <gearDisplay controller="tab" pages="1"/>
+    </image>
+    <list id="n31_ccc3" name="elemList" xy="470,404" size="502,80" layout="flow_hz" overflow="scroll" scroll="vertical" scrollBar="hidden" defaultItem="ui://rpgchr01r3e8ffd" autoClearItems="true" lineGap="6" colGap="14" selectionMode="none">
+      <gearDisplay controller="tab" pages="1"/>
+    </list>
+    <image id="n32_ccc3" name="secAbDot" src="r61cdbc" fileName="img/diamond.png" xy="470,98" pkg="rpgcmn01">
+      <gearDisplay controller="tab" pages="2"/>
+    </image>
+    <richtext id="n33_ccc3" name="secAb" xy="486,90" size="300,26" fontSize="15" color="#f1e2b4" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" ubb="true" letterSpacing="4" font="KaiTi">
+      <gearDisplay controller="tab" pages="2"/>
+    </richtext>
+    <image id="n34_ccc3" name="secAbLine" src="r9d5470" fileName="img/sec_line.png" xy="680,103" size="292,1">
+      <gearDisplay controller="tab" pages="2"/>
+    </image>
+    <list id="n35_ccc3" name="abilityList" xy="470,126" size="502,330" layout="flow_hz" overflow="scroll" scroll="vertical" scrollBar="hidden" defaultItem="ui://rpgchr01rce9a1f" autoClearItems="true" lineGap="10" colGap="8" selectionMode="none">
+      <gearDisplay controller="tab" pages="2"/>
+    </list>
+    <text id="n36_ccc3" name="abilityHint" xy="470,470" size="502,60" fontSize="12" color="#a59f8e" align="left" vAlign="top" autoSize="none" strokeColor="#11181d" strokeSize="1" text="打败各区域的首领、探索地图上的锁点获得世界能力。没获得的显示为剪影。">
+      <gearDisplay controller="tab" pages="2"/>
+    </text>
+    <component id="n37_ccc3" name="btnClose" src="r4c9a2a" fileName="BtnClose.xml" xy="966,-14" pkg="rpgcmn01"/>
+  </displayList>
+</component>

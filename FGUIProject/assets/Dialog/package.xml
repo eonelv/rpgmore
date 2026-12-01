@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="rpgdlg01">
+  <resources>
+    <component id="rdac0b0" name="ChoiceRender.xml" path="/" exported="true"/>
+    <component id="r173eab" name="DialogUI.xml" path="/" exported="true"/>
+    <image id="rd9f2c4" name="dlg_panel.png" path="/img/" exported="true" scale="9grid" scale9grid="24,24,952,166"/>
+    <image id="rf2db1e" name="dlg_portrait_ring.png" path="/img/" exported="true"/>
+    <image id="r2f1380" name="dlg_portrait_bg.png" path="/img/" exported="true"/>
+    <image id="r4898c7" name="dlg_badge.png" path="/img/" exported="true"/>
+    <image id="r64ed33" name="dlg_namebar.png" path="/img/" exported="true" scale="9grid" scale9grid="60,8,180,24"/>
+    <image id="rd852c1" name="dlg_vline.png" path="/img/" exported="true"/>
+    <image id="r2d6d1f" name="dlg_choice_bg.png" path="/img/" exported="true" scale="9grid" scale9grid="12,10,266,24"/>
+    <image id="re28e3a" name="dlg_choice_hover.png" path="/img/" exported="true" scale="9grid" scale9grid="12,10,266,24"/>
+    <image id="r0c0ce6" name="dlg_choice_bye.png" path="/img/" exported="true" scale="9grid" scale9grid="12,8,266,20"/>
+    <image id="rd1abf5" name="dlg_mark_quest.png" path="/img/" exported="true"/>
+    <image id="r99a2a5" name="dlg_mark_talk.png" path="/img/" exported="true"/>
+    <image id="r465001" name="dlg_mark_bye.png" path="/img/" exported="true"/>
+    <image id="rd67bab" name="dlg_tag_quest.png" path="/img/" exported="true" scale="9grid" scale9grid="5,5,14,8"/>
+    <image id="rc335bf" name="dlg_tag_talk.png" path="/img/" exported="true" scale="9grid" scale9grid="5,5,14,8"/>
+    <image id="rd54bc5" name="dlg_arrow.png" path="/img/" exported="true"/>
+  </resources>
+  <publish/>
+</packageDescription>

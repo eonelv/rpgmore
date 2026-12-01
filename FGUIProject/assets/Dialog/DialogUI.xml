@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1000,280" opaque="true">
+  <controller name="state" pages="0,line,1,choice" selected="0"/>
+  <displayList>
+    <image id="n1_173e" name="panel" src="rd9f2c4" fileName="img/dlg_panel.png" xy="0,66" size="1000,214">
+      <relation target="" sidePair="width-width"/>
+    </image>
+    <image id="n2_173e" name="cornerTL" src="r74b542" fileName="img/corner.png" xy="-7,59" pkg="rpgcmn01"/>
+    <image id="n3_173e" name="cornerTR" src="r74b542" fileName="img/corner.png" xy="961,59" pkg="rpgcmn01" flip="hz">
+      <relation target="" sidePair="right-right"/>
+    </image>
+    <image id="n4_173e" name="cornerBL" src="r74b542" fileName="img/corner.png" xy="-7,241" pkg="rpgcmn01" flip="vt"/>
+    <image id="n5_173e" name="cornerBR" src="r74b542" fileName="img/corner.png" xy="961,241" pkg="rpgcmn01" flip="both">
+      <relation target="" sidePair="right-right"/>
+    </image>
+    <image id="n6_173e" name="portraitBg" src="r2f1380" fileName="img/dlg_portrait_bg.png" xy="29,5"/>
+    <loader id="n7_173e" name="portrait" xy="29,5" size="144,144" align="center" vAlign="middle" fill="scale"/>
+    <image id="n8_173e" name="portraitRing" src="rf2db1e" fileName="img/dlg_portrait_ring.png" xy="21,-3"/>
+    <image id="n9_173e" name="badge" src="r4898c7" fileName="img/dlg_badge.png" xy="73,131"/>
+    <text id="n10_173e" name="badgeText" xy="82,140" size="38,38" fontSize="15" color="#f1e2b4" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" font="KaiTi"/>
+    <image id="n11_173e" name="namebar" src="r64ed33" fileName="img/dlg_namebar.png" xy="196,46" size="330,40"/>
+    <text id="n12_173e" name="nameText" xy="222,46" size="60,40" fontSize="24" color="#f1e2b4" align="left" vAlign="middle" autoSize="both" strokeColor="#11181d" strokeSize="1" text="" font="KaiTi" letterSpacing="6"/>
+    <text id="n13_173e" name="nameSub" xy="294,46" size="200,40" fontSize="12" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="">
+      <relation target="n12_173e" sidePair="left-right"/>
+    </text>
+    <component id="n14_173e" name="chipAuto" src="rc40f69" fileName="ChipBtn.xml" xy="770,50" pkg="rpgcmn01">
+      <Button title="自动"/>
+    </component>
+    <component id="n15_173e" name="chipReview" src="rc40f69" fileName="ChipBtn.xml" xy="842,50" pkg="rpgcmn01">
+      <Button title="回顾"/>
+    </component>
+    <component id="n16_173e" name="chipSkip" src="rc40f69" fileName="ChipBtn.xml" xy="914,50" pkg="rpgcmn01">
+      <Button title="跳过"/>
+    </component>
+    <richtext id="n17_173e" name="body" xy="196,104" size="760,120" fontSize="18" color="#ece4d0" align="left" vAlign="top" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" ubb="true" leading="12"/>
+    <richtext id="n18_173e" name="pager" xy="196,234" size="300,24" fontSize="12" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" ubb="true"/>
+    <image id="n19_173e" name="hintKey" src="r88ab1f" fileName="img/key_cap.png" xy="808,236" pkg="rpgcmn01" size="36,22">
+      <gearDisplay controller="state" pages="0"/>
+    </image>
+    <text id="n20_173e" name="hintKeyText" xy="808,236" size="36,22" fontSize="12" color="#121b22" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="空格" bold="true">
+      <gearDisplay controller="state" pages="0"/>
+    </text>
+    <text id="n21_173e" name="hint" xy="850,234" size="96,26" fontSize="13" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="">
+      <gearDisplay controller="state" pages="0"/>
+    </text>
+    <image id="n22_173e" name="arrow" src="rd54bc5" fileName="img/dlg_arrow.png" xy="950,241">
+      <gearDisplay controller="state" pages="0"/>
+    </image>
+    <image id="n23_173e" name="vline" src="rd852c1" fileName="img/dlg_vline.png" xy="668,92">
+      <gearDisplay controller="state" pages="1"/>
+    </image>
+    <list id="n24_173e" name="choiceList" xy="684,92" size="290,160" layout="column" overflow="scroll" scroll="vertical" scrollBar="hidden" defaultItem="ui://rpgdlg01rdac0b0" autoClearItems="true" lineGap="8" selectionMode="none">
+      <gearDisplay controller="state" pages="1"/>
+    </list>
+  </displayList>
+</component>

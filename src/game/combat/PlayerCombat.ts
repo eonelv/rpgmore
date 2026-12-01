@@ -79,7 +79,7 @@ export class PlayerCombat {
      * 组装根设成 () => mount.riding；默认不骑
      */
     riding: () => boolean = () => false;
-    /** 技能栏（3.5）：HUD 读它（ui/SkillBarHud 的 SkillBarView）；回调 onCast、onArrowFired 由组装根接 */
+    /** 技能栏（3.5）：HUD 读它（ui/HudData 的 SkillBarView）；回调 onCast、onArrowFired 由组装根接 */
     readonly skills: SkillSystem;
     /** 当前元素（"none" = 无元素），用 cycleElement 切换 */
     get element(): string { return this._element; }

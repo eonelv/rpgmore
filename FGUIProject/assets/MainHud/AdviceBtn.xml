@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="230,40" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <displayList>
+    <image id="n1_d53a" name="bg" src="r4ec893" fileName="img/fade_jade.png" xy="0,0" size="230,40">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <text id="n2_d53a" name="title" xy="8,2" size="214,36" fontSize="13" color="#bfe6a0" align="right" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="false" leading="2">
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+  </displayList>
+</component>

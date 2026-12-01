@@ -10,13 +10,14 @@
  *   G 键自动前往 1~2 公里外的随机地点（测试长距离分段寻路和流式加载）；H 键沿山路去最近的山顶（在山顶再按去下一座）；
  *   M 键切换小地图/大地图。
  * 手机：左手边摇杆移动，其他区域拖动旋转镜头、双指缩放、轻点同鼠标右键（地图、树、地面寻路，0.6 之前的左键行为）；右下角攻击 / 翻滚 / 药 / 砍树 / 坐骑 / 技能按钮。
- * 电脑主界面按钮（ui/PcButtons）：小地图下方背包 / 角色 / 地图 / 说明，技能栏上方元素 / 坐骑 / 喝药；点按钮走 InputMap.trigger，和按快捷键一样。
+ * 主界面（FGUI MainHudUI，eone/game/module/mainhud）：状态区、小地图金环、任务栏、技能盘。电脑上小地图左边一列地图 / 背包 / 角色 / 说明，
+ *   右下技能盘（攻击、技能、翻滚、喝药、坐骑、元素点）；点按钮走 InputMap.trigger，和按快捷键一样。手机上只画触屏按钮，手指由 ui/TouchControls 判定。
  * 说明面板（ui/HelpPanel）：操作、当前建议（game/quest/Advice）、消息记录（ui/kit/MessageLog）三页，只从"说明"按钮打开。
  * 刷怪点：在场景里任意位置放挂了 SpawnPoint 组件的节点，启动时自动收集。
  */
 import { AudioSystem } from "./core/Audio";
 import { registerReadout, registerToggle } from "./core/Debug";
-import { GameClock } from "./core/GameClock";
+import { GameClock, PHASE_NAMES } from "./core/GameClock";
 import { events } from "./core/GameEvents";
 import { InputMap } from "./core/InputMap";
 import { quality } from "./core/Quality";
@@ -29,7 +30,6 @@ import { ABILITIES } from "./data/Abilities";
 import { BOSSES } from "./data/Bosses";
 import { GOLD_ID } from "./data/Drops";
 import { QUESTS, QUEST_ITEM_SOURCE } from "./data/Quests";
-import { ELEMENTS, ElementId } from "./data/Elements";
 import { DIALOGS } from "./data/Dialogs";
 import { materialDef } from "./data/Materials";
 import { createSaveBackend } from "./core/MiniGameBackend";
@@ -40,8 +40,16 @@ import { BossCollector } from "./editor/BossCollector";
 import { LockSpotCollector } from "./editor/LockSpotCollector";
 import { WaystoneCollector } from "./editor/WaystoneCollector";
 import { PlaceDiscovery } from "./game/explore/Discovery";
+import { ExploreFog } from "./world/ExploreFog";
 import { SpotSight } from "./game/explore/SpotSight";
+import { SealHint } from "./game/explore/SealHint";
 import { Waystones, teleportBlockText, waystoneActivatedText } from "./game/explore/Waystones";
+import { Windmill } from "./game/explore/Windmill";
+import { WINDMILL_REWARD, WINDMILL_REWARD_SALT, WINDMILL_SPOT_ID } from "./data/Explore";
+import { ITEM_LEVEL_MAX, ITEM_LEVEL_MIN, QUALITIES } from "./data/Items";
+import { SeededRng } from "./core/Rng";
+import { generateItem } from "./game/items/ItemGen";
+import { itemName } from "./ui/panels/PanelData";
 import { BossController } from "./game/actors/BossController";
 import { TownCollector } from "./editor/TownCollector";
 import { DeathMarkerView } from "./game/actors/DeathMarker";
@@ -89,11 +97,10 @@ import { DamageText } from "./ui/DamageText";
 import { HitDirection } from "./ui/HitDirection";
 import { Hud } from "./ui/Hud";
 import { HurtFlash } from "./ui/HurtFlash";
-import { destroyUiLayers, uiLayer } from "./ui/Layers";
+import { UI_Z, destroyUiLayers, uiLayer } from "./ui/Layers";
 import { Minimap } from "./ui/Minimap";
-import { PlayerBars } from "./ui/PlayerBars";
-import { SkillBarHud } from "./ui/SkillBarHud";
-import { QuestTracker, questToastText } from "./ui/QuestTracker";
+import { questToastText, trackerEventArea } from "./ui/QuestTracker";
+import { HudModel } from "./ui/HudModel";
 import { BossBar } from "./ui/BossBar";
 import { RenderDebugPanel } from "./ui/RenderDebugPanel";
 import { TouchControls } from "./ui/TouchControls";
@@ -101,11 +108,15 @@ import { UiAssets } from "./ui/kit/Assets";
 import { Toast } from "./ui/kit/Toast";
 import { MessageLog } from "./ui/kit/MessageLog";
 import { HelpPanel } from "./ui/HelpPanel";
-import { PcButtons } from "./ui/PcButtons";
 import { Panel } from "./ui/kit/Panel";
-import { CharacterPanel } from "./ui/panels/CharacterPanel";
-import { DialogPanel } from "./ui/panels/DialogPanel";
-import { InventoryPanel } from "./ui/panels/InventoryPanel";
+import { DialogHost } from "./eone/game/module/dialog/DialogHost";
+import { UIMgr } from "./eone/core/ui/UIMgr";
+import { LogicMgr } from "./eone/framework/logic/LogicMgr";
+import { FunID } from "./eone/game/module/FunID";
+import { PanelHost } from "./eone/game/module/common/PanelHost";
+import { HudHost } from "./eone/game/module/mainhud/HudHost";
+import { BagUI } from "./eone/game/module/bag/BagUI";
+import { CharacterUI } from "./eone/game/module/character/CharacterUI";
 import { ItemRules } from "./ui/panels/PanelData";
 import { CameraRig } from "./world/CameraRig";
 import { ChunkManager } from "./world/ChunkManager";
@@ -118,16 +129,19 @@ import { loadWaterShader } from "./world/WaterShader";
 import { Weather } from "./world/Weather";
 import { DayNight } from "./world/DayNight";
 import { WeatherState, nearestStone } from "./world/WeatherState";
-import { WEATHER_IDS, WeatherId, weatherChangeText } from "./data/Weather";
+import { WEATHER_IDS, WeatherId, weatherChangeText, weatherDef } from "./data/Weather";
 import { WeatherStoneCollector } from "./editor/WeatherStoneCollector";
 import { ResourceCollector } from "./editor/ResourceCollector";
 import { Resources, interactPriority } from "./game/world/Resources";
 import { ResourceRender } from "./world/ResourceRender";
+import { WaystoneRender } from "./world/WaystoneRender";
+import { WindmillRender } from "./world/WindmillRender";
 import { Fishing } from "./game/world/Fishing";
 import { FishingHud, fishingLayout } from "./ui/FishingHud";
 import { fishDef } from "./data/Fish";
 import { Home, withHome } from "./game/home/Home";
-import { HOME_NAME, HOME_OPENED_TEXT, HOME_TOWN_ID, homeTeleportText, inHomeArea } from "./data/Home";
+import { HOME_NAME, HOME_OPENED_TEXT, HOME_TOWN_ID, homeBuilding, homeTeleportText, inHomeArea } from "./data/Home";
+import { InteractPromptInput, interactButtonLabel, interactPromptText } from "./ui/panels/TalkPrompt";
 import { HomeRender } from "./world/HomeRender";
 import { HomePanel } from "./ui/panels/HomePanel";
 import { Crafting } from "./game/items/Crafting";
@@ -180,11 +194,8 @@ export class Game {
     /** 音乐（4.10）：流式播放、交叉淡入、战斗层、夜晚效果；路由决定现在放什么 */
     private music: Music;
     private musicRouter: MusicRouter;
-    /** 状态条、受击方向（1.8） */
-    private playerBars: PlayerBars;
+    /** 受击方向（1.8）。状态区、技能盘在 FGUI 主界面（eone/game/module/mainhud/MainHudUI） */
     private hitDir: HitDirection;
-    /** 技能栏（3.5）：冷却扇形、锁。技能系统本身由 PlayerCombat 创建（combat.skills） */
-    private skillBar: SkillBarHud;
     private loot: Loot;
     private lootView: LootBeams;
     private hitFeedback: HitFeedback;
@@ -239,8 +250,8 @@ export class Game {
     /** UI 图片预加载（2.7a）；没加载完或缺图时面板画纯色块 */
     private uiAssets: UiAssets;
     /** 背包面板、角色面板（2.7b）。打开时暂停玩法、屏蔽游戏输入 */
-    private bagPanel: InventoryPanel;
-    private charPanel: CharacterPanel;
+    /** FGUI 界面（背包、角色）开着的个数；和旧面板的 Panel.anyOpen 一起决定暂停、挡输入 */
+    private fguiOpen = 0;
     /** 说明面板：操作、当前建议、消息记录；只从主界面"说明"按钮打开 */
     private helpPanel: HelpPanel;
     /** 消息记录：事件卡片、操作提示、重大横幅、地名横幅都记进来（不存档） */
@@ -249,12 +260,8 @@ export class Game {
     private uptime = 0;
     /** 当前建议（任务以外该去哪、干什么）：每秒重算一次 */
     private advice: AdviceState | null = null;
-    /** 电脑主界面按钮（手机上为 null，手机有触屏按钮） */
-    private pcButtons: PcButtons | null = null;
-    private pcShownElement = "";
-    private pcShownPotions = -1;
     /** 对话面板（3.7）：靠近 NPC 按 E 打开，打开时暂停玩法 */
-    private dlg: DialogPanel;
+    private dlg: DialogHost;
     /** 看过的对话（3.7，存档键 "dialogs"） */
     private seenDialogs = new SeenDialogs();
     /** NPC（3.7）：场景里 NpcPoint 摆的 */
@@ -267,8 +274,8 @@ export class Game {
     private bosses: BossController;
     /** 任务（3.8，存档键 "quests"）：只听事件推进 */
     private quests: QuestManager;
-    /** 任务追踪栏（3.14）：右侧，最多 3 条，点标题折叠 */
-    private tracker: QuestTracker | null = null;
+    /** 主界面的任务栏状态和点击挡板（3.14，ui/HudModel）；画面在 FGUI 主界面 */
+    private hudModel: HudModel | null = null;
     /** 任务指引（3.16）：追踪任务的目标位置和距离、NPC 头顶感叹号。不做一键前往（计划修订 #105） */
     private guide: QuestGuide;
     /** 首领血条（3.14）：顶部中间，打首领时出现 */
@@ -276,8 +283,17 @@ export class Game {
     /** 探索（3.9a）：小地名点亮（存档 "explore"）、锁点看见和问号（存档 "lockSeen"） */
     private discovery: PlaceDiscovery;
     private spotSight: SpotSight;
+    /** 锁点外圈提示：走到水圈、密灌木圈等旁边时说明为什么过不去 */
+    private sealHint: SealHint;
     /** 风铃石（3.9b，存档 "waystones"）：激活、传送读条、复活点、补药瓶 */
     private waystones: Waystones;
+    /** 风铃石的模型（石柱 + 晶石，激活后发青光） */
+    private waystoneRender: WaystoneRender;
+    /** 风车顶的宝箱（存档 "windmill"）：风箭射风车放下吊篮，按 E 开箱拿蓝色饰品；场景里没有这个锁点时为 null */
+    private windmill: Windmill | null = null;
+    private windmillRender: WindmillRender | null = null;
+    /** 场景迷雾：没点亮的小地名格子在 3D 场景里有雾（电脑后期处理，手机雾墙） */
+    private exploreFog: ExploreFog | null = null;
     /** 新手引导（3.10，存档 "tutorial"）和它的三种提示界面：操作提示、重大横幅、传送读条 */
     private tutorial: TutorialManager;
     private hint: Hint;
@@ -305,6 +321,11 @@ export class Game {
     private unregisterAccount: () => void = () => { };
     private unregisterArea: () => void = () => { };
     private unregisterDayNight: () => void = () => { };
+    private unregisterWindmill: () => void = () => { };
+    /** 交互键现在会做什么（start 里建好；每帧的靠近提示也读它） */
+    private interactNow: () => string = () => "none";
+    /** 靠近提示的输入（复用对象） */
+    private promptIn: InteractPromptInput = { action: "none" };
     /** 跳过时间开关是否开着（计划修订 #93 ④） */
     private skipTimeOn: () => boolean = () => false;
     private unregisterQuality: () => void = () => { };
@@ -407,7 +428,7 @@ export class Game {
             pos: this.player.pos, kindAt: (gx, gz) => this.nav.kind(gx, gz), clock: this.clock, materials: this.inventory,
             seed: SEED + 4404, weatherAt: (x, z) => this.weatherState.current(x, z),
             inCombat: () => !this.life.outOfCombat,
-            blocked: () => (!!this.dlg && this.dlg.open) || Panel.anyOpen || this.timeScale.paused,
+            blocked: () => (!!this.dlg && this.dlg.open) || this.anyPanelOpen || this.timeScale.paused,
         });
         // 坐骑（4.7）：战斗、倒地、钓鱼、驯服用闭包现读（life、taming 后面才建）
         this.mount = new Mount({
@@ -419,7 +440,7 @@ export class Game {
             walkable: (x, z) => this.nav.walkableWorld(x, z), stamina: this.player.stamina, inCombat: () => !this.life.outOfCombat,
             unlocked: () => this.bosses.records.defeated(HORSE.boss), hasStable: () => this.home.level("stable") > 0,
             owned: () => this.mount.has(HORSE.id),
-            busy: () => this.mount.riding || this.mount.summoning || this.player.dead || this.life.downed || this.fishing.active || Panel.anyOpen,
+            busy: () => this.mount.riding || this.mount.summoning || this.player.dead || this.life.downed || this.fishing.active || this.anyPanelOpen,
             seed: SEED + 4707,
         });
         this.mountRender = new MountRender(scene, HORSE);
@@ -428,6 +449,7 @@ export class Game {
         this.dayNight.update(this.player.pos.x, this.player.centerY, this.player.pos.z);
         this.weatherState.update(this.player.pos.x, this.player.pos.z);
         this.weather.update(0, this.player.pos.x, this.player.pos.z);
+        this.exploreFog?.update(0, this.player.pos.x, this.player.pos.z);
 
         this.pathDraw = new PathDebugDraw(scene);
         this.navigator = new PlayerNavigator(scene, this.player, this.paths);
@@ -436,7 +458,7 @@ export class Game {
         this.hud = new Hud({
             player: this.player, banner: this.banner, weather: this.weather, chunks: this.chunks, nav: this.nav,
             chop: this.chop, spawns: this.spawns, monsters: this.monsters, arrows: this.arrows, rocks: this.rocks,
-            particles: this.particles, paths: this.paths, touchMode: Laya.Browser.onMobile,
+            particles: this.particles, paths: this.paths,
         });
         this.hurtFlash = new HurtFlash();
         // 命中反馈（1.3）：顿帧、震屏、伤害数字。CameraRig 构造不建节点，提前创建没有副作用。
@@ -448,11 +470,11 @@ export class Game {
         this.hitFeedback.findReactor = e => this.monsters.reactorFor(e);
 
         // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标左右键。键位表在 data/Input
-        // 点 DEBUG 面板、任务栏、电脑主界面按钮时不寻路、不射击（这些创建得晚，闭包运行时才取）
+        // 点 DEBUG 面板、主界面的任务栏和按钮时不寻路、不射击（这些创建得晚，闭包运行时才取）
         const blocked = (x: number, y: number) =>
-            (!!this.debugPanel && this.debugPanel.hitTestPoint(x, y)) || (!!this.tracker && this.tracker.hitTest(x, y))
-            || (!!this.pcButtons && this.pcButtons.hitTest(x, y));
-        if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight());
+            (!!this.debugPanel && this.debugPanel.hitTestPoint(x, y)) || (!!this.hudModel && this.hudModel.hitTest(x, y));
+        // 触屏按钮的画面由 FGUI 主界面画，TouchControls 只管手指（showButtons = false）
+        if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight(), false);
         // 事件卡片的位置由任务栏决定（3.14b：排在任务栏下面，任务栏自己监听 RESIZE 并回调 onEventArea）
         this.input = new InputMap(INPUT_BINDINGS, this.touch);
         // 触屏笔记本（1.11，规则 A）：第一次手指触摸时提示操作方式
@@ -523,6 +545,36 @@ export class Game {
             allocUid: () => this.inventory.allocUid(), playerLevel: () => this.progression.level, view: this.lootView,
         });
         this.loot.onPickup = (id, count, source) => events.emit("itemGained", { id, count, source });
+        // 风车顶的宝箱：风车立在锁点中心，箭靶挂在 MonsterManager（自动瞄准不选，要朝风车射）
+        const millSpot = locks.all.find(l => l.id === WINDMILL_SPOT_ID);
+        if (millSpot) {
+            this.windmill = new Windmill({
+                x: millSpot.x, z: millSpot.z, arrows: this.monsters,
+                grant: () => {
+                    if (this.inventory.full) { this.toast.pickupText("背包已满，先腾出位置再开宝箱"); return false; }
+                    const level = Math.max(ITEM_LEVEL_MIN, Math.min(ITEM_LEVEL_MAX, this.progression.level));
+                    const item = generateItem(new SeededRng(SEED + WINDMILL_REWARD_SALT), {
+                        uid: this.inventory.allocUid(), level, quality: WINDMILL_REWARD.quality, slot: WINDMILL_REWARD.slot,
+                    });
+                    if (!this.inventory.addItem(item)) return false;
+                    this.toast.pickup(item.templateId, itemName(item), 1);
+                    this.toast.event(`宝箱打开了：得到 ${level} 级${QUALITIES[item.quality].name}饰品「${itemName(item)}」，在背包里`);
+                    events.emit("itemGained", { id: item.templateId, count: 1, source: "chest" });
+                    return true;
+                },
+            });
+            this.windmill.onStart = () => { this.toast.event("风车转起来了，吊篮正在放下"); events.emit("saveRequested", { reason: "windmill" }); };
+            this.windmill.onLowered = () => this.toast.event("吊篮落地了：走过去按 E 打开宝箱");
+            this.windmill.onHint = () => this.toast.event("风车纹丝不动：按 Q 切换到风箭再射");
+            this.windmill.onOpened = () => events.emit("saveRequested", { reason: "windmill" });
+            this.windmillRender = new WindmillRender(scene, this.windmill);
+            // DEBUG 读数：风车状态、离宝箱多远、背包装备数（排查"开了宝箱背包里没有"）
+            const mill = this.windmill;
+            this.unregisterWindmill = registerReadout("风车宝箱", () => {
+                const p = this.player.pos, d = Math.hypot(p.x - mill.chestX, p.z - mill.chestZ);
+                return `${mill.state} 离宝箱 ${d.toFixed(1)} 米 能开 ${mill.canOpen(p.x, p.z)} 背包 ${this.inventory.count}/${this.inventory.capacity}`;
+            });
+        }
         this.loot.onInventoryFull = () => this.toast.pickupText("背包已满，装备留在地上");
         this.loot.onMaterialFull = id => this.toast.pickupText(`${materialDef(id)?.name ?? id}已满（上限 999），多出的已丢弃`);
         this.resources.onGathered = (id, n, lost) => {
@@ -547,6 +599,7 @@ export class Game {
             pos: this.player.pos, inCombat: () => !this.life.outOfCombat,
             dead: () => this.player.dead || this.life.downed, refill: () => this.life.refillPotions(),
         });
+        this.waystoneRender = new WaystoneRender(scene, this.waystones.markers);
         // 家园（4.5）：要在 PlayerLife 之前创建（药瓶上限、复活点）；补药、战斗、倒地、首领记录用闭包现读
         this.home = new Home<ItemInstance>({
             pos: this.player.pos, bag: this.inventory, wallet: this.wallet, clock: this.clock,
@@ -569,15 +622,29 @@ export class Game {
             affixValue: a => affixEffectiveValue(a),
             stats: eq => recalc(this.progression.level, eq as ItemInstance[]),
         };
-        this.bagPanel = new InventoryPanel({ assets: this.uiAssets, inv: this.inventory, rules: itemRules, gold: this.wallet, touch: !!this.touch });
-        this.charPanel = new CharacterPanel({
-            assets: this.uiAssets, inv: this.inventory, rules: itemRules, stats: this.playerStatsNow,
-            level: () => this.progression.level,
+        // 背包、角色（FGUI 第一版，eone/game/module）：数据走 PanelHost.deps，和旧面板同一套结构接口
+        PanelHost.deps = {
+            inv: this.inventory, rules: itemRules, gold: this.wallet, stats: this.playerStatsNow,
+            level: () => this.progression.level, touch: !!this.touch,
             // 能力墙（3.3）：每次刷新时现读
             abilities: { get entries() { return ABILITIES.map(a => ({ id: a.id, name: a.name, obtained: abilities.has(a.id), where: a.where })); } },
-        });
+        };
+        UIMgr.ins.initLoadingUI();
+        // FGUI 根节点和旧面板同一层（ui/Layers：盖住 HUD 和触屏按钮）；initLoadingUI 加到舞台时 zOrder 是 0，会被 HUD 盖住
+        fgui.GRoot.inst.displayObject.zOrder = UI_Z.panel;
+        LogicMgr.ins.init();
         // 打开时：取消蓄力（不放箭）、寻路、砍树目标和点击缓冲，再暂停玩法、屏蔽游戏输入；关闭时恢复（同一时间只开一个面板）
-        const syncPanels = () => { this.input.blocked = Panel.anyOpen; if (this.touch) this.touch.suspended = Panel.anyOpen; };
+        const syncPanels = () => { const open = this.anyPanelOpen; this.input.blocked = open; if (this.touch) this.touch.suspended = open; };
+        const onPanelOpen = (key: string) => {
+            this.combat.cancelCharge();
+            this.navigator.cancel();
+            this.chop.cancel();
+            this.playerInput.reset();
+            this.timeScale.pause(key);
+            syncPanels();
+        };
+        PanelHost.onOpen = key => { Panel.closeAll(); this.fguiOpen++; onPanelOpen(key); };
+        PanelHost.onClose = key => { this.fguiOpen = Math.max(0, this.fguiOpen - 1); this.timeScale.resume(key); syncPanels(); };
         // 制作（4.6）：制作台等级 = 家园建筑等级，只在家园范围内有效；药炉阶段 4 没有
         this.crafting = new Crafting({
             bag: this.inventory, wallet: this.wallet, playerLevel: () => this.progression.level,
@@ -593,33 +660,26 @@ export class Game {
             assets: this.uiAssets, touch: !!this.touch, log: this.messageLog, now: () => this.uptime,
             advice: () => this.advice ? this.advice.list : [], adviceRevision: () => this.advice ? this.advice.revision : 0,
         });
-        for (const panel of [this.bagPanel.panel, this.charPanel.panel, this.homePanel.panel, this.craftPanel.panel, this.helpPanel.panel]) {
-            panel.onOpen = () => {
-                this.combat.cancelCharge();
-                this.navigator.cancel();
-                this.chop.cancel();
-                this.playerInput.reset();
-                this.timeScale.pause(panel.key);
-                syncPanels();
-            };
+        for (const panel of [this.homePanel.panel, this.craftPanel.panel, this.helpPanel.panel]) {
+            // 旧面板打开时先关掉 FGUI 界面（同一时间只开一个面板）
+            panel.onOpen = () => { this.closeFguiPanels(); onPanelOpen(panel.key); };
             panel.onClose = () => { this.timeScale.resume(panel.key); syncPanels(); };
         }
-        this.input.bind("bag", this, () => this.bagPanel.toggle());
-        this.input.bind("character", this, () => this.charPanel.toggle());
-        this.input.bind("menu", this, () => { Panel.closeTop(); });   // Esc：关最上层面板；没有面板时什么都不做
-        this.input.bind("map", this, () => { Panel.closeAll(); });    // M：先关面板，PlayerInput 照常开关地图
-        if (this.touch) this.touch.panelHit = (x, y) => Panel.hitBody(x, y);
-        // 对话（3.7）：打开时和背包面板一样取消动作、暂停、屏蔽输入。面板自己用 panel.onClose 结束对话，这里用 onPanelClose 恢复
-        this.dlg = new DialogPanel({ assets: this.uiAssets, dialogs: DIALOGS, touch: !!this.touch });
-        this.dlg.panel.onOpen = () => {
-            this.combat.cancelCharge();
-            this.navigator.cancel();
-            this.chop.cancel();
-            this.playerInput.reset();
-            this.timeScale.pause(this.dlg.panel.key);
-            syncPanels();
-        };
-        this.dlg.onPanelClose = () => { this.timeScale.resume(this.dlg.panel.key); syncPanels(); };
+        this.input.bind("bag", this, () => this.toggleUI(FunID.BAG));
+        this.input.bind("character", this, () => this.toggleUI(FunID.CHARACTER));
+        // Esc：先关 FGUI 界面，再关最上层的旧面板；都没有时什么都不做
+        this.input.bind("menu", this, () => { if (!this.closeFguiPanels()) Panel.closeTop(); });
+        this.input.bind("map", this, () => { this.closeFguiPanels(); Panel.closeAll(); });    // M：先关面板，PlayerInput 照常开关地图
+        if (this.touch) this.touch.panelHit = (x, y) => Panel.hitBody(x, y) || this.fguiHit(x, y);
+        // 对话（FGUI，eone/game/module/dialog）：DialogUI 打开关闭走 PanelHost.onOpen / onClose（和背包、角色一样暂停、挡输入）
+        // 已经接过或完成的任务，它的接取选项不再出现（quests 后面才建，闭包运行时才读）
+        this.dlg = new DialogHost({
+            dialogs: DIALOGS, touch: !!this.touch, seen: id => this.seenDialogs.has(id),
+            offered: action => {
+                const ids = Object.keys(QUESTS).filter(id => QUESTS[id].acceptActions.indexOf(action) >= 0);
+                return ids.length === 0 || !this.quests || ids.some(id => this.quests.status(id) === "none");
+            },
+        });
         this.dlg.onSeen = id => this.seenDialogs.mark(id);
         // 元素切换（3.4）：Q 键，无 → 风 → 火 → 无。面板开着时 InputMap 已屏蔽
         this.input.bind("element", this, () => this.combat.cycleElement());
@@ -633,6 +693,7 @@ export class Game {
         this.input.bind("interact", this, () => {
             if (this.taming.active) return;   // 驯服中交互键不做任何事（马可能跑到资源点、水边）
             const p = this.player.pos, what = interactNow();
+            if (what === "windmill") { this.windmill!.open(); return; }
             if (what === "tame") {
                 const r = this.taming.start();
                 const t = tameStartText(r, HORSE, this.taming.cooldown);
@@ -652,9 +713,11 @@ export class Game {
         // 交互键优先级（3.9b、4.2、4.3）：NPC > 风铃石 > 观天石 > 资源点 > 砍树（Resources.interactPriority）
         // 驯马（4.7）：野马在交互范围内、没在钓鱼和对话、旁边没有 NPC 时，交互键给驯马（野马群附近没有 NPC 和建筑）。
         // 已经有马、骑着马、召唤中（check 返回 owned / busy / far）时让给后面的动作（采集、钓鱼、砍树），不占键
-        const interactNow = () => {
+        const interactNow = this.interactNow = () => {
             const p = this.player.pos;
             if (!this.dlg.open && !this.fishing.active && !this.npcs.nearest && this.tameUsable(p.x, p.z)) return "tame" as const;
+            // 风车顶的宝箱：吊篮落地后站在宝箱旁边（附近没有 NPC 和其他交互物）
+            if (!this.dlg.open && !this.fishing.active && !this.npcs.nearest && this.windmill && this.windmill.canOpen(p.x, p.z)) return "windmill" as const;
             return withHome(interactPriority({
                 dialogOpen: this.dlg.open, nearNpc: !!this.npcs.nearest,
                 nearWaystone: this.waystones.nearestInRange(p.x, p.z) >= 0,
@@ -673,7 +736,7 @@ export class Game {
             if (what === "waystone") { this.waystones.interact(); return true; }
             // 观天石、资源点：按住时占住交互键（不砍树），动作只在按下的那一下做（见下面 bind("interact")），
             // 否则按住 E 会每帧采一株、把附近的草药一扫而空。采完 0.4 秒内（holding）也占住，免得紧接着砍旁边的树
-            if (what === "weatherStone" || what === "resource" || what === "fish" || what === "home" || what === "tame") return true;
+            if (what === "weatherStone" || what === "resource" || what === "fish" || what === "home" || what === "tame" || what === "windmill") return true;
             // 采完 0.4 秒内也占住（不砍旁边的树），但旁边有 NPC 时照常交谈（第 2 次复核建议 3）
             if (what !== "talk" || !n) return this.resources.holding;
             const override = this.quests.dialogFor(n.def.id);
@@ -706,12 +769,11 @@ export class Game {
             onGranted: (text, levelUp) => {
                 if (levelUp) events.emit("levelUp", { level: this.progression.level });
                 this.toast.event(text);
-                this.bagPanel.refresh();
-                this.charPanel.refresh();
+                this.refreshFguiPanels();
                 events.emit("saveRequested", { reason: "gm" });
             },
         });
-        this.inventory.onEquipChanged = () => { this.rules.refresh(); this.life.refresh(); this.bagPanel.refresh(); this.charPanel.refresh(); };
+        this.inventory.onEquipChanged = () => { this.rules.refresh(); this.life.refresh(); this.refreshFguiPanels(); };
         this.playerInput.potions = this.life;
         this.life.onItemGained = (id, count, source) => events.emit("itemGained", { id, count, source });
         this.life.onDeath = (x, z, goldLost) => {
@@ -725,18 +787,8 @@ export class Game {
             // 镜头直接对准复活点，不从死亡地点插值过去（1.10b，计划修订 #68）
             this.cameraRig.snap(this.player.pos);
         };
-        // 状态条（1.8）：要用 combat.energy 和 life，所以放在它们之后；受击方向读镜头 yaw。图层顺序由 ui/Layers 的 zOrder 决定
-        this.playerBars = new PlayerBars({
-            player: this.player, progress: this.progression, wallet: this.wallet, energy: this.combat.energy, life: this.life,
-        });
+        // 受击方向读镜头 yaw。图层顺序由 ui/Layers 的 zOrder 决定
         this.hitDir = new HitDirection(this.player, this.cameraRig);
-        // 技能栏（3.5）：手机上叠在技能按钮上，要在 TouchControls 之后创建
-        this.skillBar = new SkillBarHud(this.combat.skills, !!this.touch, RenderDebugPanel.reservedHeight());
-        // 电脑主界面按钮：点按钮 = 按快捷键（InputMap.trigger 走同一个 fire）；"说明"没有快捷键，直接开说明面板
-        if (!this.touch) {
-            this.pcButtons = new PcButtons(a => this.input.trigger(a), RenderDebugPanel.reservedHeight());
-            this.pcButtons.onHelp = () => this.helpPanel.toggle();
-        }
         // 格子改动：NavGrid.onCellChanged → cellChanged 事件 → 重建画面、小地图、重新寻路
         this.cellEdits = new CellEdits(this.nav, this.chunks, this.minimap, this.navigator, this.monsters);
         // 世界改动存档和过期长回（2.5）：要在 CellEdits 之后创建（CellEdits 先把 nav.onCellChanged 转成事件）
@@ -757,17 +809,19 @@ export class Game {
         this.saves.register(this.bosses.records);
         this.saves.register(this.quests);
         this.saves.register(this.waystones);
+        if (this.windmill) this.saves.register(this.windmill);
         this.saves.register(this.resources);
         this.saves.register(this.home);
         this.saves.register(this.crafting);
         this.saves.register(this.mount);
         // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
         const inset = RenderDebugPanel.reservedHeight();
-        this.tracker = new QuestTracker(this.quests, !!this.touch, inset);
+        const hudModel = new HudModel(this.quests, !!this.touch, inset, Laya.stage.width, Laya.stage.height);
+        this.hudModel = hudModel;
         // 提示卡片区（3.14b）：顶边、右边、宽度和同屏张数都由任务栏按屏幕算
-        this.tracker.onEventArea = a => this.toast.setEventArea(a);
-        // 点任务栏下面的建议行：打开说明面板的"当前建议"页（手机上没有"说明"按钮，这是手机的入口）
-        this.tracker.onAdviceClick = () => this.helpPanel.openTab(1);
+        hudModel.onEventArea = a => this.toast.setEventArea(a);
+        this.toast.setEventArea(trackerEventArea(hudModel.place));
+        Laya.stage.on(Laya.Event.RESIZE, this, this.onHudResize);
         this.bossBar = new BossBar(this.bosses, !!this.touch, inset);
         // 任务指引（3.16）：目标位置只在任务变化、读档后重算，距离每帧算
         this.guide = new QuestGuide({
@@ -779,7 +833,20 @@ export class Game {
             towns.all.map(t => ({ x: t.x, z: t.z, label: t.id === HOME_TOWN_ID ? HOME_NAME : t.name })),
             lairs.map(l => ({ x: l.x, z: l.z, label: BOSSES[l.bossId]?.name })),
         );
-        this.tracker.distances = this.guide;
+        // 主界面（FGUI，eone/game/module/mainhud）：数据每帧现读。点按钮 = 按快捷键（InputMap.trigger 走同一个 fire）
+        HudHost.deps = {
+            model: hudModel, player: this.player, progress: this.progression, wallet: this.wallet, energy: this.combat.energy, life: this.life,
+            skills: this.combat.skills, skillId: i => this.combat.skills.bar.skill(i),
+            element: () => this.combat.element, unlocked: () => this.combat.unlocked,
+            distances: this.guide, place: () => this.banner.placeName,
+            weather: () => `${weatherDef(this.weatherState.id)?.name ?? ""} · ${PHASE_NAMES[this.clock.phase]}`,
+            bigMap: () => this.minimap.isBig,
+            trigger: a => this.input.trigger(a),
+            onHelp: () => this.helpPanel.toggle(),
+            // 点任务栏下面的建议行：打开说明面板的"当前建议"页（手机上没有"说明"按钮，这是手机的入口）
+            onAdviceClick: () => this.helpPanel.openTab(1),
+        };
+        UIMgr.ins.openUI(FunID.MAIN_HUD);
         this.npcs.attachLabels(camera, uiLayer("damage"));   // 和伤害数字同层：被 HUD 盖住，鼠标穿透
         // 探索（3.9a）：点亮小地名和首次到达锁点给经验；SpotSight 要在 Abilities 之后创建（"获得能力"提示先出）
         const xpGain = (n: number) => {
@@ -792,6 +859,8 @@ export class Game {
             fogEnd: () => this.weather.fogEnd,   // 可见距离跟当前天气的雾（3.9 复核建议 4，4.2）
         });
         this.spotSight.onUnlockHint = text => this.toast.event(text);
+        this.sealHint = new SealHint({ spots: locks.all, mask: () => this.abilities.mask(), reached: id => this.lockSpots.hasReached(id) });
+        this.sealHint.onHint = text => this.toast.event(text);
         // 当前建议：条件都现读，每秒算一次；结果变了改任务栏下面那一行（说明面板自己读 list）
         const equippedFor = (slot: string): GearLike[] => {
             const ids = slot === "trinket" ? ["trinket1", "trinket2"] as const : slot === "bow" ? ["bow"] as const : ["armor"] as const;
@@ -812,6 +881,12 @@ export class Game {
             trackedTargets: () => trackedTargets(this.quests.tracked(), (id, step) => QUESTS[id]?.steps[step]?.goal ?? null),
         }, !!this.touch);
         this.minimap.fog = this.discovery;
+        this.exploreFog = new ExploreFog({
+            scene, camera, fog: this.discovery, groundAt: groundY,
+            fogColor: () => this.weather.currentFogColor,
+        });
+        // 雾里的 NPC：头顶名字和感叹号是 2D 文字，后期处理盖不到，跟着雾一起藏
+        this.npcs.labelHidden = (x, z) => !!this.exploreFog && this.exploreFog.fogged(x, z);
         this.minimap.spots = this.spotSight;
         this.minimap.waystones = this.waystones;
         // 风铃石：激活提示并保存；大地图点击传送（读条 2 秒）；落地后清动作、预热块、镜头对准
@@ -829,6 +904,7 @@ export class Game {
             this.cameraRig.snap(this.player.pos);
             this.weatherState.update(x, z);
             this.weather.update(0, x, z);
+            this.exploreFog?.update(0, x, z);
         };
         // 家园（4.5）：开放、建成、休息、回家读条
         const landAt = (x: number, z: number) => {
@@ -839,6 +915,7 @@ export class Game {
             this.cameraRig.snap(this.player.pos);
             this.weatherState.update(x, z);
             this.weather.update(0, x, z);
+            this.exploreFog?.update(0, x, z);
         };
         this.home.onOpened = () => { this.toast.event(HOME_OPENED_TEXT); events.emit("saveRequested", { reason: "homeOpened" }); };
         this.home.onBuilt = (id, level) => {
@@ -850,6 +927,7 @@ export class Game {
         this.home.onRested = () => {   // 跳过时间后天气、昼夜按新时间直接生效
             this.weatherState.update(this.player.pos.x, this.player.pos.z);
             this.weather.update(0, this.player.pos.x, this.player.pos.z);
+            this.exploreFog?.update(0, this.player.pos.x, this.player.pos.z);
             events.emit("saveRequested", { reason: "rest" });
         };
         this.home.onCastCancel = r => this.toast.event(homeTeleportText(r));
@@ -859,18 +937,18 @@ export class Game {
             const r = this.waystones.requestTeleport(i);
             if (r) this.toast.event(teleportBlockText(r));
         };
-        // 顺序：guide.refresh → npcs.refreshMarks → tracker.refresh
+        // 顺序：guide.refresh → npcs.refreshMarks → hudModel.refresh
         const refreshGuide = () => {
             this.guide.refresh(this.player.pos.x, this.player.pos.z);
             this.npcs.refreshMarks(this.guide);
         };
         refreshGuide();
-        this.tracker.refresh(true);
+        hudModel.refresh(true);
         // 任务推进、完成：刷新指引和任务栏并出提示（不每帧刷新）
         events.on("questUpdated", this, () => {
-            if (!this.tracker) return;
+            if (!this.hudModel) return;
             refreshGuide();
-            for (const c of this.tracker.refresh()) this.toast.event(questToastText(c));
+            for (const c of this.hudModel.refresh()) this.toast.event(questToastText(c));
         });
         this.saves.register(this.discovery);
         this.saves.register(this.spotSight);
@@ -879,7 +957,11 @@ export class Game {
         this.hint = new Hint(() => hintLayout(W(), H(), touch, inset));
         // 手机上高亮对应按钮：id 来自 data/Tutorial 的表，先按触屏按钮表核对（表外的 id 忽略）
         const isButton = (id: string): id is TouchButtonId => INPUT_BINDINGS.touch.some(b => b.id === id);
-        this.hint.model.onButton = (id, on) => { if (this.touch && isButton(id)) this.touch.highlight(id, on); };
+        // 主界面上的按钮跟着高亮（电脑的技能盘、手机的触屏按钮画面都在 FGUI 主界面）
+        this.hint.model.onButton = (id, on) => {
+            HudHost.highlight(id, on);
+            if (this.touch && isButton(id)) this.touch.highlight(id, on);
+        };
         this.major = new MajorBanner(() => majorLayout(W(), H(), touch, inset));
         // 消息记录：事件卡片、操作提示、重大横幅、地名横幅（拾取不记）
         const log = (kind: "event" | "hint" | "major" | "place") => (text: string) => this.messageLog.add(kind, text, this.uptime);
@@ -1023,12 +1105,13 @@ export class Game {
         this.weatherState.update(this.player.pos.x, this.player.pos.z);
         this.weatherSilent = false;
         this.weather.update(0, this.player.pos.x, this.player.pos.z);
+        this.exploreFog?.update(0, this.player.pos.x, this.player.pos.z);
         // 读档恢复了任务但不发 questUpdated：指引和任务栏按读档后的状态重画（不出提示）
         refreshGuide();
-        this.tracker.refresh(true);
+        this.hudModel.refresh(true);
         // 当前建议按读档后的状态马上算一次（不等 1 秒）
         this.advice.refresh();
-        this.tracker.setAdvice(this.advice.top ? this.advice.top.text : "");
+        this.hudModel.setAdvice(this.advice.top ? this.advice.top.text : "");
         // 读档前块预热刷出的、存档里还在复活计时的怪，立即收回（2.6）
         this.monsters.purgeAfterLoad();
 
@@ -1058,9 +1141,9 @@ export class Game {
      * 13. 寻路线                                        PathDebugDraw
      * 14. 小地图                                        Minimap
      * 15. 横幅、提示（2.7a）、任务（3.8）、任务指引和距离（3.16）  AreaBanner、Toast、QuestManager、QuestGuide  dt
-     * 15b. NPC（3.7，转身用真实 dt）、对话提示、手机砍树按钮改"交谈"  NpcManager、DialogPanel
+     * 15b. NPC（3.7，转身用真实 dt）、对话提示、手机砍树按钮改"交谈"  NpcManager、DialogHost
      * 16. 昼夜光照（4.1）、天气、音乐（4.10）             DayNight、Weather、MusicRouter、Music   dt
-     * 17. HUD、状态条、受击方向（1.8）、技能栏、首领血条（3.14）、引导和提示（3.10）  Hud、PlayerBars、HitDirection、SkillBarHud、BossBar、TutorialManager（gdt）、Hint、MajorBanner、CastBar   dt
+     * 17. HUD、状态条、受击方向（1.8）、技能栏、首领血条（3.14）、引导和提示（3.10）  Hud、MainHudUI（HudHost.update）、HitDirection、BossBar、TutorialManager（gdt）、Hint、MajorBanner、CastBar   dt
      * 18. 游戏时间、游玩时间（0.3 新增，放在最后，不影响前面的任何系统）；存档计时 AutoSave.tick（2.4）、刷怪点和首领复活计时   dt
      * 1.3 新增：帧开头 TimeScale.tick；伤害数字放在镜头之后（投影要用这一帧镜头的最终位置，含震动）。
      * dt 分工（实现计划 §3.1 第 11 条）：gdt = 玩法（只受顿帧）、edt = 敌人（顿帧 + 子弹时间）、dt = 真实时间
@@ -1076,7 +1159,7 @@ export class Game {
         // 坐骑（4.7）：速度 = 坐骑速度 × 地形系数（没骑时步行）；驯服中主角跟着马走，不读移动
         p.speed = this.mount.moveSpeed(PLAYER_SPEED);
         if (this.taming.active) {
-            if (Panel.anyOpen || this.dlg.open) this.taming.interrupt("blocked");
+            if (this.anyPanelOpen || this.dlg.open) this.taming.interrupt("blocked");
             this.input.readMove(this.tameMove);
             this.taming.update(gdt, this.tameMove.x, this.tameMove.z);
             const h = this.taming.horse;
@@ -1102,6 +1185,7 @@ export class Game {
         this.lockSpots.update(p.pos, this.abilities.mask());   // 能力不够时走到也不算到达（#102）
         this.discovery.update(p.pos.x, p.pos.z);
         this.spotSight.update(dt, p.pos.x, p.pos.z);
+        this.sealHint.update(dt, p.pos.x, p.pos.z);
         this.monsters.update(edt, p.pos);
         this.bosses.update(edt);
         p.tickIncoming(edt);
@@ -1111,6 +1195,8 @@ export class Game {
         this.rules.takeHit(this.rocks.update(edt, p.pos.x, p.centerY, p.pos.z), this.rocks.lastHitFrom);
         this.life.update(gdt);
         this.waystones.update(gdt);   // 传送读条、补药瓶（3.9b）
+        this.waystoneRender.update(dt);
+        if (this.windmill) { this.windmill.update(gdt); this.windmillRender!.update(gdt); }
         this.particles.update(gdt);
         this.loot.update(gdt);
         this.resources.tier = quality.tier;
@@ -1126,37 +1212,51 @@ export class Game {
         this.toast.update(dt);
         this.quests.update(dt, p.pos);
         this.guide.update(p.pos.x, p.pos.z);
-        if (this.tracker) this.tracker.updateDistances();   // 距离档位没变时不改文字
-        this.bagPanel.update(dt);   // 长按对比计时（真实 dt，面板关着时直接返回）
         this.npcs.update(dt, p.pos);
-        this.dlg.setPrompt(this.npcs.nearest ? (this.touch ? "交谈" : "按 E 交谈") : "");
-        if (this.touch) this.touch.setLabel("chop", this.npcs.nearest ? "交谈" : this.tameUsable(p.pos.x, p.pos.z) ? "驯马" : this.home.nearestBuilding(p.pos.x, p.pos.z) ? "家园" : this.resources.canInteract(p.pos.x, p.pos.z) ? "采集" : this.fishing.active || this.fishing.canStart(p.pos.x, p.pos.z) ? "钓鱼" : "砍树");
+        // 靠近提示框（"按 E 交谈"那个框）：和交互键同一套优先级，按下 E 做的就是框里写的
+        {
+            const n = this.promptIn, x = p.pos.x, z = p.pos.z;
+            n.action = this.interactNow();
+            n.fishing = this.fishing.active;
+            n.waystoneActive = false;
+            n.resourceKind = "";
+            n.name = "";
+            if (n.action === "waystone") {
+                const i = this.waystones.nearestInRange(x, z);
+                n.waystoneActive = i >= 0 && this.waystones.markers[i].active;
+            } else if (n.action === "resource") {
+                // 刚采完的 0.4 秒里 canInteract 仍为 true（holding，占住交互键免得砍树），但旁边已经没有能采的了：不提示
+                const r = this.resources.nearestInteractable(x, z);
+                if (!r) n.action = "none";
+                else {
+                    n.resourceKind = r.kind;
+                    const mat = r.node ? r.node.materialId : r.rare ? r.rare.materialId : "";
+                    n.name = mat ? materialDef(mat)?.name ?? "" : "";
+                }
+            } else if (n.action === "home") {
+                const b = this.home.nearestBuilding(x, z);
+                n.name = b ? homeBuilding(b)?.name ?? "" : "";
+            }
+            this.dlg.setPrompt(interactPromptText(n, !!this.touch));
+            if (this.touch) {
+                const label = interactButtonLabel(n.action);
+                this.touch.setLabel("chop", label);
+                HudHost.setLabel("chop", label);
+            }
+        }
         this.dayNight.update(p.pos.x, p.centerY, p.pos.z);   // 用上一帧推进后的时钟，晚一帧无所谓
         this.weatherState.update(p.pos.x, p.pos.z);
         this.weather.update(dt, p.pos.x, p.pos.z);
+        if (this.exploreFog) this.exploreFog.update(dt, p.pos.x, p.pos.z);   // 雾色用这一帧天气的
         this.musicRouter.update();   // 音乐（4.10）：区域、首领、战斗层、夜晚
         this.music.update(dt);
         this.hud.update(dt);
-        this.playerBars.update(dt);
         this.hitDir.update(dt);
-        this.skillBar.update(dt);
-        // 当前建议（每秒算一次）、说明面板、电脑主界面按钮上的元素名和药瓶数
+        // 主界面（状态区、技能盘、任务栏距离；显示内容变了才改）、当前建议（每秒算一次）、说明面板
+        HudHost.update(dt);
         this.uptime += dt;
-        if (this.advice && this.advice.update(dt) && this.tracker) this.tracker.setAdvice(this.advice.top ? this.advice.top.text : "");
+        if (this.advice && this.advice.update(dt) && this.hudModel) this.hudModel.setAdvice(this.advice.top ? this.advice.top.text : "");
         this.helpPanel.update(dt);
-        if (this.pcButtons) {
-            // 元素、药瓶数变了才拼文字（平时不分配）
-            const el = this.combat.element, pot = this.life.potions * 100 + this.life.maxPotions;
-            if (el !== this.pcShownElement) {
-                this.pcShownElement = el;
-                this.pcButtons.setName("element", el === "none" ? "无元素" : `${ELEMENTS[el as ElementId]?.name ?? el}元素`);
-            }
-            if (pot !== this.pcShownPotions) {
-                this.pcShownPotions = pot;
-                this.pcButtons.setName("potion", `药 ${this.life.potions}/${this.life.maxPotions}`);
-            }
-            this.pcButtons.setBigMap(this.minimap.isBig);
-        }
         // 引导提示（3.10）：判断用玩法 dt（暂停时不触发），界面用真实 dt；读条或重大横幅压住时操作提示让开
         this.tutorial.update(gdt);
         this.castBar.update();
@@ -1191,6 +1291,55 @@ export class Game {
         return r !== "far" && r !== "owned" && r !== "busy";
     }
 
+    // ── FGUI 界面（背包、角色）──
+
+    /** 舞台变了：主界面任务栏的位置、提示卡片区跟着重算（FGUI 主界面没打开时也要算，点击挡板和提示卡片要用） */
+    private onHudResize() {
+        if (this.hudModel) this.hudModel.resize(Laya.stage.width, Laya.stage.height);
+    }
+
+    /** 还有没有开着的面板（旧面板或 FGUI 界面） */
+    private get anyPanelOpen(): boolean {
+        return Panel.anyOpen || this.fguiOpen > 0;
+    }
+
+    /** 开关一个 FGUI 界面：开着就关，关着就开（UIMgr 会关掉其他 DIALOG） */
+    private toggleUI(funID: number) {
+        const ui = UIMgr.ins.getUI(funID);
+        if (ui && ui.isOpenning()) UIMgr.ins.closeUI(funID);
+        else UIMgr.ins.openUI(funID);
+    }
+
+    /** 关掉开着的 FGUI 界面；返回有没有关掉 */
+    private closeFguiPanels(): boolean {
+        let closed = false;
+        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG]) {
+            const ui = UIMgr.ins.getUI(id);
+            if (!ui || !ui.isOpenning()) continue;
+            UIMgr.ins.closeUI(id);
+            closed = true;
+        }
+        return closed;
+    }
+
+    /** 装备、金币、等级变化后刷新背包和角色界面（没打开时它们直接返回） */
+    private refreshFguiPanels() {
+        (UIMgr.ins.getUI(FunID.BAG) as BagUI | undefined)?.refresh();
+        (UIMgr.ins.getUI(FunID.CHARACTER) as CharacterUI | undefined)?.refresh();
+    }
+
+    /** 舞台坐标 (x, y) 落在开着的 FGUI 界面上（手机：面板开着时点面板外的背包按钮才算切换） */
+    private fguiHit(x: number, y: number): boolean {
+        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG]) {
+            const ui = UIMgr.ins.getUI(id);
+            const v = ui && ui.isOpenning() ? ui.displayObject : null;
+            if (!v) continue;
+            const r = v.localToGlobalRect(0, 0, v.width, v.height);
+            if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) return true;
+        }
+        return false;
+    }
+
     /** 依次销毁各系统（start 没完成时部分系统还没创建，所以都用 ?.） */
     destroy() {
         this.destroyed = true;
@@ -1202,8 +1351,11 @@ export class Game {
         this.unregisterAccount();
         this.unregisterArea();
         this.unregisterDayNight();
+        this.unregisterWindmill();
         this.dayNight?.destroy();
         this.weatherState?.destroy();
+        this.exploreFog?.destroy();
+        this.exploreFog = null;
         this.unregisterQuality();
         this.xpRewards?.destroy();
         this.sfx?.destroy();
@@ -1216,8 +1368,11 @@ export class Game {
         this.status?.destroy();
         this.loot?.destroy();
         this.lootView?.destroy();
-        this.skillBar?.destroy();
-        this.tracker?.destroy();
+        Laya.stage.off(Laya.Event.RESIZE, this, this.onHudResize);
+        if (this.hudModel) this.hudModel.onEventArea = null;
+        this.hudModel = null;
+        UIMgr.ins.closeUI(FunID.MAIN_HUD);
+        HudHost.reset();
         this.bossBar?.destroy();
         this.combat?.destroy();
         this.bosses?.destroy();   // 要在 monsters 之前：先注销外部目标
@@ -1245,16 +1400,14 @@ export class Game {
         this.playerInput?.destroy();
         this.input?.destroy();
         this.hud?.destroy();
-        this.playerBars?.destroy();
         this.hitDir?.destroy();
         this.hurtFlash?.destroy();
         this.minimap?.destroy();
         this.banner?.destroy();
         this.toast?.destroy();
-        this.bagPanel?.destroy();
-        this.charPanel?.destroy();
+        UIMgr.ins.closeAll();
+        PanelHost.deps = null;
         this.helpPanel?.destroy();
-        this.pcButtons?.destroy();
         this.dlg?.destroy();
         this.npcs?.destroy();
         this.quests?.destroy();
@@ -1263,6 +1416,9 @@ export class Game {
         this.hint?.destroy();
         this.major?.destroy();
         this.castBar?.destroy();
+        this.waystoneRender?.destroy();
+        this.windmillRender?.destroy();
+        this.windmill?.destroy();
         this.waystones?.destroy();
         this.abilities?.destroy();
         events.offAll(this);

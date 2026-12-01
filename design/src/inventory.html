@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><title>背包</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.panel.bag { left: 140px; top: 52px; width: 1000px; height: 640px; }
+.tabs { left: 28px; top: 34px; }
+.tab-line { left: 20px; right: 20px; top: 72px; }
+.filters { position: absolute; left: 28px; top: 86px; display: flex; gap: 6px; align-items: center; }
+.filters .sep { width: 1px; height: 18px; background: var(--line); margin: 0 6px; }
+.grid { position: absolute; left: 28px; top: 124px; width: 668px; display: grid; grid-template-columns: repeat(10, 60px); gap: 8px; }
+.cap { position: absolute; left: 28px; bottom: 24px; display: flex; gap: 20px; align-items: center; font-size: 13px; }
+.cap .g { display: flex; align-items: center; gap: 5px; color: #f1cd5a; font-size: 15px; }
+.cap .g i { width: 22px; height: 22px; display: inline-block; }
+.cap .btn { margin-left: auto; }
+.slot.hov { outline: 1px solid rgba(241,226,180,0.7); outline-offset: 1px; filter: brightness(1.25); }
+.scroll { position: absolute; left: 706px; top: 124px; width: 8px; height: 446px; border-radius: 4px; background: rgba(0,0,0,0.5); box-shadow: inset 0 1px 2px #000; }
+.scroll i { position: absolute; left: 0; right: 0; top: 0; height: 150px; border-radius: 4px; background: linear-gradient(90deg, #d8dde0, #9aa2a8); }
+
+/* 详情 */
+.detail { position: absolute; right: 24px; top: 86px; width: 256px; bottom: 24px; padding: 16px; border-radius: 5px; background: rgba(10, 15, 20, 0.6); border: 1px solid var(--line); }
+.dh { display: flex; gap: 12px; align-items: center; }
+.dh .slot { width: 72px; height: 72px; flex: none; }
+.dh .nm { font-size: 18px; color: var(--q-purple); }
+.dh .sub { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+.qtag { display: inline-block; padding: 0 6px; margin-top: 4px; border-radius: 3px; font-size: 11px; color: #1a1020; background: var(--q-purple); }
+.mainstat { display: flex; justify-content: space-between; align-items: baseline; }
+.mainstat .v { font-size: 26px; color: var(--gold-hi); }
+.afx { font-size: 13px; line-height: 24px; }
+.afx div { display: flex; justify-content: space-between; }
+.afx .p::before { content: "◆ "; color: var(--q-blue); font-size: 9px; vertical-align: 2px; }
+.afx .play { color: #d8b8ff; line-height: 18px; font-size: 12px; margin-top: 6px; padding: 6px 8px; border-left: 2px solid var(--q-purple); background: rgba(179,107,255,0.1); display: block; }
+.dbtns { position: absolute; left: 16px; right: 16px; bottom: 16px; display: flex; gap: 10px; }
+.dbtns .btn { flex: 1; min-width: 0; }
+
+/* 悬停对比 */
+.tooltip.cmp { left: 250px; top: 196px; width: 228px; font-size: 12px; }
+.cmp .hd { font-size: 12px; color: var(--text-mute); margin-bottom: 6px; }
+.cmp .nm { font-size: 14px; color: var(--q-blue); }
+.cmp .row { display: flex; justify-content: space-between; line-height: 22px; }
+</style></head>
+<body>
+<div class="scene"></div><div class="dim"></div>
+
+<div class="panel bag">
+    <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+    <div class="title-plaque kai">背 包</div>
+    <div class="btn-close"></div>
+
+    <div class="tabs"><div class="tab on kai">装备</div><div class="tab kai">素材</div></div>
+    <div class="tab-line"></div>
+
+    <div class="filters">
+        <span class="chip on">全部</span><span class="chip">弓</span><span class="chip">衣服</span><span class="chip">饰品</span>
+        <span class="sep"></span>
+        <span class="chip"><i class="dot" style="background:var(--q-green)"></i>优秀+</span>
+        <span class="chip"><i class="dot" style="background:var(--q-blue)"></i>精良+</span>
+        <span class="chip"><i class="dot" style="background:var(--q-purple)"></i>史诗+</span>
+    </div>
+
+    <div class="grid" id="grid"></div>
+    
+
+    <div class="cap">
+        <span class="g"><i class="ico" data-ico="gold"></i>3,480</span>
+        <span class="dimtxt">容量 <b style="color:var(--text)">23</b> / 60</span>
+        <span class="btn sm warm" style="margin-left:330px">一键分解</span>
+        <span class="btn sm">整理</span>
+    </div>
+
+    <div class="detail">
+        <div class="dh">
+            <div class="slot q q-purple"><div class="ico" data-ico="bow2"></div><span class="lv">Lv6</span></div>
+            <div><div class="nm kai">长风弓</div><div class="sub">弓 · 需要等级 6</div><span class="qtag">史诗</span></div>
+        </div>
+        <div class="divider"></div>
+        <div class="mainstat"><span class="dimtxt">攻击力</span><span class="v">186</span></div>
+        <div class="afx" style="margin-top:6px">
+            <div class="p"><span>暴击率</span><span>+4.2%</span></div>
+            <div class="p"><span>风伤</span><span>+12.0%</span></div>
+            <span class="play">风箭命中后，3 秒内下一次蓄力射击额外射出 2 支箭</span>
+        </div>
+        <div class="divider"></div>
+        <div style="font-size:12px; line-height:20px">
+            <div style="display:flex;justify-content:space-between"><span class="dimtxt">和已装备的猎弓比</span></div>
+            <div style="display:flex;justify-content:space-between"><span>攻击力</span><span class="up">▲ 58</span></div>
+            <div style="display:flex;justify-content:space-between"><span>暴击率</span><span class="up">▲ 4.2%</span></div>
+            <div style="display:flex;justify-content:space-between"><span>攻速</span><span class="down">▼ 3.0%</span></div>
+        </div>
+        <div class="dbtns"><span class="btn sm warm">分解</span><span class="btn sm">装备</span></div>
+    </div>
+
+    <div class="tooltip cmp">
+        <div class="hd">悬停 · 精良 皮甲</div>
+        <div class="nm kai">皮甲 <span class="mute" style="font-size:11px">Lv5</span></div>
+        <div class="divider" style="margin:6px 0"></div>
+        <div class="row"><span>生命</span><span>420 <span class="up">▲ 96</span></span></div>
+        <div class="row"><span>防御</span><span>38 <span class="up">▲ 12</span></span></div>
+        <div class="row"><span>生命 %</span><span>+7% <span class="up">新</span></span></div>
+        <div class="row"><span>暴击伤害</span><span class="down">— 失去 8%</span></div>
+    </div>
+</div>
+
+<script>
+const items = [
+    ["bow2","purple",6,1,1],["bow","white",1,0,0,1],["armor2","blue",5,0,0,0,1],["ring","blue",4,0,1],["charm","green",3],
+    ["armor","green",2],["ring","green",3],["bow","green",4],["charm","blue",5,0,1],["armor","white",1],
+    ["bow","blue",5],["ring","white",2],["armor2","green",4],["charm","purple",6],["ring","orange",6],
+    ["bow","white",2],["armor","white",3],["charm","white",1],["bow2","green",5],["armor2","blue",6],
+    ["ring","green",2],["bow","white",3],["charm","green",4],
+];
+let h = "";
+for (let i = 0; i < 60; i++) {
+    const it = items[i];
+    if (!it) { h += `<div class="slot"></div>`; continue; }
+    const [ico, q, lv, sel, nw, eq, hov] = it;
+    h += `<div class="slot q q-${q}${sel ? " sel" : ""}${hov ? " hov" : ""}"><div class="ico" data-ico="${ico}"></div>${q === "purple" || q === "orange" ? '<i class="gem"></i>' : ""}${eq ? '<span class="eq">装</span>' : ""}${nw ? '<span class="new"></span>' : ""}<span class="lv">Lv${lv}</span></div>`;
+}
+document.getElementById("grid").innerHTML = h;
+</script>
+<script src="icons.js"></script><script src="scene.js"></script>
+</body></html>

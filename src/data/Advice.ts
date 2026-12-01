@@ -118,7 +118,7 @@ export const ADVICE: readonly AdviceDef[] = [
         when: [{ type: "openSpots", min: 1 }],
     },
     {
-        id: "explore", text: "去没去过的地方看看，小地图上灰色的是迷雾",
+        id: "explore", text: "去没去过的地方看看，起雾的地方还没去过",
         when: [], fallback: true,
     },
 ];

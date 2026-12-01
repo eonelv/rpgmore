@@ -11,7 +11,8 @@ import { Stamina } from "../../src/game/actors/Stamina.ts";
 import { ChargeTimer } from "../../src/game/actors/Charge.ts";
 import { Player } from "../../src/game/actors/Player.ts";
 import { INPUT_BINDINGS, TOUCH_BUTTONS } from "../../src/data/Input.ts";
-import { cooldownFraction, cooldownLabel, cooldownLabelKey, skillBarLayout } from "../../src/ui/SkillBarHud.ts";
+import { cooldownFraction, cooldownLabel, cooldownLabelKey } from "../../src/ui/HudData.ts";
+import { pcWheelLayout } from "../../src/ui/HudLayout.ts";
 import type { ShotInfo } from "../../src/world/Targets.ts";
 
 const EPS = 1e-9;
@@ -377,18 +378,17 @@ test("HUD：冷却遮罩比例和剩余秒数文字", () => {
     assert.equal(cooldownLabel(cooldownLabelKey(0)), "");
 });
 
-test("HUD 布局：电脑在右下角一排 1 2 3 不重叠；手机叠在技1~技3 按钮上", () => {
-    const pc = skillBarLayout(1334, 750, 3, false);
-    assert.equal(pc.length, 3);
-    for (const s of pc) {
-        assert.ok(s.x + s.size / 2 <= 1334 && s.y + s.size / 2 <= 750, "在屏幕内");
+test("HUD 布局：电脑技能盘的技 1~3 在右下、在屏幕内、互不重叠", () => {
+    const pc = pcWheelLayout(1334, 750);
+    const skills = ["skill1", "skill2", "skill3"].map(id => pc.find(c => c.id === id)!);
+    for (const s of skills) {
+        assert.ok(s.x + s.r <= 1334 && s.y + s.r <= 750, "在屏幕内");
         assert.ok(s.x > 1334 / 2 && s.y > 750 / 2, "在右下");
     }
-    assert.ok(pc[0].x < pc[1].x && pc[1].x < pc[2].x);
-    assert.ok(pc[1].x - pc[0].x >= pc[0].size, "不重叠");
-    const mob = skillBarLayout(1334, 750, 3, true);
-    assert.equal(mob.length, 3);
-    assert.ok(mob.every(s => s.round));
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) {
+        const a = skills[i], b = skills[j];
+        assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r, `技 ${i + 1} 和技 ${j + 1} 不重叠`);
+    }
 });
 
 // ---------------- 键位 ----------------

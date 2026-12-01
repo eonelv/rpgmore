@@ -55,13 +55,13 @@ test("点亮：出生点的小地名开局点亮、不给经验；第一次进�
     assert.equal(d.litCount, 2);
 });
 
-test("点亮经验按区域等级：等级 3 时 = 118.81 × 0.5 = 59.405", () => {
+test("点亮经验按区域等级：等级 3 时 = 119 × 0.5 = 59.5 → 60", () => {
     const gained: number[] = [];
     const d = new PlaceDiscovery({ home: HOME, areaLevel: () => 3, gainXp: n => gained.push(n) });
     const o = otherPlace();
     d.update(o.x, o.z);
     assert.equal(gained.length, 1);
-    near(gained[0], 59.405, 1e-9);
+    assert.equal(gained[0], 60);
 });
 
 test("读档：已点亮列表恢复，不调 onLit、不给经验；再进去也不重复给；坏数据跳过", () => {
@@ -264,11 +264,11 @@ test("首次到达锁点经验 = 升级所需(区域等级) × 0.3：等级 1 �
         sight.destroy();
         events.clear();
     }
-    // 等级 3：118.81 × 0.3 = 35.643
+    // 等级 3：119 × 0.3 = 35.7 → 36
     const xp3: number[] = [];
     const s3 = new SpotSight({ locks: new LockSpots(spotsFixture()), mask: () => 0, areaLevel: () => 3, gainXp: n => xp3.push(n), noEvents: true });
     s3.onReach("free");
-    near(xp3[0], 35.643, 1e-9);
+    assert.equal(xp3[0], 36);
     assert.equal(s3.onReach("nope"), 0);
 });
 

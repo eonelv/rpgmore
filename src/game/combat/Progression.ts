@@ -2,7 +2,7 @@
  * 经验与升级（设计 02 §6、§7）：获得经验、经验递减、溢出经验、连续升级、60 级封顶后转境界。
  *
  * - xp 是"当前等级里已经攻到的经验"（满级后是当前境界里的经验），升级时扣掉所需经验，剩下的是溢出。
- * - 经验允许是小数（1 级普通怪 4 点，经验递减到 10% 时 0.4 点），HUD 显示时自己取整，不在这里丢掉零头。
+ * - 经验全部是整数：击杀经验按递减算完后四舍五入（最少 1 点），gain() 和读档也会四舍五入，防止外部传进小数。
  * - 满 60 级后经验继续累积，每 REALM_XP 升 1 级境界，境界上限 MAX_REALM；到上限后经验不再增加。
  *   阶段 1 只累计境界，境界的攻击/生命加成（data/Balance 的 realmMul）由以后接入 Stats 的任务生效。
  * - 实现 core/Save 的 Persistent，saveKey "progression"，存 { level, xp, realm }。
@@ -44,7 +44,8 @@ export interface XpGainResult {
  */
 export function killXp(playerLevel: number, monsterLevel: number, xpMul: number = 1, elite: boolean = false): number {
     const tierMul = elite ? ELITE_XP_MUL : 1;
-    return monsterXp(monsterLevel) * tierMul * xpMul * xpDecay(Math.min(playerLevel, MAX_LEVEL), monsterLevel);
+    const v = monsterXp(monsterLevel) * tierMul * xpMul * xpDecay(Math.min(playerLevel, MAX_LEVEL), monsterLevel);
+    return v > 0 ? Math.max(1, Math.round(v)) : 0;
 }
 
 /** 当前这一级（或境界）需要的经验：60 级以前 xpToNext(L)，满级后固定 REALM_XP */
@@ -72,9 +73,9 @@ export class Progression implements Persistent<ProgressionSave> {
     /** 是否已经满级（60 级） */
     get maxed(): boolean { return this._level >= MAX_LEVEL; }
 
-    /** 获得经验（已经算好递减的值，例如 killXp() 的结果）。负数和非数字当 0 */
+    /** 获得经验（已经算好递减的值，例如 killXp() 的结果），四舍五入成整数。负数和非数字当 0 */
     gain(amount: number): XpGainResult {
-        const add = isNum(amount) && amount > 0 ? amount : 0;
+        const add = isNum(amount) && amount > 0 ? Math.round(amount) : 0;
         const before = { level: this._level, realm: this._realm, total: this._xp };
         let gained = add;
         if (this._level >= MAX_LEVEL && this._realm >= MAX_REALM) gained = 0;
@@ -116,7 +117,7 @@ export class Progression implements Persistent<ProgressionSave> {
         this._realm = 0;
         if (!data) return;
         if (isNum(data.level)) this._level = Math.min(MAX_LEVEL, Math.max(1, Math.floor(data.level)));
-        if (isNum(data.xp)) this._xp = Math.max(0, data.xp);
+        if (isNum(data.xp)) this._xp = Math.max(0, Math.round(data.xp));
         if (isNum(data.realm) && this._level >= MAX_LEVEL) this._realm = Math.min(MAX_REALM, Math.max(0, Math.floor(data.realm)));
         this.settle();
     }

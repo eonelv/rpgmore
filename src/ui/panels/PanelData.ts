@@ -166,22 +166,16 @@ export const STAT_ROWS: readonly StatRow[] = [
     { key: "maxStamina", label: "灵息上限", kind: "int" },
 ];
 
-/** 去掉末尾的 ".0" */
-function trim1(v: number): string {
-    const s = (Math.round(v * 10) / 10).toFixed(1);
-    return s.endsWith(".0") ? s.slice(0, -2) : s;
-}
-
-/** 点数：100 以上取整，以下保留 1 位小数（去掉 .0）。27.72 → "27.7"，150.4 → "150" */
+/** 点数：取整数（数值全部是整数）。27.72 → "28"，150.4 → "150" */
 export function fmtPoints(v: number): string {
     if (!isFinite(v)) return "0";
-    return Math.abs(v) >= 100 ? String(Math.round(v)) : trim1(v);
+    return String(Math.round(v));
 }
 
-/** 比例 → 百分比，保留 1 位小数（去掉 .0）。0.05 → "5%"，0.073 → "7.3%"，1.5 → "150%" */
+/** 比例 → 整百分比。0.05 → "5%"，0.073 → "7%"，1.5 → "150%" */
 export function fmtPct(v: number): string {
     if (!isFinite(v)) return "0%";
-    return trim1(v * 100) + "%";
+    return Math.round(v * 100) + "%";
 }
 
 /** 按行的类型格式化一个非负的量（不带符号） */

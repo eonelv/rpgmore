@@ -55,3 +55,26 @@ export const TELEPORT_MOVE_CANCEL = 0.3;
 export const TELEPORT_LAND_OFFSET = 2;
 /** 每个区域摆几个风铃石（设计 08 §2：聚落 1 个 + 野外 2 个） */
 export const WAYSTONES_PER_AREA = 3;
+
+// ───────────────────────── 风车顶的宝箱（风车机关，设计 08 §4、21 §3 37:00） ─────────────────────────
+
+/** 风车机关所在的锁点（tools/scene/layout311 的 LOCK_LAYOUT）：风车立在锁点中心，宝箱挂在吊臂下 */
+export const WINDMILL_SPOT_ID = "changfeng_windmillTop";
+/** 吊臂伸出的方向和长度（米，向 +x）：吊篮和宝箱落在风车中心东边这么远 */
+export const WINDMILL_ARM = 2.4;
+/** 风车的箭靶：中心离地高度、半径（米）。主角没目标时平射（离地约 1.4 米），靶子从地面罩到 6 米高，朝风车射就能中 */
+export const WINDMILL_HIT_Y = 3, WINDMILL_HIT_RADIUS = 3;
+/** 箭靶 id：怪物从 1 自增、矿脉从 2^29、首领从 2^30，风车用 2^28 */
+export const WINDMILL_TARGET_ID = 1 << 28;
+/** 吊篮放下要多久（秒） */
+export const WINDMILL_LOWER_SECONDS = 3;
+/** 吊篮挂着时离地多高（米）：够不着 */
+export const WINDMILL_BASKET_HIGH = 6;
+/** 吊篮落地后，走到宝箱这个距离（米，水平）内按交互键打开 */
+export const WINDMILL_CHEST_RANGE = 2.5;
+/** 用别的箭射风车时提示"要用风箭"，两次提示至少隔这么久（秒） */
+export const WINDMILL_HINT_INTERVAL = 4;
+/** 宝箱里的饰品：品质和部位（设计 08 §4"教学奖励：蓝色饰品"），等级取主角等级 */
+export const WINDMILL_REWARD = { quality: "blue", slot: "trinket" } as const;
+/** 饰品的随机种子偏移（SEED + 这个值） */
+export const WINDMILL_REWARD_SALT = 0x77d1;

@@ -8,8 +8,8 @@ import { test, assert, near } from "./run.ts";
 import { events } from "../../src/core/GameEvents.ts";
 import {
     Music, MusicBackend, MusicVoice, MusicHost, MusicPlatform, WebMusicBackend, ElementVoice,
-    stepLevel, fadeCurve, voiceVolume, nightFx, newNightFx, fillImpulse, pickMusicFormat, isIOSUserAgent,
-    detectMusicPlatform, formatFor, MiniGameMusicBackend, InnerAudioLike,
+    stepLevel, fadeCurve, voiceVolume, nightFx, newNightFx, fillImpulse, 
+    detectMusicPlatform, MiniGameMusicBackend, InnerAudioLike,
 } from "../../src/core/Music.ts";
 import {
     MUSIC_LIST, REGION_MUSIC_BY_BIOME, MUSIC_RAIN_MUL, MUSIC_AREA_HYSTERESIS, BOSS_MUSIC, HOME_MUSIC, COMBAT_LAYER_MUSIC,
@@ -63,12 +63,12 @@ class FakeHost implements MusicHost {
     getVolume(g: "master" | "music") { return this.vol[g]; }
 }
 
-const WEB_OGG: MusicPlatform = { kind: "web", ios: false, canOgg: true };
+const WEB: MusicPlatform = { kind: "web" };
 
 function make(opts: { needsGesture?: boolean; routed?: boolean; hasFx?: boolean } = {}) {
     const backend = new FakeBackend(opts.needsGesture ?? false, opts.routed ?? true, opts.hasFx ?? true);
     const host = new FakeHost();
-    const music = new Music(MUSIC_LIST, host, { platform: WEB_OGG, backend, gestureTarget: null, debug: false });
+    const music = new Music(MUSIC_LIST, host, { platform: WEB, backend, gestureTarget: null, debug: false });
     return { backend, host, music };
 }
 
@@ -142,7 +142,7 @@ test("音乐：换曲交叉淡入 3 秒；1.5 秒时两条轨各一半，3 秒�
     const [a, b] = backend.voices;
     assert.equal(music.levelOf(0), 1);
     assert.ok(a.playing);
-    assert.equal(a.url, "audio/music/bgm_changfeng.ogg");
+    assert.equal(a.url, "resources/audio/music/bgm_changfeng.mp3");
     assert.equal(a.loop, true);
     near(a.volume, 0.7, 1e-9);
 
@@ -152,7 +152,7 @@ test("音乐：换曲交叉淡入 3 秒；1.5 秒时两条轨各一半，3 秒�
     near(music.levelOf(1), 0.5, 1e-6);
     near(a.volume, 0.7 * Math.SQRT1_2, 1e-6);
     near(b.volume, 0.7 * Math.SQRT1_2, 1e-6);
-    assert.equal(b.url, "audio/music/bgm_chifeng.ogg");
+    assert.equal(b.url, "resources/audio/music/bgm_chifeng.mp3");
     run(music, 1.5);
     assert.equal(music.levelOf(0), 0);
     assert.equal(music.levelOf(1), 1);
@@ -186,12 +186,12 @@ test("音乐：3 秒内连换三首，保留较响的轨淡出，较轻的直接
     assert.equal(music.levelOf(1), 0, "较轻的轨归零装新曲");
     near(music.levelOf(0), 2 / 3, 1e-6, "较响的轨保留、继续淡出");
     run(music, 1);
-    assert.ok(backend.voices[1].url.endsWith("bgm_home.ogg"));
+    assert.ok(backend.voices[1].url.endsWith("bgm_home.mp3"));
     near(music.levelOf(0), 1 / 3, 1e-6);
     near(music.levelOf(1), 1 / 3, 1e-6);
     run(music, 2);
     assert.equal(music.current, "bgmHome");
-    assert.ok(backend.voices.some(v => v.playing && v.url.endsWith("bgm_home.ogg")));
+    assert.ok(backend.voices.some(v => v.playing && v.url.endsWith("bgm_home.mp3")));
     assert.equal(backend.voices.filter(v => v.playing).length, 1, "只剩新曲在放");
 });
 
@@ -272,7 +272,7 @@ test("音乐：浏览器手势解锁前不播放、不推进；解锁后在手�
     assert.equal(host.unlocks, 1, "顺带解锁 AudioSystem");
     const playing = backend.voices.filter(v => v.playing);
     assert.equal(playing.length, 1, "手势里立刻开始，不等下一帧");
-    assert.ok(playing[0].url.endsWith("bgm_chifeng.ogg"), "只放当前要放的，不补放解锁前的切换");
+    assert.ok(playing[0].url.endsWith("bgm_chifeng.mp3"), "只放当前要放的，不补放解锁前的切换");
     assert.equal(playing[0].volume, 0);
     run(music, 1.5);
     near(music.levelOf(music.levelOf(0) > 0 ? 0 : 1), 0.5, 1e-6);
@@ -309,7 +309,7 @@ test("音乐：文件加载失败只警告一次、该曲静音、不抛错，�
     assert.equal(warns.length, 1, warns.join("\n"));
     assert.match(warns[0], /bgmChangfeng/);
     assert.deepEqual(music.failedIds(), ["bgmChangfeng"]);
-    assert.ok(backend.voices.some(v => v.url.endsWith("bgm_chifeng.ogg") && v.plays >= 1), "另一首照常放过");
+    assert.ok(backend.voices.some(v => v.url.endsWith("bgm_chifeng.mp3") && v.plays >= 1), "另一首照常放过");
 });
 
 test("音乐：未登记的曲目 ID 只警告一次，当作无声", () => {
@@ -360,7 +360,7 @@ test("音乐：audio 元素 404（error 事件）和格式不支持（play 拒�
     const els: FakeEl[] = [];
     const host = new FakeHost();
     const backend = new WebMusicBackend(host, () => { const e = new FakeEl(); els.push(e); return e as unknown as HTMLAudioElement; });
-    const music = new Music(MUSIC_LIST, host, { platform: WEB_OGG, backend, gestureTarget: null, debug: false });
+    const music = new Music(MUSIC_LIST, host, { platform: WEB, backend, gestureTarget: null, debug: false });
     const { warns } = await (async () => {
         const warns: string[] = [];
         const old = console.warn;
@@ -372,7 +372,7 @@ test("音乐：audio 元素 404（error 事件）和格式不支持（play 拒�
             assert.equal(els.length, 3);
             assert.ok(els.slice(1).every(e => e.loads === 1), "空轨在手势里 load 一次（iOS 解锁元素）");
             const a = els[0];
-            assert.equal(a.src, "audio/music/bgm_changfeng.ogg");
+            assert.equal(a.src, "resources/audio/music/bgm_changfeng.mp3");
             a.fire("error"); a.fire("error");
             run(music, 1);
             // 格式不支持
@@ -421,7 +421,7 @@ test("音乐：有 AudioContext 时元素经 MediaElementSource 接进 music 分
     host.groupInput = () => group as unknown as AudioNode;
     const els: FakeEl[] = [];
     const backend = new WebMusicBackend(host, () => { const e = new FakeEl(); els.push(e); return e as unknown as HTMLAudioElement; });
-    const music = new Music(MUSIC_LIST, host, { platform: WEB_OGG, backend, gestureTarget: null, debug: false });
+    const music = new Music(MUSIC_LIST, host, { platform: WEB, backend, gestureTarget: null, debug: false });
     music.setMain("bgmChangfeng");
     music.setMix(1, 1);
     music.unlock();
@@ -452,11 +452,10 @@ test("音乐：小游戏后端用 InnerAudioContext，循环、音量乘分组�
     host.vol.music = 0.5;
     const platform: MusicPlatform = { kind: "minigame", name: "wx", api };
     const music = new Music(MUSIC_LIST, host, { platform, gestureTarget: null, debug: false });
-    assert.equal(music.format, "m4a");
     music.setMain("bgmChangfeng");
     run(music, 3);
     assert.equal(made.length, 3);
-    assert.equal(made[0].src, "audio/music/bgm_changfeng.m4a");
+    assert.equal(made[0].src, "resources/audio/music/bgm_changfeng.mp3");
     assert.equal(made[0].loop, true);
     near(made[0].volume, 0.7 * 0.5, 1e-6);
     made[0].playing = false;   // 切后台被平台暂停
@@ -469,29 +468,18 @@ test("音乐：小游戏后端用 InnerAudioContext，循环、音量乘分组�
 
 // ───────── 平台选格式 ─────────
 
-test("音乐：按平台选格式（iOS、小游戏 m4a；其他能播 ogg 就 ogg）", () => {
-    assert.equal(pickMusicFormat({ miniGame: true, ios: false, canOgg: true }), "m4a");
-    assert.equal(pickMusicFormat({ miniGame: false, ios: true, canOgg: true }), "m4a");
-    assert.equal(pickMusicFormat({ miniGame: false, ios: false, canOgg: true }), "ogg");
-    assert.equal(pickMusicFormat({ miniGame: false, ios: false, canOgg: false }), "m4a");
-    assert.ok(isIOSUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", "iPhone", 5));
-    assert.ok(isIOSUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "MacIntel", 5), "iPadOS 桌面 UA");
-    assert.ok(!isIOSUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "MacIntel", 0));
-    assert.ok(!isIOSUserAgent("Mozilla/5.0 (Linux; Android 14)", "Linux armv8l", 5));
-
-    const doc = { createElement: () => ({ canPlayType: (t: string) => t.includes("ogg") ? "probably" : "" }) };
+test("音乐：平台检测（小游戏优先于 document，先查 tt）", () => {
+    const doc = { createElement: () => ({}) };
     const inner = { createInnerAudioContext() { return null; } };
-    assert.equal(formatFor(detectMusicPlatform({ document: doc, navigator: { userAgent: "Windows", platform: "Win32" } })), "ogg");
-    assert.equal(formatFor(detectMusicPlatform({ document: doc, navigator: { userAgent: "iPhone", platform: "iPhone" } })), "m4a");
+    assert.equal(detectMusicPlatform({ document: doc }).kind, "web");
     const tt = detectMusicPlatform({ tt: inner, wx: inner, document: doc });
     assert.equal(tt.kind === "minigame" && tt.name, "tt", "先查 tt");
-    assert.equal(formatFor(tt), "m4a");
     assert.equal(detectMusicPlatform({ wx: inner, document: doc }).kind, "minigame", "小游戏优先于适配层模拟的 document");
     assert.equal(detectMusicPlatform({ wx: {}, document: null }).kind, "none");
-    const ogg = new Music(MUSIC_LIST, new FakeHost(), { platform: WEB_OGG, backend: new FakeBackend(), gestureTarget: null, debug: false,
+    const m = new Music(MUSIC_LIST, new FakeHost(), { platform: WEB, backend: new FakeBackend(), gestureTarget: null, debug: false,
         resolveUrl: p => "cdn/" + p });
-    ogg.setMain("bgmHome"); ogg.update(0.05);
-    assert.match(ogg.describe(), /ogg/);
+    m.setMain("bgmHome"); m.update(0.05);
+    assert.match(m.describe(), /bgmHome/);
 });
 
 // ───────── 清单 ─────────
@@ -502,8 +490,7 @@ test("音乐：清单 5 首、文件名同 S4 M1–M5、地貌表覆盖全部地
     for (const [id, base] of [["bgmChangfeng", "bgm_changfeng"], ["bgmChifeng", "bgm_chifeng"], ["bgmCombatLayer", "bgm_combat_layer"],
         ["bgmBossRegion", "bgm_boss_region"], ["bgmHome", "bgm_home"]]) {
         const m = MUSIC_LIST.find(x => x.id === id);
-        assert.equal(m.ogg, `audio/music/${base}.ogg`);
-        assert.equal(m.m4a, `audio/music/${base}.m4a`);
+        assert.equal(m.file, `resources/audio/music/${base}.mp3`);
         assert.equal(m.loop, true);
         assert.ok(m.volume > 0 && m.volume <= 1);
     }

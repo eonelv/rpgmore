@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="rpgbag01">
+  <resources>
+    <component id="r11a8d2" name="MaterialRender.xml" path="/" exported="true"/>
+    <component id="r45e5bd" name="BagUI.xml" path="/" exported="true"/>
+  </resources>
+  <publish/>
+</packageDescription>

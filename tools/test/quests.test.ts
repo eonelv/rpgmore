@@ -348,11 +348,11 @@ test("真实任务表：第 1 章自动接取，第 1–2 章和两条区域故�
     assert.deepEqual(QUESTS.main2.steps[3].goal, { type: "boss", boss: "mapleBurner" });
     assert.equal(QUESTS.town1.steps.length, 4);
     assert.equal(QUESTS.town2.steps.length, 5);
-    // 设计 02 §6.2：主线 = 升级所需(L) × 1.5，支线 × 0.5；升级所需(L) = 100 × 1.09^(L−1)
+    // 设计 02 §6.2：主线 = 升级所需(L) × 1.5，支线 × 0.5；升级所需(L) = 100 × 1.09^(L−1) 取整（18 级 433 × 0.5 = 216.5 → 217）
     assert.equal(questXp(6, 1.5), 231);
     assert.equal(QUESTS.main1.xp, 231);
     assert.equal(QUESTS.main2.xp, 387);
-    assert.equal(QUESTS.town1.xp, 216);
+    assert.equal(QUESTS.town1.xp, 217);
     const actions = new Set<string>();
     for (const d of Object.values(DIALOGS)) for (const c of d.choices ?? []) if (c.action) actions.add(c.action);
     for (const def of Object.values(QUESTS)) for (const a of def.acceptActions) assert.ok(actions.has(a), a);

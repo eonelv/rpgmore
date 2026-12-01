@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="444,150">
+  <displayList>
+    <image id="n1_3d35" name="portrait" src="rcaa51d" fileName="img/portrait.png" xy="12,10"/>
+    <image id="n2_3d35" name="lvBadge" src="rf85ac9" fileName="img/lv_badge.png" xy="4,68"/>
+    <text id="n3_3d35" name="lv" xy="4,68" size="48,48" fontSize="15" color="#f1e2b4" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <text id="n4_3d35" name="name" xy="114,14" size="160,22" fontSize="16" color="#f1e2b4" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="无名游侠" font="KaiTi"/>
+    <loader id="n5_3d35" name="elemIcon" xy="340,16" size="18,18" align="center" vAlign="middle" fill="scale"/>
+    <text id="n6_3d35" name="elemName" xy="360,14" size="40,22" fontSize="13" color="#bdf3e6" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <image id="n7_3d35" name="hpBg" src="rda1d94" fileName="img/bar_bg.png" xy="114,40" size="272,18"/>
+    <image id="n8_3d35" name="hpLag" src="r4809f9" fileName="img/bar_hp_lag.png" xy="115,41" size="270,16"/>
+    <image id="n9_3d35" name="hpFill" src="r48b0a1" fileName="img/bar_hp.png" xy="115,41" size="270,16"/>
+    <text id="n10_3d35" name="hpText" xy="114,38" size="272,22" fontSize="12" color="#ffffff" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <image id="n11_3d35" name="flask" src="r193c72" fileName="img/flask.png" xy="392,34"/>
+    <text id="n12_3d35" name="flaskCount" xy="410,50" size="30,18" fontSize="12" color="#ffffff" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" bold="true"/>
+    <text id="n13_3d35" name="spiritLabel" xy="114,64" size="36,18" fontSize="11" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="灵息"/>
+    <image id="n14_3d35" name="spiritBg" src="r96072a" fileName="img/thin_bg.png" xy="150,70" size="236,6"/>
+    <image id="n15_3d35" name="spiritFill" src="r0a7671" fileName="img/thin_spirit.png" xy="151,71" size="234,4"/>
+    <text id="n16_3d35" name="ultLabel" xy="114,82" size="36,18" fontSize="11" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="能量"/>
+    <image id="n17_3d35" name="ultBg" src="r96072a" fileName="img/thin_bg.png" xy="150,88" size="236,6"/>
+    <image id="n18_3d35" name="ultFill" src="raf3526" fileName="img/thin_ult.png" xy="151,89" size="234,4"/>
+    <text id="n19_3d35" name="expLabel" xy="114,100" size="36,18" fontSize="11" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="经验"/>
+    <image id="n20_3d35" name="expBg" src="r96072a" fileName="img/thin_bg.png" xy="150,106" size="236,6"/>
+    <image id="n21_3d35" name="expFill" src="rbed80a" fileName="img/thin_exp.png" xy="151,107" size="234,4"/>
+    <text id="n22_3d35" name="expPct" xy="390,99" size="54,16" fontSize="11" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <image id="n23_3d35" name="goldIco" src="rdc1595" fileName="img/ico_gold.png" xy="22,122" pkg="rpgcmn01" size="20,20"/>
+    <text id="n24_3d35" name="gold" xy="46,120" size="160,24" fontSize="13" color="#ece4d0" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+  </displayList>
+</component>

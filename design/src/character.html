@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><title>角色</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.panel.ch { left: 140px; top: 52px; width: 1000px; height: 640px; }
+.tabs { left: 28px; top: 34px; }
+.tab-line { left: 20px; right: 20px; top: 72px; }
+
+/* 左：人物展台 + 4 个装备栏 */
+.stage { position: absolute; left: 28px; top: 90px; width: 420px; height: 526px; border-radius: 5px; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 70%, rgba(95,192,178,0.22), rgba(10,15,20,0) 60%), linear-gradient(180deg, rgba(10,15,20,0.2), rgba(10,15,20,0.6)); border: 1px solid var(--line); }
+.stage .ring { position: absolute; left: 100px; top: 430px; width: 220px; height: 56px; border-radius: 50%; border: 2px solid rgba(217,194,138,0.5); box-shadow: 0 0 20px rgba(95,192,178,0.4), inset 0 0 18px rgba(95,192,178,0.35); }
+.stage .ring::after { content: ""; position: absolute; inset: 8px 24px; border-radius: 50%; border: 1px dashed rgba(217,194,138,0.4); }
+.hero { position: absolute; left: 110px; top: 70px; width: 200px; height: 390px; }
+.hero svg { width: 100%; height: 100%; }
+.eqcol { position: absolute; top: 120px; display: flex; flex-direction: column; gap: 50px; }
+.eqcol.l { left: 18px; } .eqcol.r { right: 18px; align-items: flex-end; }
+.eqs { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.eqs .slot { width: 72px; height: 72px; }
+.eqs .lb { font-size: 12px; color: var(--text-dim); letter-spacing: 2px; }
+.power { position: absolute; left: 0; right: 0; top: 18px; text-align: center; }
+.power .t { font-size: 12px; color: var(--text-dim); letter-spacing: 6px; }
+.power .v { font-size: 34px; color: var(--gold-hi); text-shadow: 0 0 12px rgba(241,226,180,0.45); font-family: Georgia, serif; }
+.lvline { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 14px; }
+.lvline .kai { font-size: 20px; color: var(--gold-hi); margin-right: 8px; }
+
+/* 右：属性 + 能力 */
+.right { position: absolute; left: 470px; right: 28px; top: 90px; bottom: 24px; }
+.sec { font-size: 15px; color: var(--gold-hi); letter-spacing: 4px; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.sec::before { content: ""; width: 8px; height: 8px; transform: rotate(45deg); background: var(--gold); }
+.sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--gold-dim), transparent); }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-bottom: 18px; }
+.st { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 4px; background: rgba(10,15,20,0.55); border: 1px solid rgba(217,194,138,0.12); font-size: 13px; }
+.st .ico { width: 20px; height: 20px; } .st .ico svg { width: 100%; height: 100%; }
+.st .v { margin-left: auto; font-size: 14px; }
+.st .v small { color: var(--up); font-size: 11px; margin-left: 4px; }
+.elems { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 18px; }
+.elems .st { height: 30px; font-size: 12px; }
+.abil { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px 6px; }
+.ab { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--text-dim); }
+.ab .c { width: 50px; height: 50px; border-radius: 50%; position: relative; background: radial-gradient(circle at 50% 35%, #2d4450, #10181e 75%); border: 2px solid var(--gold); box-shadow: 0 0 8px rgba(241,226,180,0.3); }
+.ab .c .ico { position: absolute; inset: 9px; } .ab .c .ico svg { width: 100%; height: 100%; }
+.ab.on { color: var(--text); }
+.ab.off .c { border-color: #3c4a52; box-shadow: none; }
+.ab.off .c .ico { filter: brightness(0) invert(0.2); opacity: 0.8; }
+</style></head>
+<body>
+<div class="scene"></div><div class="dim"></div>
+
+<div class="panel ch">
+    <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+    <div class="title-plaque kai">角 色</div>
+    <div class="btn-close"></div>
+    <div class="tabs"><div class="tab on kai">装备</div><div class="tab kai">属性</div><div class="tab kai">世界能力</div></div>
+    <div class="tab-line"></div>
+
+    <div class="stage">
+        <div class="power"><div class="t">战 力</div><div class="v">2,846</div></div>
+        <div class="ring"></div>
+        <div class="hero"><svg viewBox="0 0 200 390">
+            <ellipse cx="100" cy="376" rx="60" ry="10" fill="#000" opacity="0.3"/>
+            <polygon points="80,370 74,260 96,260 94,370" fill="#2f4f4c"/><polygon points="106,370 104,260 126,260 120,370" fill="#264340"/>
+            <polygon points="66,270 60,150 140,150 134,270" fill="#3f6e6a"/><polygon points="100,150 140,150 134,270 100,270" fill="#335b58"/>
+            <polygon points="70,160 100,140 130,160 100,215" fill="#e4d6b0"/>
+            <rect x="62" y="226" width="76" height="10" fill="#9b7a4a"/><rect x="94" y="226" width="12" height="10" fill="#e8c86a"/>
+            <polygon points="60,155 40,240 52,244 70,170" fill="#3f6e6a"/><polygon points="140,155 162,230 150,236 132,170" fill="#335b58"/>
+            <polygon points="88,140 112,140 110,124 90,124" fill="#e8c4a0"/>
+            <polygon points="76,98 82,72 100,62 118,72 124,98 116,124 84,124" fill="#f0d2b0"/><polygon points="100,62 118,72 124,98 116,124 100,124" fill="#e2bf98"/>
+            <polygon points="70,92 100,40 130,92 118,80 82,80" fill="#2a2a32"/>
+            <path d="M164 120 q34 90 0 180" stroke="#3d7e74" stroke-width="7" fill="none"/><path d="M164 120 q30 90 0 180" stroke="#6ec5b4" stroke-width="2" fill="none"/>
+            <line x1="164" y1="120" x2="164" y2="300" stroke="#efe6cf" stroke-width="1.5"/>
+            <polygon points="22,120 46,110 48,230 26,236" fill="#6e4726"/><g stroke="#d8dde0" stroke-width="2"><line x1="30" y1="120" x2="28" y2="96"/><line x1="38" y1="116" x2="40" y2="92"/></g>
+        </svg></div>
+        <div class="eqcol l">
+            <div class="eqs"><div class="slot q q-purple"><div class="ico" data-ico="bow2"></div><i class="gem"></i><span class="lv">Lv6</span></div><span class="lb">弓</span></div>
+            <div class="eqs"><div class="slot q q-blue"><div class="ico" data-ico="armor2"></div><span class="lv">Lv5</span></div><span class="lb">衣服</span></div>
+        </div>
+        <div class="eqcol r">
+            <div class="eqs"><div class="slot q q-orange sel"><div class="ico" data-ico="ring"></div><i class="gem"></i><span class="lv">Lv6</span></div><span class="lb">饰品 1</span></div>
+            <div class="eqs"><div class="slot empty-hint"><div class="ico" data-ico="charm"></div></div><span class="lb">饰品 2</span></div>
+        </div>
+        <div class="lvline"><span class="kai">无名游侠</span><span class="dimtxt">Lv 5 · 经验 63%</span></div>
+    </div>
+
+    <div class="right">
+        <div class="sec kai">基础属性</div>
+        <div class="stats">
+            <div class="st"><i class="ico" data-ico="heart"></i>生命<span class="v">2,400</span></div>
+            <div class="st"><i class="ico" data-ico="sword"></i>攻击<span class="v">312<small>▲58</small></span></div>
+            <div class="st"><i class="ico" data-ico="shield"></i>防御<span class="v">86</span></div>
+            <div class="st"><i class="ico" data-ico="speed"></i>攻速<span class="v">+3.0%</span></div>
+            <div class="st"><i class="ico" data-ico="crit"></i>暴击率<span class="v">12.4%<small>▲4.2%</small></span></div>
+            <div class="st"><i class="ico" data-ico="crit"></i>暴击伤害<span class="v">158%</span></div>
+            <div class="st"><i class="ico" data-ico="star"></i>元素精通<span class="v">64</span></div>
+            <div class="st"><i class="ico" data-ico="potion"></i>治疗效果<span class="v">+0%</span></div>
+        </div>
+        <div class="sec kai">元素伤害</div>
+        <div class="elems">
+            <div class="st"><i class="ico" data-ico="wind"></i>风<span class="v" style="color:#9fe8d8">+12%</span></div>
+            <div class="st"><i class="ico" data-ico="fire"></i>火<span class="v" style="color:#ffb84a">+0%</span></div>
+            <div class="st"><i class="ico" data-ico="ice"></i>冰<span class="v mute">—</span></div>
+            <div class="st"><i class="ico" data-ico="thunder"></i>雷<span class="v mute">—</span></div>
+        </div>
+        <div class="sec kai">世界能力 <span class="dimtxt" style="font-size:12px; letter-spacing:0">2 / 13</span></div>
+        <div class="abil">
+            <div class="ab on"><div class="c"><div class="ico" data-ico="wind"></div></div>风箭</div>
+            <div class="ab on"><div class="c"><div class="ico" data-ico="fire"></div></div>火箭</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="swim"></div></div>？</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="ice"></div></div>？</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="climb"></div></div>？</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="eye"></div></div>？</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="glide"></div></div>？</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="thunder"></div></div>？</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="sun"></div></div>？</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="rock"></div></div>？</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="poison"></div></div>？</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="cold"></div></div>？</div>
+            <div class="ab off"><div class="c"><div class="ico" data-ico="boat"></div></div>？</div>
+        </div>
+    </div>
+</div>
+<script src="icons.js"></script><script src="scene.js"></script>
+</body></html>

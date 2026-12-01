@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="rpghud01">
+  <resources>
+    <component id="r78cee5" name="HudBtn.xml" path="/" exported="true"/>
+    <component id="rc10cac" name="WheelBtn.xml" path="/" exported="true"/>
+    <component id="r7a759c" name="ElemPip.xml" path="/" exported="true"/>
+    <component id="raa0ee1" name="QuestHead.xml" path="/" exported="true"/>
+    <component id="r318a28" name="QuestRender.xml" path="/" exported="true"/>
+    <component id="rd53a61" name="AdviceBtn.xml" path="/" exported="true"/>
+    <component id="r3d35a5" name="StatusPanel.xml" path="/" exported="true"/>
+    <component id="r1b5501" name="MainHudUI.xml" path="/" exported="true"/>
+    <image id="rcaa51d" name="portrait.png" path="/img/" exported="true"/>
+    <image id="rf85ac9" name="lv_badge.png" path="/img/" exported="true"/>
+    <image id="rda1d94" name="bar_bg.png" path="/img/" exported="true" scale="9grid" scale9grid="10,6,20,6"/>
+    <image id="r48b0a1" name="bar_hp.png" path="/img/" exported="true" scale="9grid" scale9grid="9,5,22,6"/>
+    <image id="r4809f9" name="bar_hp_lag.png" path="/img/" exported="true" scale="9grid" scale9grid="9,5,22,6"/>
+    <image id="r96072a" name="thin_bg.png" path="/img/" exported="true" scale="9grid" scale9grid="4,2,22,2"/>
+    <image id="r0a7671" name="thin_spirit.png" path="/img/" exported="true" scale="9grid" scale9grid="3,1,24,2"/>
+    <image id="raf3526" name="thin_ult.png" path="/img/" exported="true" scale="9grid" scale9grid="3,1,24,2"/>
+    <image id="rbed80a" name="thin_exp.png" path="/img/" exported="true" scale="9grid" scale9grid="3,1,24,2"/>
+    <image id="r193c72" name="flask.png" path="/img/" exported="true"/>
+    <image id="rf8b7c4" name="mm_ring.png" path="/img/" exported="true"/>
+    <image id="r523864" name="mm_north.png" path="/img/" exported="true"/>
+    <image id="ra5dc2b" name="place_plaque.png" path="/img/" exported="true" scale="9grid" scale9grid="6,6,48,14"/>
+    <image id="r915362" name="round_btn.png" path="/img/" exported="true"/>
+    <image id="re6d249" name="fade_dark.png" path="/img/" exported="true"/>
+    <image id="r2cf3fb" name="fade_wood.png" path="/img/" exported="true"/>
+    <image id="r4ec893" name="fade_jade.png" path="/img/" exported="true"/>
+    <image id="r4574b1" name="ring_gold.png" path="/img/" exported="true"/>
+    <image id="r65d50d" name="ring_silver.png" path="/img/" exported="true"/>
+    <image id="r500e26" name="ring_lock.png" path="/img/" exported="true"/>
+    <image id="r44e51d" name="ring_hi.png" path="/img/" exported="true"/>
+    <image id="r9c85d9" name="cd_mask.png" path="/img/" exported="true"/>
+    <image id="r638371" name="elem_on.png" path="/img/" exported="true"/>
+    <image id="rbcb9f2" name="elem_off.png" path="/img/" exported="true"/>
+    <image id="r630c51" name="hud_map.png" path="/img/" exported="true"/>
+    <image id="r5bc64b" name="hud_bag.png" path="/img/" exported="true"/>
+    <image id="r2873f2" name="hud_person.png" path="/img/" exported="true"/>
+    <image id="ra262d0" name="hud_house.png" path="/img/" exported="true"/>
+    <image id="rd72e0a" name="hud_quest.png" path="/img/" exported="true"/>
+    <image id="rf7e998" name="hud_bow.png" path="/img/" exported="true"/>
+    <image id="r0021bc" name="hud_scatter.png" path="/img/" exported="true"/>
+    <image id="rf0e46a" name="hud_leap.png" path="/img/" exported="true"/>
+    <image id="r0eeed4" name="hud_speed.png" path="/img/" exported="true"/>
+    <image id="rb6fbf0" name="hud_potion.png" path="/img/" exported="true"/>
+    <image id="r2283ed" name="hud_horse.png" path="/img/" exported="true"/>
+    <image id="rdeb6fc" name="hud_oak.png" path="/img/" exported="true"/>
+    <image id="r350933" name="hud_wind.png" path="/img/" exported="true"/>
+    <image id="r04264e" name="hud_fire.png" path="/img/" exported="true"/>
+    <image id="r4480e3" name="hud_ice.png" path="/img/" exported="true"/>
+    <image id="r5fc80d" name="hud_thunder.png" path="/img/" exported="true"/>
+    <image id="rf57f8f" name="hud_lock.png" path="/img/" exported="true"/>
+    <image id="r009813" name="hud_gold.png" path="/img/" exported="true"/>
+  </resources>
+  <publish/>
+</packageDescription>

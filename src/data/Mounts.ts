@@ -164,9 +164,15 @@ export const TAME_COOLDOWN = 30;
  * 键盘按住 W+D 或斜向来回推就能不看提示驯服成功（第 2 次复核）
  */
 export const TAME_MATCH_COS = 0.75;
+/** 夹角余弦不低于这个值（斜 45°，通常是新键按下了旧键没松）时提示原因报 mixed；判定上仍然算不对 */
+export const TAME_MIXED_COS = 0.7;
+/** 没按对持续这么久才在界面上标红（秒）：松开旧键、按下新键之间那几帧空档不闪红 */
+export const TAME_MISS_SHOW = 0.2;
 
 /** 驯服提示方向（屏幕方向：上、下、左、右）。x 向右为正，z 向下为正（和 InputMap.readMove 一致） */
 export type TameDir = "up" | "down" | "left" | "right";
+/** 驯服中没按对的原因（只用于界面提示，判定照旧）：没按方向 idle、方向不对 wrong、斜向（对的键加了别的键）mixed */
+export type TameMiss = "idle" | "wrong" | "mixed";
 export const TAME_DIRS: readonly TameDir[] = ["up", "right", "down", "left"];
 export function tameDirVec(d: TameDir): { x: number; z: number } {
     switch (d) {

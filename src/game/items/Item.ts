@@ -14,7 +14,7 @@ import {
     MainOptionId, MainStatKey, QUALITIES, Quality, SLOTS, enhanceBoostCount, isMainOption, isQuality, itemTemplate,
     mainScaleMul,
 } from "../../data/Items";
-import { AFFIX_STATS, AffixStat, affixRange, playAffix, statAffix } from "../../data/Affixes";
+import { AFFIX_STATS, AffixStat, PCT_DECIMALS, affixRange, playAffix, roundAffix, roundTo, statAffix } from "../../data/Affixes";
 
 // ───────────────────────── 数据结构 ─────────────────────────
 
@@ -70,7 +70,7 @@ export function emptyMainStats(): MainStats {
 /**
  * 一件装备的主属性（设计 03 §2）：部位基础 × 等级系数 × 品质系数 × (1 + 强化 × 0.04)。
  * 等级系数：攻击、生命 g(L)；衣服防御 L（0.65 × 18 × L）；饰品不随等级（见 data/Items 的 MainScale）。
- * 返回新对象，不取整（显示时由 UI 取整）。
+ * 每项四舍五入：点数取整数，比例取整百分比（0.046 → 0.05），数值全部是整数（或整百分比）。返回新对象。
  */
 export function itemMainStat(item: Pick<ItemInstance, "level" | "quality" | "mainOption" | "enhance">): MainStats {
     const out = emptyMainStats();
@@ -79,13 +79,23 @@ export function itemMainStat(item: Pick<ItemInstance, "level" | "quality" | "mai
     if (!parts || !q) return out;
     const mul = q.mainMul * (1 + item.enhance * ENHANCE_MAIN_PER_LEVEL);
     const gL = g(item.level);
-    for (const p of parts) out[p.stat] += p.base * mainScaleMul(p.scale, item.level, gL) * mul;
+    for (const p of parts) out[p.stat] += roundStat(p.stat, p.base * mainScaleMul(p.scale, item.level, gL) * mul);
     return out;
+}
+
+/** 主属性里是比例的键（暴击率、暴击伤害），按整百分比取整 */
+const PCT_MAIN: readonly MainStatKey[] = ["critRate", "critDmg"];
+
+/** 主属性取整：点数取整数，比例取整百分比 */
+function roundStat(stat: MainStatKey, v: number): number {
+    return PCT_MAIN.indexOf(stat) >= 0 ? roundTo(v, PCT_DECIMALS) : Math.round(v);
 }
 
 /** 一条词条的实际值（含强化提升） */
 export function affixEffectiveValue(a: AffixRoll): number {
-    return a.value * (1 + a.boosts * ENHANCE_AFFIX_BOOST);
+    const v = a.value * (1 + a.boosts * ENHANCE_AFFIX_BOOST);
+    const def = statAffix(a.id);
+    return def ? roundTo(v, def.decimals) : v;
 }
 
 /** 空的词条汇总 */
@@ -202,7 +212,8 @@ export function parseItem(raw: unknown): ParseItemResult {
         if (affixes.some((x) => x.id === def.id)) { warnings.push(`${tag}：词条 ${def.id} 重复，删除`); continue; }
         if (!isNum(ar.value)) { warnings.push(`${tag}：词条 ${def.id} 的值不是有限数，删除`); continue; }
         const [lo, hi] = affixRange(def, level);
-        let value = ar.value;
+        // 旧存档的比例词条保留 0.1%（3 位小数），改成整数后按新精度取整，不算坏数据
+        let value = roundAffix(def, ar.value);
         if (value < lo || value > hi) {
             value = Math.min(hi, Math.max(lo, value));
             warnings.push(`${tag}：词条 ${def.id} 的值 ${ar.value} 超出 ${lo}~${hi}，改为 ${value}`);

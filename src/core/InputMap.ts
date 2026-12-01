@@ -314,7 +314,7 @@ export class InputMap {
     }
 
     /**
-     * 从界面按钮触发一个动作（电脑主界面按钮 ui/PcButtons 用）：和按下绑定的键走同一个 fire，效果完全一样，
+     * 从界面按钮触发一个动作（FGUI 主界面的按钮用，eone/game/module/mainhud/MainHudUI）：和按下绑定的键走同一个 fire，效果完全一样，
      * blocked 时同样只有 PANEL_ACTIONS 生效。只触发"按下的一瞬间"，不影响 held()（主界面按钮都是点按类动作）
      */
     trigger(action: InputAction) {

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1000,640" extention="Label" opaque="true">
+  <displayList>
+    <image id="n1_3ecc" name="bg" src="r8c19bc" fileName="img/panel_bg.png" xy="-8,-8" size="1016,656">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="n2_3ecc" name="cornerTL" src="r74b542" fileName="img/corner.png" xy="-7,-7"/>
+    <image id="n3_3ecc" name="cornerTR" src="r74b542" fileName="img/corner.png" xy="961,-7" flip="hz">
+      <relation target="" sidePair="right-right"/>
+    </image>
+    <image id="n4_3ecc" name="cornerBL" src="r74b542" fileName="img/corner.png" xy="-7,601" flip="vt">
+      <relation target="" sidePair="bottom-bottom"/>
+    </image>
+    <image id="n5_3ecc" name="cornerBR" src="r74b542" fileName="img/corner.png" xy="961,601" flip="both">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+    </image>
+    <image id="n6_3ecc" name="plaque" src="r00811b" fileName="img/title_plaque.png" xy="370,-25" size="260,50">
+      <relation target="" sidePair="center-center"/>
+    </image>
+    <text id="n7_3ecc" name="title" xy="370,-22" size="260,40" fontSize="24" color="#f1e2b4" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" letterSpacing="8" font="KaiTi">
+      <relation target="" sidePair="center-center"/>
+    </text>
+  </displayList>
+</component>

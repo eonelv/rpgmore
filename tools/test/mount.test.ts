@@ -344,6 +344,43 @@ test("驯服：不动（方向一直不对）失衡 3 次被甩下，30 秒冷�
     assert.equal(s.t.start(), "ok");
 });
 
+test("驯服：miss 只是提示：没按对持续 0.2 秒才报（没按 idle、按反 wrong、斜 45° mixed），按对清掉；判定不变", () => {
+    const s = mkTame();
+    standOn(s);
+    assert.equal(s.t.miss, null);
+    s.t.start();
+    s.t.update(0.5, 0, 0);   // 这一帧开头还在反应时间里，之后反应时间用完
+    assert.equal(s.t.miss, null, "反应时间里不算错");
+    s.t.update(0.1, 0, 0);
+    assert.equal(s.t.miss, null, "没按 0.1 秒还不报（换键的空档）");
+    s.t.update(0.15, 0, 0);
+    assert.equal(s.t.miss, "idle");
+    const v = tameDirVec(s.t.prompt), d = Math.SQRT1_2;
+    s.t.update(0.1, -v.x, -v.z);
+    assert.equal(s.t.miss, null, "换了原因重新计时");
+    s.t.update(0.1, -v.x, -v.z);
+    assert.equal(s.t.miss, "wrong");
+    const p0 = s.t.progress;
+    for (let i = 0; i < 3; i++) s.t.update(0.1, (v.x - v.z) * d, (v.z + v.x) * d);
+    assert.equal(s.t.miss, "mixed");
+    assert.ok(s.t.progress < p0, "斜向照旧算不对、条倒退");
+    s.t.update(0.01, v.x, v.z);
+    assert.equal(s.t.miss, null);
+});
+
+test("驯服：按对时松键换键的一两帧空档不标红", () => {
+    const s = mkTame();
+    standOn(s);
+    s.t.start();
+    let flagged = false;
+    for (let i = 0; i < 300 && s.t.active; i++) {
+        const v = tameDirVec(s.t.prompt);
+        if (i % 25 < 3) s.t.update(0.02, 0, 0); else s.t.update(0.02, v.x, v.z);
+        if (s.t.miss !== null) flagged = true;
+    }
+    assert.equal(flagged, false);
+});
+
 test("驯服：换方向后 0.5 秒是反应时间，条照常涨、不算失衡；之后方向不对条倒退", () => {
     const s = mkTame();
     standOn(s);
@@ -455,9 +492,12 @@ test("reset：立即结束驯服，不调回调、不进冷却", () => {
 // ───────── 驯服界面 ─────────
 
 test("驯服界面：文字写方向和剩余失衡次数；位置在操作提示里", () => {
-    const v = { active: true, progress: 0.5, slips: 1, prompt: "left" as const };
-    assert.equal(tamingHudText(v, false), "按 ← 左　还能失衡 2 次");
-    assert.equal(tamingHudText(v, true), "推摇杆 ← 左　还能失衡 2 次");
+    const v = { active: true, progress: 0.5, slips: 1, prompt: "left" as const, miss: null };
+    assert.equal(tamingHudText(v, false), "长按 ← 左　还能失衡 2 次");
+    assert.equal(tamingHudText(v, true), "摇杆一直推 ← 左　还能失衡 2 次");
+    assert.equal(tamingHudText({ ...v, miss: "idle" }, false), "松手了！长按 ← 左　还能失衡 2 次");
+    assert.equal(tamingHudText({ ...v, miss: "mixed" }, false), "松开别的方向键！长按 ← 左　还能失衡 2 次");
+    assert.equal(tamingHudText({ ...v, miss: "wrong" }, true), "方向不对！摇杆一直推 ← 左　还能失衡 2 次");
     assert.equal(tamingHudText({ ...v, active: false }, false), "");
     for (const [W, H] of [[1334, 750], [421.7, 750], [375, 667]] as const) for (const touch of [false, true]) {
         const r = tamingLayout(W, H, touch, 0), h = hintLayout(W, H, touch, 0);

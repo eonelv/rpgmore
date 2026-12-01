@@ -73,8 +73,8 @@ test("词条等级缩放 k(L) = 0.25 + 0.75 × (L−1)/59，截断到 [0.25, 1]"
     near(affixLevelMul(-5), 0.25, 1e-12);
     near(affixLevelMul(120), 1, 1e-12);
     near(affixLevelMul(NaN), 0.25, 1e-12);
-    // 1 级攻击% 1.25%~2.5%（保留 0.1%：0.013~0.025）；1 级元素精通 7.5~20 取整为 8~20
-    assert.deepEqual(affixRange(STAT_AFFIXES.atkPct, 1), [0.013, 0.025]);
+    // 1 级攻击% 1.25%~2.5%（取整百分比：1%~3%）；1 级元素精通 7.5~20 取整为 8~20
+    assert.deepEqual(affixRange(STAT_AFFIXES.atkPct, 1), [0.01, 0.03]);
     assert.deepEqual(affixRange(STAT_AFFIXES.mastery, 1), [8, 20]);
 });
 
@@ -92,25 +92,25 @@ test("词条池：主属性已有的属性不出；攻速只在弓和饰品，�
 
 // ── 主属性公式 ──
 
-test("主属性：1 级白弓攻击 7.7；蓝弓 +5 = 7.7 × 1.3 × 1.2 = 12.012；10 级白弓 7.7 × 1.05^9", () => {
-    near(itemMainStat(mk({})).atk, 7.7, 1e-9);
-    near(itemMainStat(mk({ quality: "blue", enhance: 5 })).atk, 12.012, 1e-9);
-    near(itemMainStat(mk({ level: 10 })).atk, 11.945227, 1e-5);
-    near(itemMainStat(mk({ quality: "orange", enhance: 15 })).atk, 21.56, 1e-9);
+test("主属性（取整）：1 级白弓攻击 7.7 → 8；蓝弓 +5 = 7.7 × 1.3 × 1.2 = 12.012 → 12；10 级白弓 7.7 × 1.05^9 = 11.95 → 12", () => {
+    assert.equal(itemMainStat(mk({})).atk, 8);
+    assert.equal(itemMainStat(mk({ quality: "blue", enhance: 5 })).atk, 12);
+    assert.equal(itemMainStat(mk({ level: 10 })).atk, 12);
+    assert.equal(itemMainStat(mk({ quality: "orange", enhance: 15 })).atk, 22);   // 21.56
     const s = itemMainStat(mk({ quality: "green" }));
-    near(s.atk, 8.855, 1e-9);
+    assert.equal(s.atk, 9);   // 8.855
     assert.equal(s.hp + s.def + s.critRate + s.critDmg + s.mastery, 0);
 });
 
-test("主属性：衣服生命 64 × g(L)，防御 0.65 × 18 × L（线性）", () => {
+test("主属性（取整）：衣服生命 64 × g(L)，防御 0.65 × 18 × L（线性）", () => {
     const w1 = itemMainStat(mk({ templateId: "armor_cloth", slot: "armor", mainOption: "hpDef" }));
-    near(w1.hp, 64, 1e-9);
-    near(w1.def, 11.7, 1e-9);
+    assert.equal(w1.hp, 64);
+    assert.equal(w1.def, 12);   // 11.7
     assert.equal(w1.atk, 0);
     const b20 = itemMainStat(mk({ templateId: "armor_cloth", slot: "armor", mainOption: "hpDef", level: 20, quality: "blue", enhance: 5 }));
-    // 64 × 1.05^19 × 1.3 × 1.2 = 252.29；0.65 × 18 × 20 × 1.56 = 365.04
-    near(b20.hp, 252.2907, 1e-3);
-    near(b20.def, 365.04, 1e-9);
+    // 64 × 1.05^19 × 1.3 × 1.2 = 252.29 → 252；0.65 × 18 × 20 × 1.56 = 365.04 → 365
+    assert.equal(b20.hp, 252);
+    assert.equal(b20.def, 365);
     // 设计 03 §2：蓝装 +5 的防御约等于基础防御（18 × L）
     near(b20.def / (18 * 20), 1.014, 1e-3);
 });
@@ -124,44 +124,44 @@ test("主属性：饰品三选一 4% / 10% / 40，不随等级（2.1 定），�
     near(t("critRate", { level: 60 }).critRate, 0.04, 1e-12);
     near(t("critDmg", { level: 60 }).critDmg, 0.10, 1e-12);
     near(t("mastery", { level: 60 }).mastery, 40, 1e-12);
-    near(t("mastery", { quality: "blue", enhance: 5 }).mastery, 62.4, 1e-9);
+    assert.equal(t("mastery", { quality: "blue", enhance: 5 }).mastery, 62);   // 62.4
     assert.equal(t("critRate").critDmg, 0);
 });
 
-test("设计 03 §2：蓝装 +5 攻击约 ×1.6、生命约 ×1.5、防御约 ×2；白 ×1.385、紫 +10 ×1.8085、橙 +15 ×2.078（只算主属性）", () => {
-    // 只算弓主属性：(20 + 12.012) / 20 = 1.6006；倍数和等级无关（弓攻击和基础攻击都按 g(L) 成长）
+test("设计 03 §2：蓝装 +5 攻击约 ×1.6、生命约 ×1.5、防御约 ×2；白 ×1.4、紫 +10 ×1.8、橙 +15 ×2.1（只算主属性，主属性取整后）", () => {
+    // 只算弓主属性：(20 + 12) / 20 = 1.6；主属性取整后倍数随等级略有偏差（20 级 1.594）
     for (const L of [1, 20, 60]) {
         const bow = itemMainStat(mk({ level: L, quality: "blue", enhance: 5 })).atk;
-        near((baseAtk(L) + bow) / baseAtk(L), 1.6006, 1e-9, `L=${L}`);
+        near((baseAtk(L) + bow) / baseAtk(L), 1.6006, 0.01, `L=${L}`);
     }
-    // 生命：(200 + 99.84) / 200 = 1.4992；防御：(18 + 18.252) / 18 = 2.014
+    // 生命：(200 + 100) / 200 = 1.5（99.84 → 100）；防御：(18 + 18) / 18 = 2（18.252 → 18）
     const a = itemMainStat(mk({ templateId: "armor_cloth", slot: "armor", mainOption: "hpDef", quality: "blue", enhance: 5 }));
-    near((baseHp(1) + a.hp) / baseHp(1), 1.4992, 1e-9);
+    near((baseHp(1) + a.hp) / baseHp(1), 1.5, 1e-9);
     const atkMul = (q: Quality, enhance: number) => (baseAtk(1) + itemMainStat(mk({ quality: q, enhance })).atk) / baseAtk(1);
-    near(atkMul("white", 0), 1.385, 1e-9);
-    near(atkMul("purple", 10), 1.8085, 1e-9);
-    near(atkMul("orange", 15), 2.078, 1e-9);
-    near((baseDef(1) + a.def) / baseDef(1), 2.014, 1e-9);
+    near(atkMul("white", 0), 1.4, 1e-9);     // 7.7 → 8
+    near(atkMul("purple", 10), 1.8, 1e-9);   // 16.17 → 16
+    near(atkMul("orange", 15), 2.1, 1e-9);   // 21.56 → 22
+    near((baseDef(1) + a.def) / baseDef(1), 2, 1e-9);
 });
 
-test("计划修订 #74 ②：1 级开局白装（弓 + 衣服）攻击 ×1.385、生命 ×1.32、防御 ×1.65", () => {
+test("计划修订 #74 ②：1 级开局白装（弓 + 衣服）攻击 ×1.4、生命 ×1.32、防御 ×1.67（主属性取整后）", () => {
     const bow = itemMainStat(mk({}));
     const arm = itemMainStat(mk({ templateId: "armor_cloth", slot: "armor", mainOption: "hpDef" }));
-    near((baseAtk(1) + bow.atk) / baseAtk(1), 1.385, 1e-9);
+    near((baseAtk(1) + bow.atk) / baseAtk(1), 1.4, 1e-9);
     near((baseHp(1) + arm.hp) / baseHp(1), 1.32, 1e-9);
-    near((baseDef(1) + arm.def) / baseDef(1), 1.65, 1e-9);
+    near((baseDef(1) + arm.def) / baseDef(1), 30 / 18, 1e-9);
 });
 
 // ── 词条汇总 ──
 
-test("itemAffixTotals：按属性键相加，含强化提升 50%；结果可当 StatBonus 传给 playerStats", () => {
+test("itemAffixTotals：按属性键相加，含强化提升 50%（提升后取整百分比）；结果可当 StatBonus 传给 playerStats", () => {
     const items = [
         mk({ quality: "blue", affixes: [{ id: "critRate", value: 0.03, boosts: 1 }, { id: "fireDmg", value: 0.1, boosts: 0 }], enhance: 5 }),
         mk({ uid: 2, templateId: "armor_cloth", slot: "armor", mainOption: "hpDef", quality: "green", affixes: [{ id: "atkPct", value: 0.08, boosts: 0 }] }),
         mk({ uid: 3, templateId: "trinket_ring", slot: "trinket", mainOption: "critDmg", quality: "green", affixes: [{ id: "critRate", value: 0.02, boosts: 0 }] }),
     ];
     const t = itemAffixTotals(items);
-    near(t.critRate, 0.03 * 1.5 + 0.02, 1e-12);
+    near(t.critRate, 0.05 + 0.02, 1e-12);   // 3% × 1.5 = 4.5% → 5%，再加 2%
     near(t.fireDmg, 0.1, 1e-12);
     near(t.atkPct, 0.08, 1e-12);
     assert.equal(t.hpPct, 0);
@@ -169,7 +169,7 @@ test("itemAffixTotals：按属性键相加，含强化提升 50%；结果可当 
     assert.equal(itemAffixTotals([]).critRate, 0);
     // 结构兼容 StatBonus（tsx 不做类型检查，这里用运行结果核对）
     const bonus: StatBonus = t;
-    near(playerStats(1, { atk: 1, hp: 1, def: 1 }, bonus).critRate, 0.05 + 0.065, 1e-12);
+    near(playerStats(1, { atk: 1, hp: 1, def: 1 }, bonus).critRate, 0.05 + 0.07, 1e-12);
 });
 
 // ── 生成 ──

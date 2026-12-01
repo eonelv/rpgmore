@@ -6,7 +6,7 @@
  * PlayerInput 的砍树轮询被挡住（组装根把 PlayerInput 的 interact 交给 NpcManager 判断，见集成说明）。
  *
  * 这里只认结构接口（PlayerPos、TalkUi、InputGate），不 import ui/ 或具体的 InputMap（实现计划 §3.1 第 3 条：
- * game/ 跨子目录用结构接口）。对话的逻辑状态机在 game/quest/Dialog，面板在 ui/panels/DialogPanel。
+ * game/ 跨子目录用结构接口）。对话的逻辑状态机在 game/quest/Dialog，界面在 eone/game/module/dialog（DialogHost、DialogUI）。
  *
  * 时间：NPC 转身用真实 dt（表现，见 Npc.ts）。
  *
@@ -24,7 +24,7 @@ export interface NpcMarkSource {
 /** 主角位置（组装根传 Player.pos） */
 export interface PlayerPos { x: number; z: number }
 
-/** 对话面板的接口（ui/panels/DialogPanel 满足它） */
+/** 对话界面的接口（eone/game/module/dialog/DialogHost 满足它） */
 export interface TalkUi {
     /** 打开和某个 NPC 的对话（面板自己读 NPC 的默认对话 id） */
     openWith(npc: NpcDef): void;
@@ -68,6 +68,8 @@ export class NpcManager {
     nearest: Npc | null = null;
     /** 头顶标签用的镜头（attachLabels 设）；null = 不画名字和感叹号 */
     private camera: Laya.Camera | null = null;
+    /** 站位 (x, z) 的 NPC 头顶标签要不要藏（组装根注入：在场景迷雾里时藏）；null = 不藏 */
+    labelHidden: ((x: number, z: number) => boolean) | null = null;
 
     constructor(scene: Laya.Scene3D, spawns: readonly NpcSpawn[]) {
         for (const s of spawns) {
@@ -84,7 +86,9 @@ export class NpcManager {
     update(dt: number, player: PlayerPos) {
         for (const n of this.npcs) n.update(dt, player.x, player.z);
         const cam = this.camera;
-        if (cam) for (const n of this.npcs) n.placeLabel(cam, n.distTo(player.x, player.z));
+        const hidden = this.labelHidden;
+        // 藏起来时按无穷远算：名字和感叹号都不显示
+        if (cam) for (const n of this.npcs) n.placeLabel(cam, hidden && hidden(n.x, n.z) ? Infinity : n.distTo(player.x, player.z));
         const i = nearestInRange(this.npcs, player.x, player.z, TALK_RANGE);
         this.nearest = i < 0 ? null : this.npcs[i];
     }

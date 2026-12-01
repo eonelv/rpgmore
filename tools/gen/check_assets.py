@@ -12,9 +12,9 @@
 4. assets/gen/ 下每个文件（.meta 除外）都被 assets/LICENSES.md 登记表第一列的某个路径或通配符覆盖。
 5. assets/gen/ 下没有需求单以外的 PNG（防止改名后旧文件残留）。
 6. （3.12）S3 的区域横幅 gen/banners/*.png 全不透明（需求单 §5）。
-7. （3.12）S3 §2 的音乐行（编号 M1、M2……）格式完整：文件列是同名的 `audio/music/<名>.ogg` 和 `.m4a`，
+7. （3.12）S3 §2 的音乐行（编号 M1、M2……）格式完整：文件列是 `resources/audio/music/<名>.mp3`，
    时长 m:ss，循环填"是/否"，可循环的要写循环点，响度 −16 LUFS，BPM 是整数，提示词含 "no vocals" 和同一个 BPM。
-   音乐没有占位，所以**不检查文件存在**；但如果 assets/audio/music/ 下已经有文件，要求在 S3 表里、ogg 和 m4a 成对、
+   音乐没有占位，所以**不检查文件存在**；但如果 assets/resources/audio/music/ 下已经有文件，要求在 S3/S4 表里、是 .mp3、
    被 LICENSES.md 覆盖。
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ SPECS = [ROOT / "docs" / "素材需求" / "S2-UI与图标.md", ROOT / "docs" / "
          ROOT / "docs" / "素材需求" / "S4-世界会变.md"]
 # 有音乐表的需求单（4.12 起 S4 也有；两张单子里同一个文件只登记一次）
 MUSIC_SPECS = [SPECS[1], SPECS[2]]
-MUSIC_DIR = ASSETS / "audio" / "music"
+MUSIC_DIR = ASSETS / "resources" / "audio" / "music"
 LICENSES = ASSETS / "LICENSES.md"
 
 ROW_RE = re.compile(r"^\|\s*\d+\s*\|\s*`(gen/[^`]+\.png)`\s*\|\s*(\d+)×(\d+)\s*\|")
@@ -80,10 +80,8 @@ def check_music(errors: list[str]) -> set[str]:
             continue
         _, fcell, dur, loop, loop_pt, lufs, bpm, inst, mood, use, prompt = cells
         paths = re.findall(r"`([^`]+)`", fcell)
-        oggs = [x for x in paths if x.endswith(".ogg")]
-        m4as = [x for x in paths if x.endswith(".m4a")]
-        if len(paths) != 2 or len(oggs) != 1 or len(m4as) != 1 or oggs[0][:-4] != m4as[0][:-4]                 or not oggs[0].startswith("audio/music/"):
-            errors.append(f"音乐 {tag}：文件列应为同名的 `audio/music/<名>.ogg` 和 `.m4a`")
+        if len(paths) != 1 or not paths[0].endswith(".mp3") or not paths[0].startswith("resources/audio/music/"):
+            errors.append(f"音乐 {tag}：文件列应为 `resources/audio/music/<名>.mp3`")
         files.update(paths)
         if not re.fullmatch(r"\d+:[0-5]\d", dur):
             errors.append(f"音乐 {tag}：时长 {dur!r} 应写成 m:ss")
@@ -216,16 +214,14 @@ def main() -> int:
     ) if MUSIC_DIR.is_dir() else []
     for rel in music_files:
         if rel not in music:
-            errors.append(f"S3 音乐表里没有的文件：{rel}")
-        if rel.endswith(".ogg") and rel[:-4] + ".m4a" not in music_files:
-            errors.append(f"{rel} 缺同名 .m4a")
-        if rel.endswith(".m4a") and rel[:-4] + ".ogg" not in music_files:
-            errors.append(f"{rel} 缺同名 .ogg")
+            errors.append(f"音乐表里没有的文件：{rel}")
+        if not rel.endswith(".mp3"):
+            errors.append(f"音乐只用 MP3：{rel}")
         if not any(fnmatch.fnmatchcase(rel, pat) for pat in pats):
             errors.append(f"LICENSES.md 没有覆盖：{rel}")
 
     n_png = sum(1 for r in gen_files if r.endswith(".png"))
-    print(f"需求单图像 {len(spec)} 个；音乐 {len(music) // 2} 首（文件未交付 {len(music) - len(music_files)} 个，不算错误）；"
+    print(f"需求单图像 {len(spec)} 个；音乐 {len(music)} 首（文件未交付 {len(music) - len(music_files)} 个，不算错误）；"
           f"assets/gen 下文件 {len(gen_files)} 个（PNG {n_png}）；LICENSES 路径 {len(pats)} 条")
     for e in errors:
         print("错误：" + e)

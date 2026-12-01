@@ -126,8 +126,9 @@ export class TouchControls {
     /**
      * blocked：这个位置被别的界面占了（例如排查帧率的按钮），不响应。
      * bottomInset：底部留给别的界面的高度，摇杆和按钮整体往上挪
+     * showButtons：false = 按钮不画（FGUI 主界面 eone/game/module/mainhud/MainHudUI 按同样的圆画），命中、按住、高亮的逻辑照旧
      */
-    constructor(private blocked: (x: number, y: number) => boolean, private bottomInset = 0) {
+    constructor(private blocked: (x: number, y: number) => boolean, private bottomInset = 0, private showButtons = true) {
         this.root.mouseEnabled = false;
         this.root.addChild(this.stickBase);
         this.root.addChild(this.stickKnob);
@@ -140,6 +141,7 @@ export class TouchControls {
             text.strokeColor = "#000000";
             text.align = "center"; text.valign = "middle";
             view.addChild(text);
+            view.visible = showButtons;
             this.root.addChild(view);
             this.buttons.push({ id, label, x: 0, y: 0, r: 0, view, text, held: null, panelKey: PANEL_ACTIONS.indexOf(action) >= 0 });
         }
