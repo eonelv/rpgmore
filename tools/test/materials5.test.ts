@@ -7,7 +7,7 @@
  */
 import { test, assert } from "./run.ts";
 import { MATERIALS, materialDef } from "../../src/data/Materials.ts";
-import { AREA_DROP_TABLES, DROP_TABLES, NORMAL_GOLD, NORMAL_MAT_CHANCE, NORMAL_MAT_COUNT } from "../../src/data/Drops.ts";
+import { DROP_TABLES, NORMAL_GOLD, NORMAL_MAT_CHANCE, NORMAL_MAT_COUNT } from "../../src/data/Drops.ts";
 import { RECIPES, recipe } from "../../src/data/Recipes.ts";
 import { FISH, FISH_STAGE5, fishDef } from "../../src/data/Fish.ts";
 import { ABILITY_BITS } from "../../src/data/Abilities.ts";
@@ -103,9 +103,10 @@ test("掉落：四区掉落表的不变量（设计 16 §3.4）：每种怪物�
         ["flowerSprite", "pollen"], ["mandrill", "peachWood"],
         ["snowWolf", "snowWolfHide"], ["eagle", "eagleFeather"], ["thunderBird", "thunderFeather"],
     ];
-    assert.equal(Object.keys(AREA_DROP_TABLES).length, want.length, "表里的怪物数量");
+    // 5.8 把四区怪物写进 UNIT_DEFS 后，AREA_DROP_TABLES 已并入 DROP_TABLES：7 种旧怪 + 11 种四区怪
+    assert.equal(Object.keys(DROP_TABLES).length, 7 + want.length, "表里的怪物数量");
     for (const [kind, matId] of want) {
-        const t = AREA_DROP_TABLES[kind];
+        const t = DROP_TABLES[kind];
         assert.ok(t, `${kind} 没有掉落表`);
         // 和现有掉落表同样的不变量：金币 = NORMAL_GOLD，恰好 1 种素材，概率 = NORMAL_MAT_CHANCE，数量 = NORMAL_MAT_COUNT
         assert.deepEqual(t.gold, NORMAL_GOLD, `${kind}.gold`);
@@ -116,8 +117,6 @@ test("掉落：四区掉落表的不变量（设计 16 §3.4）：每种怪物�
         // 素材 id 必须在素材表里
         assert.ok(MATERIALS[matId], `${kind} 的素材 ${matId} 不在素材表`);
     }
-    // 四区掉落另放 AREA_DROP_TABLES，不混进 DROP_TABLES（configCheck 要求 DROP_TABLES 的键都是已有怪物）
-    for (const kind of Object.keys(AREA_DROP_TABLES)) assert.equal(DROP_TABLES[kind], undefined, `${kind} 不该在 DROP_TABLES`);
 });
 
 // ───────── 现有条目没被改动（抽查字面量） ─────────

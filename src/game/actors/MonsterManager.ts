@@ -50,7 +50,7 @@ import { Pool } from "../../core/Pool";
 import { quality } from "../../core/Quality";
 import { EXPLODE_RADIUS, MONSTER_POOL_FREE_MAX, ROCK_AIM_HEIGHT } from "../../data/Monsters";
 import { capsFor } from "../../data/Quality";
-import { RANDOM_KIND, STAGE1_MONSTER_LEVEL, unitDef } from "../../data/Units";
+import { RANDOM_KIND, STAGE1_MONSTER_LEVEL, spawnAllowed, unitDef } from "../../data/Units";
 import { hash2 } from "../../world/Noise";
 import { NavGrid } from "../../world/NavGrid";
 import { PathService, Vec2 } from "../../world/PathFinder";
@@ -75,6 +75,7 @@ import {
 import { ChunkSpawnGate } from "./MonsterBrain";
 import { ChaseDirector, MonsterPlayerState } from "./MonsterControl";
 import { SpawnTimers } from "./SpawnTimers";
+import { BehaviorEnv, CompositeBehavior, SporeBehavior, canBeHit, createBehavior } from "./behaviors/Behaviors";
 
 export type { MonsterPlayerState };
 
@@ -138,6 +139,9 @@ interface PoisonCloud {
     tickLeft: number;
     /** 还剩多久（秒） */
     left: number;
+    /** 半径（米）和跳伤间隔（秒）：毒云词缀用 POISON_*，蘑菇人的毒孢子（5.8）用 SPORE_* */
+    radius: number;
+    tick: number;
 }
 
 /**
@@ -289,6 +293,8 @@ export class MonsterManager implements TargetSource {
         const model = this.modelPool(kind).get();
         const monster = new Monster(model, p.pos, this.nav, kind, def, m.idle, m.chase, p.home, p.wander, originKey,
             this.nextId++, stats, this.telegraphs, p.spawnId, p.slot, p.elite);
+        // 行为插件（5.8）：按 def.behavior 建，多种行为用 + 合成。null = 普通怪，和 5.0 之前一样
+        monster.behavior = createBehavior(def, this.behaviorEnv);
         this.monsters.push(monster);
         if (p.elite) {
             this.elites++;
@@ -409,9 +415,9 @@ export class MonsterManager implements TargetSource {
             if (c.left <= 0) { this.clouds.splice(i, 1); continue; }
             c.tickLeft -= dt;
             if (c.tickLeft > 0) continue;
-            c.tickLeft += POISON_TICK_INTERVAL;
+            c.tickLeft += c.tick;
             const dx = player.x - c.x, dz = player.z - c.z;
-            if (dx * dx + dz * dz <= POISON_RADIUS * POISON_RADIUS && this.hurtPlayer) this.hurtPlayer(c.tickDmg, { x: c.x, z: c.z });
+            if (dx * dx + dz * dz <= c.radius * c.radius && this.hurtPlayer) this.hurtPlayer(c.tickDmg, { x: c.x, z: c.z });
         }
     }
 
@@ -424,8 +430,23 @@ export class MonsterManager implements TargetSource {
         if (!ctrl || !ctrl.hasPoison) return;
         this.clouds.push({
             x: m.pos.x, z: m.pos.z, tickDmg: this.attackDamage(m) * POISON_TICK_DMG_MUL,
-            tickLeft: POISON_TICK_INTERVAL, left: POISON_DURATION,
+            tickLeft: POISON_TICK_INTERVAL, left: POISON_DURATION, radius: POISON_RADIUS, tick: POISON_TICK_INTERVAL,
         });
+    }
+
+    /**
+     * 蘑菇人死后的毒孢子（5.8 接线）：SporeBehavior.onDeath 记下的区域，按毒云结算（主角在区域里每跳受伤）。
+     * 每跳伤害 = 这只怪一次攻击 × zone.dmgMul。没有毒孢子行为的怪什么都不做
+     */
+    private leaveSpore(m: Monster) {
+        const b = m.behavior;
+        const parts = b instanceof CompositeBehavior ? b.parts : b ? [b] : [];
+        for (const p of parts) {
+            if (!(p instanceof SporeBehavior) || !p.lastSpore) continue;
+            const z = p.lastSpore;
+            this.clouds.push({ x: z.x, z: z.z, tickDmg: this.attackDamage(m) * z.dmgMul, tickLeft: z.tick, left: z.duration, radius: z.radius, tick: z.tick });
+            p.lastSpore = null;
+        }
     }
 
 
@@ -480,6 +501,16 @@ export class MonsterManager implements TargetSource {
      */
     randomExclude: ((x: number, z: number) => boolean) | null = null;
 
+    /**
+     * 行为插件的环境（5.8）：灵视开关、白天判断、定身和拖拽主角的回调。组装根注入；
+     * 不注入时插件只改怪物自己的 mods，不产生外部效果。每只怪各建一份插件（有冷却状态，不能共用）
+     */
+    behaviorEnv: BehaviorEnv = {};
+
+    /** 现在是不是夜晚、是不是雷暴（5.8：水鬼只在夜晚刷、雷鸟只在雷暴刷）。不注入时按"不是"，这两种怪不刷 */
+    nightNow: (() => boolean) | null = null;
+    stormNow: (() => boolean) | null = null;
+
     private plan(cx: number, cz: number): number {
         const out = this.planned;
         out.length = 0;
@@ -487,6 +518,9 @@ export class MonsterManager implements TargetSource {
         for (const s of points) {
             for (let i = 0; i < s.count; i++) {
                 if (this.timers.blocked(s.id, i)) continue;
+                // 出现条件（5.8）：水鬼只在夜晚、雷鸟只在雷暴。条件不满足时这个序号这次不刷，
+                // 也不进复活计时（不是被杀，下次块加载时条件满足了照常刷）
+                if (!spawnAllowed(unitDef(s.kind).spawnCondition, this.nightNow?.() === true, this.stormNow?.() === true)) continue;
                 const pos = spawnPosition(s, i, this.nav);
                 if (pos) out.push({ kind: s.kind, pos, home: { x: s.x, z: s.z }, wander: Math.max(2, s.radius), spawnId: s.id, slot: i,
                     elite: spawnIsElite(s, i, this.generation(s.id, i)) });
@@ -595,6 +629,8 @@ export class MonsterManager implements TargetSource {
             // 词缀周期效果（5.4）：单独判断，不挂在攻击的 else 上，否则精英出手那一帧少计一帧（5.A 第二次复核建议）。
             // 普通怪不在 elites_ 里，直接跳过，行为和以前完全一样。被打死的怪 damage 已经移出 monsters，这里不会碰到
             if (m.elite && !m.dead) this.tickAffixes(m, dt, player);
+            // 隐身（5.8 潜伏、白天幽灵；批次 B 复核退回 4）：藏着时不画。只在变化时改 active
+            if (!m.dead) { const vis = !m.mods.hidden; if (m.node.active !== vis) m.node.active = vis; }
         }
         this.tickClouds(dt, player);
         for (let i = this.dying.length - 1; i >= 0; i--) {
@@ -730,8 +766,11 @@ export class MonsterManager implements TargetSource {
         const i = this.monsters.indexOf(m);
         if (i >= 0) this.monsters.splice(i, 1);
         this.director.remove(m.id);
+        if (!m.node.active) m.node.active = true;   // 隐身中被打死：死亡动画要看得见
         m.die(dir);
         this.dying.push(m);
+        // 毒孢子（5.8）：die 调了插件的 onDeath，区域在 lastSpore 里
+        this.leaveSpore(m);
         // 召唤物和镜像（5.4 复核退回 14）：死亡照常进死亡动画并回收，但不发 monsterKilled
         // （没有经验、掉落、任务计数），也不进复活计时、不算 kills；死了就从本体的名册里去掉，腾出名额（退回 13）。
         // 普通怪的致命一击只发 monsterKilled（命中反馈、伤害数字也听它），召唤物不发，
@@ -780,6 +819,8 @@ export class MonsterManager implements TargetSource {
     nearest(pos: Vec2, range: number): Monster | null {
         let best: Monster | null = null, bestD = range * range;
         for (const m of this.monsters) {
+            if (m.behavior && !canBeHit(m.behavior, m)) continue;   // 飞行怪平时不进自动瞄准（5.8）
+            if (m.mods.hidden) continue;   // 隐身的不自动瞄准（批次 B 复核退回 4）；箭照样能打中，潜伏怪挨打会现身
             const d = (m.pos.x - pos.x) ** 2 + (m.pos.z - pos.z) ** 2;
             if (d <= bestD) { bestD = d; best = m; }
         }
@@ -848,10 +889,14 @@ export class MonsterManager implements TargetSource {
      * 所以读到的数组只在这一次遍历里有效，遍历中不要再读 targets
      */
     get targets(): readonly Monster[] {
-        if (this.externals.length === 0 && this.arrowOnly.length === 0) return this.monsters;
         const out = this.combined;
         out.length = 0;
-        for (const m of this.monsters) out.push(m);
+        for (const m of this.monsters) {
+            // 飞行怪平时打不着、俯冲时能打（5.8）。隐身不在这里挡：潜伏怪挨打要现身，挡掉就永远打不醒
+            if (m.behavior && !canBeHit(m.behavior, m)) continue;
+            out.push(m);
+        }
+        if (this.externals.length === 0 && this.arrowOnly.length === 0 && out.length === this.monsters.length) return this.monsters;
         for (const x of this.externals) out.push(x.target);
         // 4.3：只给箭的目标排在最后。读 targets 的地方（箭、元素状态、瞄准的速度估算）只用 ArrowTarget / StatusTarget 的字段
         for (const a of this.arrowOnly) out.push(a as unknown as Monster);

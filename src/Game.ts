@@ -160,8 +160,17 @@ import {
     HORSE, HORSE_HERD_X, HORSE_HERD_Z, MOUNT_AGGRO_MUL, MOUNT_RIDE_HEIGHT, dismountText, mountToggleText, tameEndText, tameStartText,
 } from "./data/Mounts";
 import { PLAYER_SPEED } from "./data/Player";
-import { SEED } from "./world/WorldConfig";
-import { groundY, setChunkStamp, spawnWorldPoint } from "./world/WorldGen";
+import { CELL, Cell, SEED } from "./world/WorldConfig";
+import { ABILITY_BITS } from "./data/Abilities";
+import { SpiritSight } from "./game/world/SpiritSight";
+import { Ultimate } from "./game/combat/Ultimate";
+import { UltimateEffects } from "./game/combat/UltimateEffects";
+import { EnvElements } from "./game/combat/EnvElements";
+import { ultimateDef } from "./data/Ultimates";
+import type { Monster } from "./game/actors/Monster";
+import { groundY, setChunkStamp, setHeightHook, spawnWorldPoint } from "./world/WorldGen";
+import { SpiritBridgeRegistry, TerraceRegistry } from "./world/TerrainStamps";
+import { setSpiritBridgeNight } from "./world/ChunkRenderer";
 import { TownRegistry } from "./world/Towns";
 import { LockStampRegistry, outerRadius } from "./world/LockStamps";
 
@@ -279,6 +288,20 @@ export class Game {
     private npcs: NpcManager;
     /** 世界能力和元素（3.3，存档键 "abilities"）：首领首杀授予；主角的移动、寻路、元素切换用的时候现读 */
     private abilities: Abilities;
+    /** 灵视（5.2）：V 键开关，开着时每秒 5 灵息，灵桥和灵门可走。不存档，读档默认关 */
+    private spiritSight = new SpiritSight();
+    /** 台地（5.10）：高度钩子和小地图共用；5.18 摆进场景后才有内容 */
+    private terraces!: TerraceRegistry;
+    /** 铺了灵桥的块坐标（5.10），成对存放；昼夜切换时重建 */
+    private bridgeChunks: readonly number[] = [];
+    /** 大招（5.7）：能量满、10 级以上才能放。效果落地（冲刺、落雷、冻结）等 5.3 的状态系统接 */
+    private ultimate: Ultimate;
+    /** 大招效果（5.7 接线）：箭雨、落雷、冲刺、冻结按时间推进 */
+    private ultEffects: UltimateEffects;
+    /** 环境元素的调用点（5.3 接线）：水里湿 */
+    private envElements: EnvElements;
+    /** 花粉致盲剩余秒数（5.8）：> 0 时 weather.sightMul 是缩小后的视野 */
+    private blindLeft = 0;
     /** 锁点（3.3，存档键 "lockSpots"）：第一次走到时发 reachSpot */
     private lockSpots: LockSpots;
     /** 首领（3.6，存档键 "bosses"）：巢穴、阶段、技能、首杀和复活计时 */
@@ -372,7 +395,13 @@ export class Game {
         if (sunNode && sun) this.dayNight.attachSun(sunNode, sun);
         else console.warn("DayNight: 找不到 Direction Light，没有太阳旋转和月光");
         this.dayNight.attachGlow(scene);
-        this.dayNight.onPeriodChanged = (period, prev) => events.emit("timeOfDay", { period, prev });
+        this.dayNight.onPeriodChanged = (period, prev) => {
+            // 灵桥白天残段、夜晚完整（5.10）：进出夜晚时重建铺了灵桥的块（没加载的块 rebuild 直接跳过）
+            // 读档后的第一次回调 prev 是 null：块是按读档前的 7:00（白天）预热的，现在是夜晚就也要重建（复核建议 6）
+            if (prev === null ? period === "night" : (period === "night") !== (prev === "night"))
+                for (let i = 0; i < this.bridgeChunks.length; i += 2) this.chunks.rebuild(this.bridgeChunks[i], this.bridgeChunks[i + 1]);
+            events.emit("timeOfDay", { period, prev });
+        };
         // 天气状态（4.2）：粒子、能见度、环境光按当前天气；切换 20 秒过渡
         this.weatherState = new WeatherState(this.clock);
         this.weather.state = this.weatherState;
@@ -394,7 +423,16 @@ export class Game {
         // 锁点印章（3.3）：先聚落后锁点，同样要在生成任何块之前注入
         const locks = new LockStampRegistry();
         LockSpotCollector.collect(scene, locks);
-        setChunkStamp([towns.stamp, locks.stamp]);
+        // 台地和灵桥（5.10）：高度钩子和印章都要在生成任何块之前注入。场景里的台地、灵桥由 5.18 读进来（terraces.add、bridges.add），
+        // 现在是空的，钩子原样返回、印章什么都不改。顺序：聚落、锁点、台地坡环、灵桥
+        const terraces = new TerraceRegistry();
+        const bridges = new SpiritBridgeRegistry();
+        setHeightHook(terraces.hook);
+        setChunkStamp([towns.stamp, locks.stamp, terraces.stamp, bridges.stamp]);
+        // 灵桥白天只露两端残段、夜晚完整（5.10，只影响画面；可走只看灵视开关）
+        setSpiritBridgeNight(() => this.clock.phase === "night");
+        this.terraces = terraces;
+        this.bridgeChunks = bridges.chunks;
         this.chunks = new ChunkManager(worldRoot, this.nav);
         SpawnCollector.collect(scene, this.spawns);
         // 首领巢穴（3.6）：巢穴附近的怪物等级取区域上限，要在创建 MonsterManager 和块预热之前登记
@@ -406,14 +444,39 @@ export class Game {
         // 怪物等级按刷怪点所在区域（3.1）；精英不加等级，掉落读到的 level 就是区域等级
         this.monsters = new MonsterManager(scene, this.nav, this.paths, this.spawns, undefined, areaLevelAt);
         this.monsters.randomExclude = inHomeArea;   // 家园圈里不刷野外随机怪（4.5，设计 13 §9）
+        // 新怪物行为（5.8）：灵视、白天、定身和拖拽主角由组装根注入；夜晚和雷暴决定水鬼、雷鸟刷不刷
+        this.monsters.behaviorEnv = {
+            spiritSightOn: () => this.spiritSight.active,
+            isDay: () => this.clock.phase !== "night",
+            rootPlayer: t => this.player.root(t),
+            pullPlayer: (dx, dz) => this.player.pull(dx, dz),
+            playerPos: () => this.player.pos,
+            // 水蛙吐水（5.8）：主角湿 seconds 秒，到时由 envElements 去掉（以前 applyEnv 之后没人 clearEnv，会一直湿）
+            markWet: (_mark, seconds) => this.envElements.wetPlayer(seconds),
+            // 花妖花粉（5.8）：视野（雾）缩到 fovMul 倍 seconds 秒；不叠加，取更长的剩余时间
+            narrowVision: (fovMul, seconds) => {
+                if (seconds > this.blindLeft) this.blindLeft = seconds;
+                this.weather.sightMul = fovMul;
+            },
+        };
+        this.monsters.nightNow = () => this.clock.phase === "night";
+        this.monsters.stormNow = () => this.weatherState.id === "storm";
         this.particles = new ParticlePool(scene, camera);
         // 元素状态（3.4）：箭命中时叠层。用 wrap 包一层，扣血仍由 MonsterManager 做，不要在 damage 里再调 onHit（会叠两次）
         this.status = new ElementStatus(this.monsters);
         this.arrows = new ArrowManager(scene, this.nav, this.status.wrap(this.monsters), this.particles);
+        // 冰雷元素和反应（5.3）：雷弹射的随机数、雷暴天（雷云 10 秒）、火旋前进方向（主角朝向）、雷箭射水面导电
+        const statusRng = new SeededRng(SEED + 5303);
+        this.status.rng = () => statusRng.next();
+        this.status.storm = () => this.weatherState.id === "storm";
+        const facing = { x: 0, z: 1 };
+        this.status.facing = () => { const h = this.player.heading; facing.x = Math.sin(h); facing.z = Math.cos(h); return facing; };
+        this.arrows.onWaterConduct = (x, z) => this.status.conduct(x, z);
         this.rocks = new RockManager(scene, this.nav, this.particles);
         // 怪物扔石头（1.4）：伤害和落点预警圈交给石头
         this.monsters.rocks = this.rocks;
         this.minimap = new Minimap(this.nav, this.spawns.all);
+        this.minimap.terraces = this.terraces;   // 台地平顶在小地图上的颜色（5.10）
         this.banner = new AreaBanner();
         this.toast = new Toast();
         this.uiAssets = new UiAssets();
@@ -425,8 +488,15 @@ export class Game {
         // 出生在大区 (0,0) 的主干道交汇处
         const spawn = spawnWorldPoint();
         this.player = new Player(scene, { x: spawn.x, z: spawn.z }, this.nav);
-        // 主角的 WASD 移动和寻路带能力（游泳等，计划修订 #98 ③）；怪物不带
-        this.player.abilities = () => this.abilities.mask();
+        // 环境元素"湿"（5.3 集成说明）：怪物站在水格上、主角在水里或被水蛙吐中时湿（雷伤 +30%、火伤 −50%）
+        this.envElements = new EnvElements(this.status, () => this.monsters.targets,
+            (x, z) => this.nav.kind(Math.floor(x / CELL), Math.floor(z / CELL)) === Cell.Water,
+            this.player, () => this.player.inWater);
+        // 主角的 WASD 移动和寻路带能力（游泳等，计划修订 #98 ③）；怪物不带。
+        // 灵视（5.2）：能力位里的 spiritSight 表示"已获得"，可走只看开关（批次 B 复核退回 1）：
+        // 先去掉已获得的那一位，开着灵视时再加上。没获得时 V 键打不开（见 spiritSight 的 bind）
+        this.player.abilities = () => (this.abilities.mask() & ~ABILITY_BITS.spiritSight) | (this.spiritSight.active ? ABILITY_BITS.spiritSight : 0);
+        this.spiritSight.setStamina(this.player.stamina);
         // 5.1：下雨时攀爬灵息消耗 ×1.5。和音乐用同一个下雨判定（雨、雷暴都算雨）
         this.player.raining = () => this.weatherState.id === "rain" || this.weatherState.id === "storm";
         // 资源点（4.3）：要在块预热之前创建（预热时 onChunkLoaded 会加载资源点）；掉落用闭包延迟取 this.loot
@@ -502,6 +572,8 @@ export class Game {
 
         // 玩法控制器
         this.combat = new PlayerCombat(this.player, this.monsters, this.arrows, this.navigator);
+        // 大招（5.7）：复用 PlayerCombat 里的能量累计器（命中、受击、极限闪避已经在那里加能量）
+        this.ultimate = new Ultimate(this.combat.energy, this.progression);
         // 骑乘普攻 ×0.7，不能蓄力、技能、翻滚（4.7）；驯服中同样不能翻滚、放技能（普攻在帧循环里整个跳过）
         this.combat.riding = () => this.mount.riding || this.taming.active;
         this.travel = new DebugTravel(this.player, this.navigator);
@@ -541,6 +613,46 @@ export class Game {
         // 骑乘时仇恨距离再 ×0.7（4.7，设计 06 §4）
         this.monsters.aggroMul = () => this.weatherState.aggroMul() * (this.mount.riding ? MOUNT_AGGRO_MUL : 1);
         this.status.burnDurationMul = this.weatherState.burnDurationMul;
+        // 大招效果（5.7 接线）：伤害走箭的公式（resolveArrow）和 status.wrap 过的 damage（叠层、反应、monsterHit 和箭一样）
+        {
+            const hitTarget = this.status.wrap(this.monsters);
+            const muzzle = new Laya.Vector3();
+            const hitShot = { charge: 0, perfect: false, pierce: 0, skillMul: 1, heavy: false, charged: false, crit: false, element: "none", elementStacks: 1 };
+            const hitInfo = { amount: 0, crit: false, heavy: true, charged: false, dir: { x: 0, z: 0 }, element: "none", elementStacks: 0 };
+            const ultRng = new SeededRng(SEED + 5707);
+            const player = this.player, monsters = this.monsters;
+            this.ultEffects = new UltimateEffects({
+                get targets() { return monsters.targets; },
+                get playerPos() { return player.pos; },
+                get playerHeading() { return player.heading; },
+                element: () => this.combat.element,
+                storm: () => this.weatherState.id === "storm",
+                fireArrow: (x, z, shot) => {
+                    player.muzzle(muzzle);
+                    this.arrows.fire(muzzle, x, groundY(x, z) + 0.3, z, null, shot);
+                },
+                hit: (t, mul, element, stacks, dx, dz) => {
+                    const m = t as Monster;
+                    hitShot.skillMul = mul; hitShot.element = element;
+                    const r = this.rules.resolveArrow(m, hitShot);
+                    hitInfo.amount = r.amount; hitInfo.crit = r.crit;
+                    hitInfo.dir.x = dx; hitInfo.dir.z = dz;
+                    hitInfo.element = element; hitInfo.elementStacks = stacks;
+                    hitTarget.damage(m, r.amount, hitInfo);
+                },
+                canDash: () => player.canDash,
+                dash: (dx, dz, dist, time, invuln) => player.requestLeap(dx, dz, dist, time, invuln, false),
+                burn: t => this.status.applyBurn(t as Monster, "fire"),
+                freeze: (t, d) => this.status.freeze(t as Monster, d),
+                slow: (t, mul, d) => this.status.slowFor(t as Monster, mul, d),
+                boltFx: (x, z) => {
+                    const y = groundY(x, z);
+                    this.particles.emit("glow", x, y + 1, z, 0, 0, 0, 0.25, 2.5);
+                    for (let i = 0; i < 10; i++) this.particles.burst("spark", x, y + 0.5, z, 6, 0.35, 0.3, 3, 8);
+                },
+                pauseEnergy: on => { this.combat.energy.paused = on; },
+            }, () => ultRng.next());
+        }
         // 5.4：再生词缀被燃烧阻止。按怪物 id 查燃烧剩余时间
         this.monsters.burning = id => {
             const s = this.status.stateOf({ id });
@@ -722,6 +834,29 @@ export class Game {
         this.dlg.onSeen = id => this.seenDialogs.mark(id);
         // 元素切换（3.4）：Q 键，无 → 风 → 火 → 无。面板开着时 InputMap 已屏蔽
         this.input.bind("element", this, () => this.combat.cycleElement());
+        // 灵视（5.2）：V 键开关。开关时寻路缓存失效（NavGrid.version，已算好的路径按旧掩码走）
+        this.input.bind("spiritSight", this, () => {
+            // 没获得灵视能力（栖霞谷首领之后）不能开；已经开着的（理论上不会）照常能关
+            if (!this.spiritSight.active && !this.abilities.has("spiritSight")) { this.toast.event("还没有获得灵视"); return; }
+            this.spiritSight.toggle();
+            if (this.spiritSight.active) this.toast.event("灵视开启：灵桥和灵门可以通行");
+        });
+        // 冷色调（5.2，设计 05 §4.4）：Weather 的雾色和环境光偏蓝
+        events.on("spiritSightToggled", this, e => { this.nav.version++; this.weather.coolTint = e.active; });
+        // 大招（5.7）：R 键。cast 扣能量、发 ultimateCast，效果交给 ultEffects 按时间推进
+        this.input.bind("ultimate", this, () => {
+            // 死亡、倒地、骑乘、驯服、钓鱼中不能放（批次 B 复核退回 5）；凤翔在滑翔、攀爬中冲不出去，也不扣能量
+            if (this.player.dead || this.life.downed || this.combat.riding() || this.fishing.active) return;
+            const id = this.ultimate.id;
+            if (id && this.ultimate.check() === "ok" && !this.ultEffects.canStart(id)) { this.toast.event("现在冲不出去"); return; }
+            const r = this.ultimate.cast(this.player.pos);
+            if (r === "ok") {
+                const def = id ? ultimateDef(id) : undefined;
+                if (id) this.ultEffects.start(id);
+                this.toast.event(`释放大招：${def ? def.name : id}`);
+            } else if (r === "slotLocked") this.toast.event("大招槽 10 级开放");
+            else if (r === "locked") this.toast.event("当前大招还没解锁");
+        });
         this.combat.onElementChanged = id => this.toast.event(id === "none" ? "无元素" : `${id === "wind" ? "风" : "火"}元素`);
         // NPC（3.7）：场景里摆的。interact 靠近 NPC 时交谈，否则砍树（PlayerInput 每帧问 talk）
         const npcSpawns = TownCollector.collectNpcs(scene);
@@ -873,6 +1008,7 @@ export class Game {
         this.saves.register(this.home);
         this.saves.register(this.crafting);
         this.saves.register(this.mount);
+        this.saves.register(this.ultimate);   // 大招（5.7）：当前装备的大招和能量
         // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
         const inset = RenderDebugPanel.reservedHeight();
         const hudModel = new HudModel(this.quests, !!this.touch, inset, Laya.stage.width, Laya.stage.height);
@@ -1265,10 +1401,17 @@ export class Game {
         this.bosses.update(edt);
         p.tickIncoming(edt);
         this.combat.update(gdt);
+        this.ultEffects.update(gdt);
         this.arrows.update(gdt);
+        this.envElements.update(gdt);
+        if (this.blindLeft > 0) {
+            this.blindLeft -= gdt;
+            if (this.blindLeft <= 0) { this.blindLeft = 0; this.weather.sightMul = 1; }
+        }
         this.status.update(gdt);
         this.rules.takeHit(this.rocks.update(edt, p.pos.x, p.centerY, p.pos.z), this.rocks.lastHitFrom);
         this.life.update(gdt);
+        this.spiritSight.update(gdt);   // 灵视（5.2）：开着时每秒 5 灵息，耗尽自动关闭。放在 life 之后，同一帧先结算死亡再扣
         this.waystones.update(gdt);   // 传送读条、补药瓶（3.9b）
         this.waystoneRender.update(dt);
         if (this.windmill) { this.windmill.update(gdt); this.windmillRender!.update(gdt); }
@@ -1326,6 +1469,7 @@ export class Game {
         this.musicRouter.update();   // 音乐（4.10）：区域、首领、战斗层、夜晚
         this.music.update(dt);
         this.hud.update(dt);
+        this.touch?.update(dt);   // 摇杆不操作时渐变成半透明
         this.hitDir.update(dt);
         // 主界面（状态区、技能盘、任务栏距离；显示内容变了才改）、当前建议（每秒算一次）、说明面板
         HudHost.update(dt);
@@ -1499,6 +1643,8 @@ export class Game {
         this.abilities?.destroy();
         events.offAll(this);
         setChunkStamp(null);
+        setHeightHook(null);
+        setSpiritBridgeNight(() => false);
         clearBossLairs();
         this.uiAssets?.destroy();
         Laya.stage.offAllCaller(this);

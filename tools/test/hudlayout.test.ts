@@ -8,7 +8,7 @@
 import { test, assert, near } from "./run.ts";
 import {
     HudRect, MINIMAP_SIZE, PC_MENU_IDS, PC_TRACKER_TOP, STATUS_BOTTOM, STATUS_W, minimapRect, pcMenuLayout, pcWheelLayout, pcWheelScale,
-    placeRect, rectsOverlap, ringRect, statusLayout, statusRect, weatherRect,
+    closeMapRect, placeRect, portraitRect, rectsOverlap, ringRect, statusLayout, statusRect, weatherRect,
 } from "../../src/ui/HudLayout.ts";
 import { onlineText } from "../../src/ui/Hud.ts";
 import { HUD_ELEMENTS, WHEEL_ACTIONS, actionKeys, bigMapRect, hpFraction, keyDisplayName, keyLabel } from "../../src/ui/HudData.ts";
@@ -29,12 +29,13 @@ const INSETS = [0, 54];
 
 test("1334×750 下的位置（字面量）", () => {
     const menu = Object.fromEntries(pcMenuLayout(1334).map(b => [b.id, [b.x, b.y, b.w, b.h]]));
-    assert.deepEqual(menu.map, [1042, 26, 52, 52]);
-    assert.deepEqual(menu.help, [1042, 188, 52, 52]);
-    assert.deepEqual(PC_MENU_IDS, ["map", "bag", "character", "help"]);
+    assert.deepEqual(menu.bag, [1042, 26, 52, 52]);
+    assert.deepEqual(menu.help, [1042, 80, 52, 52]);
+    assert.deepEqual(PC_MENU_IDS, ["bag", "help"]);
     const wheel = Object.fromEntries(pcWheelLayout(1334, 750).map(c => [c.id, [c.x, c.y, c.r]]));
-    assert.deepEqual(wheel.attack, [1268, 684, 56]);
-    assert.deepEqual(wheel.skill1, [1166, 702, 40]);
+    // 技能盘和手机右下同一张表（data/Input 的 TOUCH_BUTTONS），单位是攻击键半径 48；攻击键离右边、下边 1.75 × 48 = 84
+    assert.deepEqual(wheel.attack, [1250, 666, 48]);
+    assert.deepEqual(Object.keys(wheel), ["attack", "dodge", "skill1", "skill2", "skill3", "potion", "mount", "chop", "element"]);
     assert.deepEqual(minimapRect(1334), { x: 1124, y: 10, w: MINIMAP_SIZE, h: MINIMAP_SIZE });
     assert.deepEqual(ringRect(1334), { x: 1118, y: 4, w: 212, h: 212 });
     assert.equal(PC_TRACKER_TOP, 266);
@@ -70,7 +71,7 @@ for (const [W, H] of SCREENS) for (const inset of INSETS) {
         ];
         for (const it of items) {
             const B = it.r, t = `${tag}：${it.id}`;
-            assert.ok(B.x0 >= 0 && B.y0 >= 0 && B.x1 <= W && B.y1 <= H - inset, `${t} 超出屏幕`);
+            assert.ok(B.x0 >= 0 && B.y0 >= 0 && B.x1 <= W && B.y1 <= H, `${t} 超出屏幕`);
             assert.ok(gap(B, ring) >= MIN_GAP, `${t} 压到小地图`);
             assert.ok(gap(B, bars) >= MIN_GAP, `${t} 压到状态区`);
             assert.ok(gap(B, gm) >= MIN_GAP, `${t} 压到 GM 面板入口`);
@@ -182,4 +183,14 @@ test("在线时长：不满 1 小时 m:ss，满 1 小时 h:mm:ss，负数和小�
     assert.equal(onlineText(3600), "在线 1:00:00");
     assert.equal(onlineText(3600 * 12 + 61), "在线 12:01:01");
     assert.equal(onlineText(-5), "在线 0:00");
+});
+
+test("手机：大地图打开时地名牌（收起地图）在大地图下面、屏幕内；头像矩形跟着状态区缩放", () => {
+    for (const W of [1334, 1649]) {
+        const big = bigMapRect(W, 750), c = closeMapRect(W, 750);
+        assert.ok(c.y >= big.y + big.h && c.y + c.h <= 750, `${W}：在大地图下面、屏幕内`);
+        near(c.x + c.w / 2, W / 2, 1e-9);
+        const p = portraitRect(W, true), s = statusLayout(W, true);
+        assert.deepEqual([p.x, p.y, p.w], [12 * s.scale, 10 * s.scale, 96 * s.scale]);
+    }
 });

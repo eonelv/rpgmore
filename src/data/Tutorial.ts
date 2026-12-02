@@ -127,8 +127,8 @@ export const TUTORIALS: readonly TutorialDef[] = [
     { id: "charge", trigger: "boarNear", level: "op", pc: "野猪皮厚：按住 K 蓄力，满蓄松开伤害更高", touch: "野猪皮厚：按住攻击键蓄力，满蓄松开伤害更高",
         button: "attack", action: "charge", skipIfKnown: true },
     // 8:00 第一次升级 → 属性面板
-    { id: "levelUp", trigger: "levelUp", level: "op", pc: "升级了：按 C 打开角色面板看属性", touch: "升级了：点角色看属性",
-        button: "character", action: "character", minLevel: 2 },
+    { id: "levelUp", trigger: "levelUp", level: "op", pc: "升级了：按 C 打开角色面板看属性", touch: "升级了：点左上角的头像看属性",
+        button: null, action: "character", minLevel: 2 },
     // §4 技能：5 级开放第 2 个技能槽
     { id: "skill2", trigger: "levelUp", level: "op", pc: "第 2 个技能开放了：按 2 释放", touch: "第 2 个技能开放了：点技2 释放",
         button: "skill2", action: "skill2", minLevel: SKILL_SLOT_LEVELS[1] },

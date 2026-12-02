@@ -214,8 +214,9 @@ test("夜晚普通怪攻击 +15%（精英、首领不加）；MonsterManager.att
     const dn = new DayNight(clock);
     const unit = { hpMul: 1, atkMul: 50 };   // 攻击放大，取整误差可以忽略
     const normal = { stats: monsterStats(unit, 10, "normal") }, elite = { stats: monsterStats(unit, 10, "elite") };
+    // attackRand（5.4 起从 Math.random 改为可注入）：替身对象要带上，否则 calc 拿到 undefined
     const dmg = (inject: boolean, m: any) => MonsterManager.prototype.attackDamage.call(
-        { defender: playerStats(10), monsterAtkMul: inject ? dn.monsterAtkMul : null }, m);
+        { defender: playerStats(10), monsterAtkMul: inject ? dn.monsterAtkMul : null, attackRand: () => Math.random() }, m);
     const rnd = Math.random;
     Math.random = () => 0.5;   // 怪物不暴击（暴击率 0），浮动 1
     try {
@@ -346,3 +347,42 @@ test("GameClock.skipToNext 跨午夜和长跨度（规划者补，4.1 复核建�
     assert.equal(Math.round(at(18).skipToNext("dusk")), Math.round(23 * H));
     assert.equal(Math.round(at(5 + 10 / 60).skipToNext("dawn")), Math.round((23 + 50 / 60) * H));
 });
+
+test("Weather.sightMul（5.8 花粉致盲，批次 B 接线）：0.6 时雾起始、雾范围 = 原来 × 0.6（dt = 0 直接到目标），1 时和不设完全一样", () => withFakeLaya(() => {
+    const sa = fakeScene(), sb = fakeScene();
+    const a = new Weather(sa, fakeCamera()), b = new Weather(sb, fakeCamera());
+    a.particlesOn = b.particlesOn = false;
+    a.update(0, 0, 0); b.update(0, 0, 0);
+    assert.deepEqual(snapshot(sb), snapshot(sa));
+    b.sightMul = 0.6;
+    const c = new Weather(fakeScene(), fakeCamera());
+    const sc = (c as any).scene;
+    c.particlesOn = false;
+    c.sightMul = 0.6;
+    c.update(0, 0, 0);
+    near(sc.fogStart, sa.fogStart * 0.6, 1e-6);
+    near(sc.fogRange, sa.fogRange * 0.6, 1e-6);
+}));
+
+test("Weather.coolTint（5.2 灵视冷色调，批次 B 复核退回 4）：雾色和环境光 × [0.7, 0.85, 1.15]（蓝不超过 1），关掉后和原来一样", () => withFakeLaya(() => {
+    const sa = fakeScene(), sb = fakeScene();
+    const a = new Weather(sa, fakeCamera()), b = new Weather(sb, fakeCamera());
+    a.particlesOn = b.particlesOn = false;
+    b.coolTint = true;
+    a.update(0, 0, 0); b.update(0, 0, 0);
+    const d = snapshot(sa), c = snapshot(sb);
+    near(c[0], d[0] * 0.7, 1e-6);
+    near(c[1], d[1] * 0.85, 1e-6);
+    near(c[2], Math.min(1, d[2] * 1.15), 1e-6);
+    near(c[5], d[5] * 0.7, 1e-6);
+    near(c[7], Math.min(1, d[7] * 1.15), 1e-6);
+    near(c[3], d[3], 1e-9);
+    const s2 = fakeScene(), w2 = new Weather(s2, fakeCamera());
+    w2.particlesOn = false;
+    w2.coolTint = true; w2.update(0, 0, 0);
+    w2.coolTint = false;
+    const s3 = fakeScene(), w3 = new Weather(s3, fakeCamera());
+    w3.particlesOn = false; w3.update(0, 0, 0);
+    (w2 as any).started = false; w2.update(0, 0, 0);
+    assert.deepEqual(snapshot(s2), snapshot(s3));
+}));

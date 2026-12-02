@@ -26,8 +26,15 @@ export class UltimateEnergy {
     /** 能量满了（可以放大招） */
     get full(): boolean { return this.value >= this.max; }
 
+    /**
+     * 暂停命中回能（5.7 接线）：大招效果持续期间（万箭归宗的箭、落雷、冲刺路径、解冻伤害）命中不回能，
+     * 否则一次万箭归宗 30 支箭就能回 60 点。受击、极限闪避照常加
+     */
+    paused = false;
+
     /** 一箭命中：charged = 蓄力命中 */
     hit(charged: boolean) {
+        if (this.paused) return;
         this.add(charged ? ULT_GAIN_CHARGED_HIT : ULT_GAIN_HIT);
     }
 

@@ -8,8 +8,16 @@ import { areaKeyAt, isNamedArea, newPlaceInfo, placeAt } from "../world/Areas";
 import { unwarp, warped } from "../world/Biome";
 import { UI_Z } from "./Layers";
 
+/**
+ * 山体台地的平顶（任务 5.10）在小地图上的颜色：比山体（COLORS[Mountain] 0.52,0.49,0.45）亮、偏暖的土黄，
+ * 一眼看出"山上有一块平地"。灵桥、灵门的颜色在 world/ChunkRenderer 的 COLORS 里（cellColor 自动用上）。
+ */
+export const MAP_TERRACE_COLOR: readonly [number, number, number] = [0.74, 0.66, 0.48];
+/** 台地查询（world/TerrainStamps 的 TerraceRegistry 满足） */
+export interface MapTerraceSource { onTop(wx: number, wz: number): boolean; }
+
 /** 小地图上要画的怪物（只需要位置和种类） */
-export interface MapUnit { pos: Vec2; kind: string; state: string; }
+export interface MapUnit { pos: Vec2; kind: string; state: string; readonly mods?: { readonly hidden: boolean } }
 
 // ───────── 任务指引、聚落、首领巢穴（任务 3.16） ─────────
 
@@ -184,6 +192,8 @@ export class Minimap {
     spots: MapSpotSource | null = null;
     /** 风铃石（3.9b，组装根设 waystones）；null = 不画 */
     waystones: MapWaystoneSource | null = null;
+    /** 山体台地（5.10，组装根设 TerraceRegistry）；null = 不单独着色。要在第一次画地图之前设，之后再设要 invalidate 相关的块 */
+    terraces: MapTerraceSource | null = null;
     private fogPixels = new Uint8Array(FOG_SAMPLES * FOG_SAMPLES * 4);
     private fullFog: { t2d: Laya.Texture2D; tex: Laya.Texture } | null = null;
     private placeTmp = newPlaceInfo();
@@ -284,8 +294,11 @@ export class Minimap {
         for (let lz = 0; lz < N; lz++) {
             for (let lx = 0; lx < N; lx++) {
                 // 草地、沙地按地貌着色（荒原枯黄、北域雪白……）
-                const c = cellColor(data.kindLocal(lx, lz), (cx * N + lx + 0.5) * CELL, (cz * N + lz + 0.5) * CELL);
-                const water = data.kindLocal(lx, lz) === Cell.Water;
+                const kind = data.kindLocal(lx, lz);
+                const wx = (cx * N + lx + 0.5) * CELL, wz = (cz * N + lz + 0.5) * CELL;
+                const c = this.terraces && this.terraces.onTop(wx, wz) ? MAP_TERRACE_COLOR : cellColor(kind, wx, wz);
+                // 水用固定的蓝色（不走 cellColor 的水底色）；灵桥、灵门走 COLORS 里的冷色（5.10）
+                const water = kind === Cell.Water;
                 const k = (lz + 1) * M + lx + 1, key = keys[k];
                 const edge = keys[k - 1] !== key || keys[k + 1] !== key || keys[k - M] !== key || keys[k + M] !== key;
                 const f = edge ? 0.35 : 1;
@@ -432,6 +445,7 @@ export class Minimap {
         this.drawSpots(g, toX, toY);
         const dot = this.big ? 2 : 2.5;
         for (const u of units) {
+            if (u.mods && u.mods.hidden) continue;   // 隐身的怪（5.8 潜伏、白天幽灵）不画，否则小地图暴露位置
             const x = toX(u.pos.x), y = toY(u.pos.z);
             if (x < 0 || y < 0 || x > S || y > S) continue;
             g.drawCircle(x, y, dot, u.state === "chase" ? "#ff3366" : rgbToCss(unitDef(u.kind).color), "#000000", 0.5);

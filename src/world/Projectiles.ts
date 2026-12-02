@@ -311,6 +311,13 @@ export class ArrowManager {
      * 第一次射出这种元素的箭时建，之后一直复用（最多 4 份）
      */
     private elementMats = new Map<string, Laya.Material>();
+    /**
+     * 雷箭射中水面的回调（5.3，设计 04 §2.2"雷箭射中水面，在 5 米内导电"）。
+     * 箭插在 Water 格子上、且这支箭是雷元素时调用一次，参数是落点的水平坐标。
+     * 导电的范围伤害在 game/combat/Status（world 层不 import game），由组装根把这个回调接到 Status.conduct。
+     * 为 null 时什么都不做（和 5.3 之前一样）
+     */
+    onWaterConduct: ((x: number, z: number) => void) | null = null;
 
     /**
      * resolver：伤害公式（计划修订 #53），由 Game.ts 用 game/combat/Damage 实现后注入（构造参数或直接给字段赋值）；
@@ -458,6 +465,10 @@ export class ArrowManager {
             for (let i = 0; i < 6; i++) P.burst("spark", x1, y1, z1, 3.5, 0.3, 0.22, 1.5, 8);
             for (let i = 0; i < 3; i++) P.burst("dust", x1, y1 + 0.1, z1, 0.8, 0.6, 0.45, 0.6);
             a.stuck = STUCK_TIME;
+            // 雷箭射中水面：导电（5.3，设计 04 §2.2）。只在插进 Water 格子时触发，每支箭一次
+            if (a.shot.element === "thunder" && this.onWaterConduct && this.nav.kind(Math.floor(x1 / CELL), Math.floor(z1 / CELL)) === Cell.Water) {
+                this.onWaterConduct(x1, z1);
+            }
             return false;
         }
         return a.age >= ARROW_MAX_AGE;

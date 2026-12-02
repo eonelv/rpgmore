@@ -19,7 +19,7 @@ import {
 import type { EventArea } from "./kit/Toast";
 
 /** 电脑技能盘上可以点的圆（手机的按钮由 ui/TouchControls 判定） */
-const PC_CLICKABLE = ["attack", "skill1", "skill2", "skill3", "dodge", "potion", "mount"];
+const PC_CLICKABLE = ["attack", "skill1", "skill2", "skill3", "dodge", "potion", "mount", "chop", "element"];
 
 export class HudModel {
     /** 提示卡片区变了 */
@@ -35,6 +35,8 @@ export class HudModel {
     private _W = 0;
     private _H = 0;
     private _lastArea = "";
+    /** 主界面另外能点的矩形（地名牌、头像），由界面在排版时设 */
+    private _taps: readonly HudRect[] = [];
 
     constructor(private src: QuestTrackerSource, readonly touch: boolean, readonly inset: number, W: number, H: number) {
         this._W = W;
@@ -113,10 +115,15 @@ export class HudModel {
         return { head, rows, advice };
     }
 
+    /** 主界面另外能点的矩形（地名牌开大地图、头像开角色面板）：点在上面不寻路、不射箭、不出摇杆 */
+    setTapRects(rects: readonly HudRect[]): void {
+        this._taps = rects;
+    }
+
     /** 舞台坐标 (x, y) 在主界面能点的东西上 */
     hitTest(x: number, y: number): boolean {
         const r = this.trackerRects();
-        for (const b of [r.head, r.rows, r.advice]) {
+        for (const b of [r.head, r.rows, r.advice, ...this._taps]) {
             if (b && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) {
                 return true;
             }

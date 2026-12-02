@@ -94,3 +94,12 @@ export const FALL_LEDGE_DROP = 3;
  * 更远的距离不影响判定（涉水只看 ≤ WADE_SHORE_CELLS 格）
  */
 export const SHORE_FAR = 2;
+
+// ---------------- 灵视（设计 05 §4.4，任务 5.2） ----------------
+/** 灵视开启时每秒消耗的灵息（点/秒，设计 05 §4.4"开启时每秒消耗 5 灵息"） */
+export const SPIRIT_SIGHT_STAMINA_RATE = 5;
+/**
+ * 灵视开着时雾色和环境光的 RGB 系数（设计 05 §4.4"画面变成冷色调"，没给数值；批次 B 接线定）：
+ * 红、绿压低，蓝略提高
+ */
+export const SPIRIT_SIGHT_TINT: readonly [number, number, number] = [0.7, 0.85, 1.15];

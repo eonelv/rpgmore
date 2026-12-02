@@ -25,5 +25,6 @@
     <text id="n22_3d35" name="expPct" xy="390,99" size="54,16" fontSize="11" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
     <image id="n23_3d35" name="goldIco" src="rdc1595" fileName="img/ico_gold.png" xy="22,122" pkg="rpgcmn01" size="20,20"/>
     <text id="n24_3d35" name="gold" xy="46,120" size="160,24" fontSize="13" color="#ece4d0" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <graph id="n25_3d35" name="portraitHit" xy="12,10" size="96,96" type="rect" lineSize="0" fillColor="#00000000"/>
   </displayList>
 </component>

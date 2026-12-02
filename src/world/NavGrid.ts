@@ -178,7 +178,8 @@ export class NavGrid {
     /**
      * 全局格子坐标是否可走。
      * abilities 是能力位掩码（data/Abilities，任务 3.2 加的可选参数）：不传或传 0 时和原来完全一样
-     * （怪物、普通寻路都不传）；带游泳时水可走、带攀爬时山可走（isWalkableFor）。
+     * （怪物、普通寻路都不传）；带游泳时水可走、带攀爬时山可走、带灵视时灵桥和灵门可走（isWalkableFor，任务 5.2）。
+     * 掩码原样传给 isWalkableFor，本方法不解释任何一位。
      */
     walkable(gx: number, gz: number, abilities = 0): boolean {
         const cx = Math.floor(gx / CHUNK_CELLS), cz = Math.floor(gz / CHUNK_CELLS);

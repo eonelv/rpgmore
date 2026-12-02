@@ -1,7 +1,7 @@
 /**
  * 调试 HUD（正式版隐藏，设计 19 §3）。
  * 由 0.3 从 Main.ts 拆出（updateHud、hud、FPS 统计）。
- * - 小地图金环左上角一行小字：本次在线时长、FPS 和位置 (x, z)（ui/HudLayout 的 ringRect），图层用 ui/Layers 的 debugText。
+ * - 小地图金环左上角一行小字（右对齐）：位置 (x, z)、FPS、本次在线时长（ui/HudLayout 的 ringRect），图层用 ui/Layers 的 debugText。
  * - 区域和天气、块、加载和寻路统计、实体数量注册成 GM 面板的读数（core/Debug，ui/RenderDebugPanel 展开时显示）。
  * - 操作说明不再显示（主界面有说明面板）。
  * ui 层只读各系统的状态。
@@ -37,15 +37,15 @@ export interface HudSources {
     paths: PathService;
 }
 
-/** 在线时长、FPS 和位置一行：字号、离舞台上边的距离、文字框宽（右对齐）、右边超出金环左边的距离（像素，不碰到顶上的"北"） */
+/** 位置、FPS 和在线时长一行：字号、离舞台上边的距离、文字框宽（右对齐）、右边超出金环左边的距离（像素，不碰到顶上的"北"） */
 const FPS_FONT = 12;
 const FPS_TOP = 2;
 const FPS_W = 240;
 const FPS_RIGHT = 60;
 
-/** 小地图左上角的一行（纯函数，测试用） */
+/** 小地图左上角一行的位置和 FPS 部分（纯函数，测试用）：位置在前，FPS 在后 */
 export function fpsPosText(fps: number, x: number, z: number): string {
-    return `FPS ${fps}  (${x.toFixed(0)}, ${z.toFixed(0)})`;
+    return `(${x.toFixed(0)}, ${z.toFixed(0)})  FPS ${fps}`;
 }
 
 /** 在线时长：不满 1 小时 "在线 m:ss"，否则 "在线 h:mm:ss"（纯函数，测试用） */
@@ -97,7 +97,8 @@ export class Hud {
         this.fpsAcc += dt; this.fpsFrames++;
         if (this.fpsAcc >= 0.5) { this.fps = Math.round(this.fpsFrames / this.fpsAcc); this.fpsAcc = 0; this.fpsFrames = 0; }
         const p = this.s.player.pos;
-        const text = `${onlineText((Date.now() - this.startMs) / 1000)}  ${fpsPosText(this.fps, p.x, p.z)}`;
+        // 顺序：位置、FPS、在线时长；右对齐，最右边的时长宽度几乎不变，整行不会左右跳
+        const text = `${fpsPosText(this.fps, p.x, p.z)}  ${onlineText((Date.now() - this.startMs) / 1000)}`;
         // 内容没变就不重新排版
         if (text !== this.hud.text) this.hud.text = text;
     }

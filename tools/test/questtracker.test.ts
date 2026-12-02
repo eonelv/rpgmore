@@ -145,11 +145,11 @@ test("提示卡片区（3.14b）：追踪 0/1/3 条、展开/折叠下，1、2�
     }
     // 两个点名的屏幕（字面量）：375×667 手机 DEBUG 54 追踪 3 条时只排 2 张；1334×750 手机横屏卡片在追踪栏下面、和栏对齐，3 张
     const small = questTrackerLayout(375, 667, true, 54, 3, false);
-    assert.deepEqual([small.mode, small.eventTop, small.areaTop, small.eventMax], ["column", 387, 387, 1]);
+    assert.deepEqual([small.mode, small.eventTop, small.areaTop, small.eventMax], ["column", 387, 387, 3]);
     const land = questTrackerLayout(1334, 750, true, 0, 3, false);
     // 横屏手机：栏下面多了建议行（40），卡片区顶边 158 → 198；栏顶边让开 FPS、天气两行（10 → 38），198 → 226
     assert.deepEqual([land.mode, land.areaTop, land.eventRight, land.eventW, land.eventMax], ["side", 226, 1114, 230, 3]);
-    // 375×667 手机 DEBUG 54：右下按钮改成攻击键左上的一圈弧后，栏右侧的下边界变低，建议行放得下了，卡片只剩 1 张
+    // 375×667 手机 DEBUG 54（竖屏已不支持，只看数值不出错）：右下按钮不再随 DEBUG 面板上移，卡片放得下 3 张
     assert.equal(small.adviceH, ADVICE_ROW_H);
     assert.equal(land.adviceH, ADVICE_ROW_H);
     assert.equal(land.eventTop, 320, "eventTop（onEventTop）保持 3.14 的值：右上按钮下面 + 10，组装根改接 onEventArea 之前行为不变");
@@ -180,8 +180,8 @@ test("距离文字（3.16）：四舍五入到 10 米，< 10 米就在附近，�
 
 test("追踪栏布局：电脑和手机竖屏在小地图（按钮）下面靠右；手机横屏换到小地图左边；放不下时少显示", () => {
     const pc = questTrackerLayout(1334, 750, false, 0, 3, false);
-    // 电脑：小地图、地名牌、天气下面，栏的顶边 266（PC_TRACKER_TOP）
-    assert.deepEqual([pc.mode, pc.x + pc.w, pc.y, pc.rows], ["column", 1324, PC_TRACKER_TOP, 3]);
+    // 电脑：小地图、地名牌、天气下面，栏的顶边 266（PC_TRACKER_TOP）。技能盘改成攻击键外一圈以后顶得更高，栏只放得下 2 条
+    assert.deepEqual([pc.mode, pc.x + pc.w, pc.y, pc.rows], ["column", 1324, PC_TRACKER_TOP, 2]);
     assert.equal(PC_TRACKER_TOP, 266);
     const portrait = questTrackerLayout(421.7, 750, true, 0, 3, false);
     assert.equal(portrait.mode, "column");
@@ -192,7 +192,7 @@ test("追踪栏布局：电脑和手机竖屏在小地图（按钮）下面靠�
     const small = questTrackerLayout(375, 667, true, 54, 3, false);
     assert.ok(small.rows >= 1 && small.rows < 3, "375×667 手机放不下 3 条时少显示");
     assert.equal(questTrackerLayout(1334, 750, false, 0, 1, false).rows, 1, "只有一条就显示一条");
-    assert.equal(questTrackerLayout(1334, 750, false, 0, 5, false).rows, 3, "最多 3 条");
+    assert.equal(questTrackerLayout(1334, 750, false, 0, 5, false).rows, 2, "电脑 1334×750 放得下 2 条");
 });
 
 // ───────── 首领血条 ─────────
@@ -390,10 +390,19 @@ test("HudModel：电脑技能盘、菜单列挡点击；手机不挡（手机按
     const pc = new HudModel(q.src, false, 0, 1334, 750);
     const atk = pcWheelLayout(1334, 750).find(c => c.id === "attack")!;
     assert.equal(pc.hitTest(atk.x, atk.y), true, "攻击键");
-    assert.equal(pc.hitTest(1334 - 292 + 26, 26 + 26), true, "地图按钮");
+    assert.equal(pc.hitTest(1334 - 292 + 26, 26 + 26), true, "背包按钮（菜单列第一个）");
     assert.equal(pc.hitTest(600, 400), false, "屏幕中间不挡");
     const touch = new HudModel(q.src, true, 0, 1334, 750);
     assert.equal(touch.hitTest(atk.x, atk.y), false);
+});
+
+test("HudModel.setTapRects：地名牌、头像挡点击（手机、电脑都挡）", () => {
+    const q = fakeQuests();
+    const m = new HudModel(q.src, true, 0, 1334, 750);
+    assert.equal(m.hitTest(30, 30), false);
+    m.setTapRects([{ x: 12, y: 10, w: 96, h: 96 }]);
+    assert.equal(m.hitTest(30, 30), true, "头像");
+    assert.equal(m.hitTest(200, 200), false);
 });
 
 test("HudModel.onEventArea + Toast.setEventArea：卡片按卡片区排、多出的卡片排队，区变大后补上", () => {
@@ -406,7 +415,9 @@ test("HudModel.onEventArea + Toast.setEventArea：卡片按卡片区排、多出
         const areas: EventArea[] = [];
         m.onEventArea = a => { areas.push(a); toast.setEventArea(a); };
         m.refresh(true);
-        assert.deepEqual(areas.at(-1), { top: 387, right: 365, width: 320, max: 1 });
+        assert.deepEqual(areas.at(-1), { top: 387, right: 365, width: 320, max: 3 });
+        // 先把卡片区压到 1 张，检查多出的排队、区变大后补上（竖屏改成横屏以后两边都是 3 张，用手动的区代替）
+        toast.setEventArea({ top: 387, right: 365, width: 320, max: 1 });
         for (const s of ["一", "二", "三"]) toast.event(s);
         toast.update(0.016);
         assert.deepEqual(toast.model.events.shown.map(e => e.text), ["一"], "同屏只排 1 张");

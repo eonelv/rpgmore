@@ -67,7 +67,9 @@ export function pcKeyLines(): HelpLine[] {
         { text: "鼠标右键　点地面自动走过去，点树走过去砍" },
         { text: "左键或右键点小地图 / 大地图　走到地图上那个位置；大地图上点激活过的风铃石传送" },
         { text: "滚轮　缩放镜头" },
-        { text: "屏幕上的按钮（小地图下面、技能栏上面）和对应的快捷键效果一样", dim: true },
+        { text: "点左上角头像　角色（和 C 键一样）" },
+        { text: "点小地图下面的地名　开关大地图（和 M 键一样）" },
+        { text: "屏幕上的按钮（小地图左边、右下技能盘）和对应的快捷键效果一样", dim: true },
     );
     return out;
 }
@@ -91,7 +93,9 @@ export function touchKeyLines(): HelpLine[] {
         { text: `${label("mount")}　召唤坐骑 / 下马` },
         { text: `${label("element")}　切换元素：无 → 风 → 火 → 无（按钮上显示当前元素）` },
         { text: `${label("skill1")} ${label("skill2")} ${label("skill3")}　技能` },
-        { text: `${label("bag")}、${label("character")}（小地图下面）　背包、角色` },
+        { text: `${label("bag")}（小地图下面）　背包` },
+        { text: "左上角头像　角色" },
+        { text: "小地图下面的地名　打开大地图；大地图下面的\"收起地图\"　关上" },
     ];
 }
 

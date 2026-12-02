@@ -7,8 +7,30 @@ export type TouchButton = TouchButtonId;
 
 /** 攻击键半径占屏幕短边的比例：其他按钮的 dx、dy、r 都以它为单位 */
 export const BUTTON_R_FRAC = 0.1;
-/** 攻击键中心离屏幕右边、下边的距离（攻击键半径的倍数）；摇杆静止时中心离左边、下边也是这么远，两边对称 */
-export const ATTACK_INSET = 2;
+/**
+ * 攻击键中心离屏幕右边、下边的距离（攻击键半径的倍数）。从屏幕下边算，不让 DEBUG 面板（左下角的 GM 键，不在右边）
+ */
+export const ATTACK_INSET = 1.75;
+/** 摇杆静止时的中心：离屏幕左边 x、下边 y（攻击键半径的倍数）；同样不让 DEBUG 面板，GM 键在摇杆底座下面 */
+export const STICK_REST = { x: 2.7, y: 3.15 } as const;
+/** 摇杆半径占屏幕短边的比例 */
+export const STICK_R_FRAC = 0.12;
+
+/** 摇杆整体的不透明度：不操作时 IDLE，按住时 ACTIVE；松手 IDLE_DELAY 秒后渐变回 IDLE */
+export const STICK_ALPHA = { IDLE: 0.4, ACTIVE: 1, IDLE_DELAY: 2, FADE_IN: 0.1, FADE_OUT: 0.5 } as const;
+
+/**
+ * 摇杆这一帧的不透明度（纯函数）：按住时 FADE_IN 秒升到 ACTIVE；没按住、离上次松手不到 IDLE_DELAY 秒时保持；
+ * 之后 FADE_OUT 秒降到 IDLE（都是匀速）
+ * @param alpha 上一帧的值 @param holding 摇杆正被按着 @param idle 离上次松手过了多少秒 @param dt 这一帧的秒数
+ */
+export function stickAlpha(alpha: number, holding: boolean, idle: number, dt: number): number {
+    const A = STICK_ALPHA;
+    const span = A.ACTIVE - A.IDLE;
+    if (holding) return Math.min(A.ACTIVE, alpha + span * dt / A.FADE_IN);
+    if (idle < A.IDLE_DELAY) return alpha;
+    return Math.max(A.IDLE, alpha - span * dt / A.FADE_OUT);
+}
 
 /** 一个按钮在舞台上的位置（像素） */
 export interface ButtonPlace {
@@ -22,13 +44,13 @@ export interface ButtonPlace {
 
 /**
  * 全部触屏按钮的位置（纯函数，不碰 Laya；tools/test/touchlayout.test.ts 用它检查重叠）。
- * @param W 舞台宽 @param H 舞台高 @param bottomInset 底部留给 DEBUG 面板的高度（右下组整体上移）
- * 右下组：R = 屏幕短边 × BUTTON_R_FRAC，攻击键中心 (W − ATTACK_INSET·R, H − inset − ATTACK_INSET·R)。
+ * @param W 舞台宽 @param H 舞台高 @param _bottomInset 底部留给 DEBUG 面板的高度。面板入口（GM 键）在左下角，右下组不再让它（参数留着，调用方不用改）
+ * 右下组：R = 屏幕短边 × BUTTON_R_FRAC，攻击键中心 (W − ATTACK_INSET·R, H − ATTACK_INSET·R)。
  * 右上组：原点 (W − TOP_RIGHT_ANCHOR.right, TOP_RIGHT_ANCHOR.top)，dx、dy、r 同样以 R 为单位
  */
-export function layoutTouchButtons(W: number, H: number, bottomInset = 0): ButtonPlace[] {
+export function layoutTouchButtons(W: number, H: number, _bottomInset = 0): ButtonPlace[] {
     const R = Math.min(W, H) * BUTTON_R_FRAC;
-    const ax = W - R * ATTACK_INSET, ay = H - bottomInset - R * ATTACK_INSET;
+    const ax = W - R * ATTACK_INSET, ay = H - R * ATTACK_INSET;
     const ox = W - TOP_RIGHT_ANCHOR.right, oy = TOP_RIGHT_ANCHOR.top;
     const out: ButtonPlace[] = [];
     const add = (defs: readonly TouchButtonDef[], group: ButtonPlace["group"], cx: number, cy: number) => {
@@ -37,6 +59,12 @@ export function layoutTouchButtons(W: number, H: number, bottomInset = 0): Butto
     add(TOUCH_BUTTONS, "attack", ax, ay);
     add(TOP_RIGHT_BUTTONS, "topRight", ox, oy);
     return out;
+}
+
+/** 摇杆静止时的中心和半径（舞台像素；ui/TutorialLayout 按它避开摇杆区） */
+export function stickRest(W: number, H: number): { x: number; y: number; r: number } {
+    const S = Math.min(W, H), R = S * BUTTON_R_FRAC;
+    return { x: STICK_REST.x * R, y: H - STICK_REST.y * R, r: S * STICK_R_FRAC };
 }
 
 /** 右上组按钮的下边缘（舞台 y，像素）：提示组件的"事件"卡片排在它下面（ui/kit/Toast.setEventTop） */
@@ -116,6 +144,9 @@ export class TouchControls {
     private stickX = 0; private stickY = 0;
     private stickR = 60;
     private restX = 0; private restY = 0;
+    /** 摇杆整体的不透明度（stickAlpha 每帧推进）、离上次松手过了多少秒 */
+    private stickAlphaNow: number = STICK_ALPHA.IDLE;
+    private stickIdle: number = STICK_ALPHA.IDLE_DELAY;
     private buttons: Btn[] = [];
     /** 双指缩放上一帧两指的距离（0 = 没在缩放） */
     private pinchDist = 0;
@@ -206,13 +237,13 @@ export class TouchControls {
     }
 
     private layout() {
-        const W = Laya.stage.width, H = Laya.stage.height - this.bottomInset;
+        const W = Laya.stage.width;
         this.S = Math.min(W, Laya.stage.height);
-        // 摇杆：平时停在左下角（和攻击键左右对称），手指按下时移到手指的位置
-        this.stickR = this.S * 0.12;
-        const inset = this.S * BUTTON_R_FRAC * ATTACK_INSET;
-        this.restX = inset;
-        this.restY = H - inset;
+        // 摇杆：平时停在左下角（STICK_REST），手指按下时移到手指的位置
+        const rest = stickRest(W, Laya.stage.height);
+        this.stickR = rest.r;
+        this.restX = rest.x;
+        this.restY = rest.y;
         this.drawStick();
         this.placeStick(this.restX, this.restY, 0, 0);
         // 按钮位置：右下组相对攻击键、右上组相对小地图下方，表在 data/Input，换算在 layoutTouchButtons
@@ -231,12 +262,33 @@ export class TouchControls {
         const g = this.stickBase.graphics;
         g.clear();
         g.drawCircle(0, 0, this.stickR, "#000000", "#ffffff", 3);
-        this.stickBase.alpha = 0.3;
         const k = this.stickKnob.graphics;
         k.clear();
         k.drawCircle(0, 0, this.stickR * 0.45, "#ffffff", "#000000", 2);
-        this.stickKnob.alpha = 0.55;
+        this.applyStickAlpha();
     }
+
+    /** 底座、摇杆头各自的基础不透明度乘上摇杆整体的不透明度 */
+    private applyStickAlpha() {
+        this.stickBase.alpha = 0.3 * this.stickAlphaNow;
+        this.stickKnob.alpha = 0.55 * this.stickAlphaNow;
+    }
+
+    /**
+     * 每帧调（组装根）：摇杆按住时变不透明，松手 STICK_ALPHA.IDLE_DELAY 秒后渐变回半透明（stickAlpha）
+     * @param dt 真实时间（秒）
+     */
+    update(dt: number) {
+        const holding = this.stickId !== null;
+        this.stickIdle = holding ? 0 : this.stickIdle + dt;
+        const a = stickAlpha(this.stickAlphaNow, holding, this.stickIdle, dt);
+        if (a === this.stickAlphaNow) return;
+        this.stickAlphaNow = a;
+        this.applyStickAlpha();
+    }
+
+    /** 摇杆整体的不透明度（测试用） */
+    get stickOpacity(): number { return this.stickAlphaNow; }
 
     private placeStick(bx: number, by: number, dx: number, dy: number) {
         this.stickBase.pos(bx, by);
@@ -286,7 +338,6 @@ export class TouchControls {
             this.stickId = id;
             this.stickX = x; this.stickY = y;
             this.placeStick(x, y, 0, 0);
-            this.stickBase.alpha = 0.45;
         }
         this.fingers.set(id, f);
         this.startPinchIfTwo();
@@ -333,7 +384,6 @@ export class TouchControls {
             this.stickId = null;
             this.moveX = this.moveZ = 0;
             this.placeStick(this.restX, this.restY, 0, 0);
-            this.stickBase.alpha = 0.3;
         } else if (f.role === "btn" && f.btn) {
             f.btn.held = null;
             this.drawButton(f.btn);
@@ -354,7 +404,6 @@ export class TouchControls {
         this.stickId = null;
         this.moveX = this.moveZ = 0;
         this.placeStick(this.restX, this.restY, 0, 0);
-        this.stickBase.alpha = 0.3;
         this.pinchDist = 0;
     }
 

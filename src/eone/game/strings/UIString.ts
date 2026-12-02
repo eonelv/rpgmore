@@ -55,6 +55,8 @@ export class UIString {
     public static readonly HUD_EXP_PCT = "%1%";
     /** 主界面：技能未开放时写开放等级 */
     public static readonly HUD_LV_REQ = "Lv%1";
+    /** 主界面：大地图打开时地名牌上的字（点它收起） */
+    public static readonly HUD_CLOSE_MAP = "收起地图";
     /** 主界面：空技能槽 */
     public static readonly HUD_EMPTY_SLOT = "空";
 

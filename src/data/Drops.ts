@@ -89,25 +89,21 @@ export const DROP_TABLES: Readonly<Record<string, DropTable>> = {
     boar: { gold: NORMAL_GOLD, mats: [{ id: "boarBristle", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
     monkey: { gold: NORMAL_GOLD, mats: [{ id: "maple", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
     mapleSprite: { gold: NORMAL_GOLD, mats: [{ id: "daisy", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
-};
-
-/**
- * 阶段 5 四个区域的掉落表（5.14，设计 16 §3.4"每只怪物 60% 掉 1 种本区域普通素材"，设计 10 §3.1，设计 09 §3）。
- *
- * 键是怪物种类 id，和 data/Units.ts 的 UNIT_DEFS 将来的键一致（任务 5.8 在写那张表，本任务不改它）。
- * 不放进 DROP_TABLES：tools/configCheck.ts 要求 DROP_TABLES 的每个键都是已有的怪物种类，5.8 还没加这些怪。
- * 5.8 接线时把这张表并进 DROP_TABLES（见 docs/进度/5.14.md 集成说明）。
- *
- * 素材分配照设计 09 §3 的"特殊"列和设计 10 §3.1 的兽材列，其余按怪物和素材的对应关系定（5.14 定，见进度日志）：
- * - 明月湖：水蛙 → 蛙皮（兽材），芦苇妖 → 芦根（藏在芦苇里），水鬼 → 柳木。
- * - 迷雾林：雾狼 → 雾狼毛（兽材），蘑菇人 → 雾菇，藤蔓怪 → 古木。
- * - 栖霞谷：花妖 → 花粉（花粉致盲），山魈 → 桃木。幽灵已经在 DROP_TABLES 里（掉橡木），不在这里重复。
- * - 苍龙岭：雪狼 → 雪狼皮（设计 09 §3"掉雪狼皮"），岩鹰 → 鹰羽（兽材），雷鸟 → 雷羽（设计 09 §3"掉雷羽"）。
- *
- * 精英和普通用同一张表：rollDrop 的 elite 参数已经把素材概率换成 100%、数量换成 2~3 个（设计 16 §3.4），
- * 不需要另写一张精英表。雪狼皮"雪天掉率加倍"（设计 08 §9）是天气条件，rollDrop 不读天气，见进度日志。
- */
-export const AREA_DROP_TABLES: Readonly<Record<string, DropTable>> = {
+    /**
+     * 阶段 5 四个区域的掉落表（5.14，设计 16 §3.4"每只怪物 60% 掉 1 种本区域普通素材"，设计 10 §3.1，设计 09 §3）。
+     *
+     * 5.14 写时四区怪物还不在 UNIT_DEFS，先放在单独的 AREA_DROP_TABLES；5.8 把怪物写进 data/Units.ts 后并入这里，
+     * AREA_DROP_TABLES 已删除（键和 UNIT_DEFS 的新怪 id 一一对应，内容原样搬过来）。
+     *
+     * 素材分配照设计 09 §3 的"特殊"列和设计 10 §3.1 的兽材列，其余按怪物和素材的对应关系定（5.14 定，见进度日志）：
+     * - 明月湖：水蛙 → 蛙皮（兽材），芦苇妖 → 芦根（藏在芦苇里），水鬼 → 柳木。
+     * - 迷雾林：雾狼 → 雾狼毛（兽材），蘑菇人 → 雾菇，藤蔓怪 → 古木。
+     * - 栖霞谷：花妖 → 花粉（花粉致盲），山魈 → 桃木。幽灵沿用上面长风原的条目（掉橡木），不重复写。
+     * - 苍龙岭：雪狼 → 雪狼皮（设计 09 §3"掉雪狼皮"），岩鹰 → 鹰羽（兽材），雷鸟 → 雷羽（设计 09 §3"掉雷羽"）。
+     *
+     * 精英和普通用同一张表：rollDrop 的 elite 参数已经把素材概率换成 100%、数量换成 2~3 个（设计 16 §3.4），
+     * 不需要另写一张精英表。雪狼皮"雪天掉率加倍"（设计 08 §9）是天气条件，rollDrop 不读天气，见进度日志。
+     */
     frog: { gold: NORMAL_GOLD, mats: [{ id: "frogSkin", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
     reedWraith: { gold: NORMAL_GOLD, mats: [{ id: "reedRoot", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },
     drowned: { gold: NORMAL_GOLD, mats: [{ id: "willow", chance: NORMAL_MAT_CHANCE, count: NORMAL_MAT_COUNT }] },

@@ -7,12 +7,25 @@ import {
     barkTexture, foliageTexture, leafCardTexture, pineTexture, graniteTexture, plankTexture, strataTexture,
 } from "./TerrainTextures";
 import { CELL, CHUNK_CELLS, CHUNK_SIZE, Cell, SEED } from "./WorldConfig";
+import { spiritBridgeDayVisible } from "./TerrainStamps";
 import { LP, biomeLook } from "./Biome";
 import {
     ChunkData, MOUNTAIN_TRAIL_HALF, SAND_NOISE, WATER_NOISE, WATER_Y, WALK_MIN_Y, chunkHasMountainTrail,
     mountainTrailDistance, onRegularRoad,
     terrainHeight, terrainNoise, trailGroundKind,
 } from "./WorldGen";
+
+/**
+ * 现在是不是夜晚（灵桥画完整还是残段，设计 05 §4.4"白天只出现半透明的残桥，夜晚才完整"）。
+ * 缺省按白天（残段）：world 层不 import game，查不到 GameClock。组装根在建世界前调用 setSpiritBridgeNight，
+ * 把查询接到 GameClock（phase === "night" 时返回 true），见 docs/进度/5.10.md。
+ */
+let spiritBridgeNight: () => boolean = () => false;
+
+/** 注入"现在是不是夜晚"的查询（组装根调用，参数是一个函数） */
+export function setSpiritBridgeNight(fn: () => boolean) {
+    spiritBridgeNight = fn;
+}
 
 export const COLORS: Record<number, RGB> = {
     [Cell.Grass]: [0.36, 0.62, 0.30],
@@ -31,6 +44,9 @@ export const COLORS: Record<number, RGB> = {
     [Cell.CrackedRock]: [0.32, 0.30, 0.29],   // 可破岩石：比 Rock 暗很多
     [Cell.VineWall]: [0.16, 0.34, 0.12],      // 藤蔓墙：深橄榄绿
     [Cell.Thicket]: [0.10, 0.30, 0.18],       // 密灌木：比 Bush 深、偏蓝的墨绿
+    // 任务 5.10：灵桥、灵门。冷色、半透明（3D 另画），和小地图上的水、普通桥差得开
+    [Cell.SpiritBridge]: [0.55, 0.78, 0.95],  // 灵桥：冷蓝，比水亮、比冰偏青
+    [Cell.SpiritGate]: [0.62, 0.55, 0.90],    // 灵门：冷紫，和灵桥、藤蔓墙都差得开
 };
 const MTN_GRASS: RGB = [0.34, 0.52, 0.28];
 const MTN_ROCK: RGB = [0.50, 0.47, 0.43];
@@ -167,7 +183,7 @@ function shade(c: RGB, f: number): RGB {
  * - foliage / bark：蕨丛的单片叶子（树叶贴图）、树干树枝（树皮贴图），法线投影 UV
  * - leafcard / pine：叶簇面片、松枝（双面裁切）
  */
-export type TerrainLayer = "ground" | "base" | "plank" | "granite" | "strata" | "foliage" | "bark" | "leafcard" | "pine";
+export type TerrainLayer = "ground" | "base" | "plank" | "granite" | "strata" | "foliage" | "bark" | "leafcard" | "pine" | "spirit";
 
 /**
  * 树和灌木用的网格：蕨叶（树叶贴图）、叶簇面片（双面裁切）、松枝（双面裁切）、树干（树皮贴图）、花和果子（纯顶点色）。
@@ -232,7 +248,7 @@ const CRACKED_GROUND = shade(COLORS[Cell.CrackedRock], 1.25 * TEX_GAIN);
 const NEIGHBORS8: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
 
 function isPath(kind: number): boolean {
-    return kind === Cell.Bridge || kind === Cell.Road;
+    return kind === Cell.Bridge || kind === Cell.Road || kind === Cell.SpiritBridge;
 }
 
 /**
@@ -292,8 +308,10 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
     const bark = new MeshBuilder(true, BARK_TILE);
     const leafcard = new MeshBuilder(true);
     const pine = new MeshBuilder(true);
+    // 5.10：灵桥、灵门（半透明，纯顶点色）
+    const spirit = new MeshBuilder();
     const veg: Veg = { leaf: foliage, card: leafcard, pine, bark, base: mb, far };
-    builders.push(mb, ground, plank, granite, strata, foliage, bark, leafcard, pine);
+    builders.push(mb, ground, plank, granite, strata, foliage, bark, leafcard, pine, spirit);
     const gx0 = data.cx * CHUNK_CELLS, gz0 = data.cz * CHUNK_CELLS;
     granite.uvOriginX = strata.uvOriginX = foliage.uvOriginX = bark.uvOriginX = gx0 * CELL;
     granite.uvOriginZ = strata.uvOriginZ = foliage.uvOriginZ = bark.uvOriginZ = gz0 * CELL;
@@ -734,6 +752,15 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                 case Cell.Thicket:
                     thicketCell(veg, gx, gz, cxw, baseY, czw, jitter);
                     break;
+                // ---- 任务 5.10：灵桥、灵门（半透明冷色，和普通木桥分开） ----
+                case Cell.SpiritBridge: {
+                    const alongX = pathRun(lx, lz, 1, 0) + pathRun(lx, lz, -1, 0) >= pathRun(lx, lz, 0, 1) + pathRun(lx, lz, 0, -1);
+                    spiritBridgeCell(spirit, kindAt, lx, lz, gx, gz, x0, z0, alongX);
+                    break;
+                }
+                case Cell.SpiritGate:
+                    spiritGateCell(spirit, gx, gz, x0, z0, baseY);
+                    break;
             }
         }
         yield;
@@ -754,6 +781,7 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
     for (const m of bark.build()) out.push({ mesh: m, layer: "bark" });
     for (const m of leafcard.build()) out.push({ mesh: m, layer: "leafcard" });
     for (const m of pine.build()) out.push({ mesh: m, layer: "pine" });
+    for (const m of spirit.build()) out.push({ mesh: m, layer: "spirit" });
     return out;
 }
 
@@ -950,6 +978,81 @@ function thicketCell(v: Veg, gx: number, gz: number, x: number, y: number, z: nu
         const p = pts[k % 4], a = h(40 + k) * Math.PI * 2, d = 0.25 + h(50 + k) * 0.3;
         v.base.stud(p[0] + Math.cos(a) * d, p[1] - h(60 + k) * 0.4, p[2] + Math.sin(a) * d, 0.12, THORN, shade(THORN, 1.2));
     }
+}
+
+// ───────────────────────── 任务 5.10：灵桥、灵门、浅水岸 ─────────────────────────
+
+/** 灵桥桥面高度（米）：略高于可走高度，半透明，能看见下面的水 */
+const SPIRIT_DECK_Y = WALK_MIN_Y + 0.05;
+/** 灵桥桥面厚度（米） */
+const SPIRIT_DECK_THICK = 0.12;
+/** 灵桥顶点 alpha（半透明，设计 05 §4.4"半透明的残桥"） */
+const SPIRIT_ALPHA = 0.55;
+/** 灵门拱高（米） */
+const SPIRIT_GATE_H = 3.2;
+/**
+ * 一段连续灵桥里，这一格排第几、这段有多长（按 kindAt 往两端数，遇到不是灵桥的格子就停）。
+ * 白天残段用它决定这一格画不画（spiritBridgeDayVisible）。
+ */
+function spiritBridgeRun(kindAt: (lx: number, lz: number) => number, lx: number, lz: number, alongX: boolean): [number, number] {
+    const dx = alongX ? 1 : 0, dz = alongX ? 0 : 1;
+    let back = 0, fwd = 0;
+    while (back < 64 && kindAt(lx - dx * (back + 1), lz - dz * (back + 1)) === Cell.SpiritBridge) back++;
+    while (fwd < 64 && kindAt(lx + dx * (fwd + 1), lz + dz * (fwd + 1)) === Cell.SpiritBridge) fwd++;
+    return [back, back + fwd + 1];
+}
+
+/**
+ * 灵桥（任务 5.10，设计 05 §4.4）：半透明冷色桥面，和普通木桥（plank 层、暖色）分开。
+ * 白天只画残段（两端各一段，中间断开），夜晚画整段；画哪个由 spiritBridgeNight 决定（组装根按 GameClock 注入，见 docs/进度/5.10.md）。
+ * 不画栏杆：灵桥是灵体，没有木桩。2 个三角形（残段缺口不画，0 个）。
+ */
+function spiritBridgeCell(mb: MeshBuilder, kindAt: (lx: number, lz: number) => number,
+    lx: number, lz: number, gx: number, gz: number, x0: number, z0: number, alongX: boolean) {
+    const [pos, len] = spiritBridgeRun(kindAt, lx, lz, alongX);
+    if (!spiritBridgeNight() && !spiritBridgeDayVisible(pos, len)) return;
+    const x1 = x0 + CELL, z1 = z0 + CELL, y = SPIRIT_DECK_Y;
+    const c = shade(COLORS[Cell.SpiritBridge], 0.9 + hash2(gx, gz, SEED + 7100) * 0.15);
+    mb.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], c, [(x0 + x1) / 2, y - 10, (z0 + z1) / 2],
+        undefined, [SPIRIT_ALPHA, SPIRIT_ALPHA, SPIRIT_ALPHA, SPIRIT_ALPHA]);
+    // 侧面：只在不接灵桥的边上画一条薄边，看得出桥有厚度
+    const bot = y - SPIRIT_DECK_THICK, side = shade(c, 0.75);
+    const edges: [number, number, number, number, number, number][] = [
+        [0, -1, x0, z0, x1, z0], [0, 1, x0, z1, x1, z1], [-1, 0, x0, z0, x0, z1], [1, 0, x1, z0, x1, z1],
+    ];
+    for (const [dx, dz, ax, az, bx, bz] of edges) {
+        if (kindAt(lx + dx, lz + dz) === Cell.SpiritBridge) continue;
+        mb.quad([ax, bot, az], [bx, bot, bz], [bx, y, bz], [ax, y, az], side, [ax, bot, az],
+            undefined, [SPIRIT_ALPHA, SPIRIT_ALPHA, SPIRIT_ALPHA, SPIRIT_ALPHA]);
+    }
+}
+
+/**
+ * 灵门（任务 5.10，设计 05 §4.4）：两根半透明冷色立柱加一道拱，没有门板（开着灵视才能穿过，门本身是空的）。
+ * 立柱 2 个三角形级别的薄片，拱是一条横梁。远近一样。
+ */
+function spiritGateCell(mb: MeshBuilder, gx: number, gz: number, x0: number, z0: number, baseY: number) {
+    const c = shade(COLORS[Cell.SpiritGate], 0.9 + hash2(gx, gz, SEED + 7200) * 0.15);
+    const al = [SPIRIT_ALPHA, SPIRIT_ALPHA, SPIRIT_ALPHA, SPIRIT_ALPHA];
+    const y0 = baseY, y1 = baseY + SPIRIT_GATE_H;
+    const inset = 0.25, cx = x0 + CELL / 2, cz = z0 + CELL / 2;
+    // 两根立柱（薄片，朝向格子中心）
+    mb.quad([x0 + inset, y0, cz - 0.08], [x0 + inset, y0, cz + 0.08], [x0 + inset, y1, cz + 0.08], [x0 + inset, y1, cz - 0.08], c, [cx, y0, cz], undefined, al);
+    mb.quad([x0 + CELL - inset, y0, cz - 0.08], [x0 + CELL - inset, y0, cz + 0.08], [x0 + CELL - inset, y1, cz + 0.08], [x0 + CELL - inset, y1, cz - 0.08], c, [cx, y0, cz], undefined, al);
+    // 拱：立柱顶上的横梁
+    mb.quad([x0 + inset, y1 - 0.12, cz - 0.08], [x0 + CELL - inset, y1 - 0.12, cz - 0.08],
+        [x0 + CELL - inset, y1 + 0.12, cz + 0.08], [x0 + inset, y1 + 0.12, cz + 0.08], shade(c, 1.15), [cx, y1, cz], undefined, al);
+}
+
+/** 灵桥、灵门的材质：半透明、不写深度（后面的水、地面仍看得见），纯顶点色 */
+function spiritMaterial(): Laya.BlinnPhongMaterial {
+    const m = terrainMaterial(null);
+    m.lock = false;
+    m.materialRenderMode = Laya.MaterialRenderMode.RENDERMODE_TRANSPARENT;
+    m.depthWrite = false;
+    m.cull = Laya.RenderState.CULL_NONE;
+    m.lock = true;
+    return m;
 }
 
 /** 棕榈离水最远多少米 */
@@ -1430,6 +1533,22 @@ function buildBridgeCell(mb: MeshBuilder, plank: MeshBuilder, kindAt: (lx: numbe
 
 /** 水深达到这个值（米）时视为最深颜色 */
 const WATER_FULL_DEPTH = 2.5;
+/**
+ * 浅水岸（任务 5.10，设计 05 §4.1"浅水（离岸 ≤ 1 格）可以涉水行走"）：离岸一格（CELL 米）以内的水面顶点，
+ * 深度值最多取这么多，水面 shader 按它混出浅水色、更透明，看得出哪一圈能涉水。
+ * 大于 shader 的泡沫阈值 0.15，不会多出泡沫；原来就更浅的顶点不变。
+ */
+const SHALLOW_SHORE_DEPTH = 0.3;
+
+/**
+ * 浅水岸判定（任务 5.10，设计 05 §4.1"浅水（离岸 ≤ 1 格）"）：顶点深度 d，四邻的深度 left/right/up/down。
+ * 离岸一格（四邻有一个露出水面，深度 ≤ 0）且本身比浅水岸深时，深度压到 SHALLOW_SHORE_DEPTH；否则原样返回。
+ * 抽出来是为了测试能直接断言，不依赖 Laya。
+ */
+export function shallowShoreDepth(d: number, left: number, right: number, up: number, down: number): number {
+    if (d > SHALLOW_SHORE_DEPTH && (left <= 0 || right <= 0 || up <= 0 || down <= 0)) return SHALLOW_SHORE_DEPTH;
+    return d;
+}
 
 /**
  * 块 (cx,cz) 的水面网格（世界坐标），只覆盖有顶点低于水位的格子；没有水返回 null。
@@ -1440,9 +1559,18 @@ export function buildWaterMesh(cx: number, cz: number): Laya.Mesh | null {
     const N = CHUNK_CELLS;
     const gx0 = cx * CHUNK_CELLS, gz0 = cz * CHUNK_CELLS;
     const D = new Float32Array((N + 1) * (N + 1));
+    // 多算一圈（下标 (z+1)*(N+3)+x+1），判断块边上的顶点离岸近不近，相邻块在共享边上结果一致
+    const W = N + 3;
+    const DE = new Float32Array(W * W);
+    for (let z = -1; z <= N + 1; z++)
+        for (let x = -1; x <= N + 1; x++)
+            DE[(z + 1) * W + x + 1] = (WATER_Y - terrainHeight((gx0 + x) * CELL, (gz0 + z) * CELL)) / WATER_FULL_DEPTH;
     for (let z = 0; z <= N; z++)
-        for (let x = 0; x <= N; x++)
-            D[z * (N + 1) + x] = (WATER_Y - terrainHeight((gx0 + x) * CELL, (gz0 + z) * CELL)) / WATER_FULL_DEPTH;
+        for (let x = 0; x <= N; x++) {
+            const c = (z + 1) * W + x + 1;
+            // 浅水岸（5.10）：上下左右一格内有露出水面的顶点（岸），深度最多取 SHALLOW_SHORE_DEPTH
+            D[z * (N + 1) + x] = shallowShoreDepth(DE[c], DE[c - 1], DE[c + 1], DE[c - W], DE[c + W]);
+        }
 
     const verts: number[] = [];
     const idx: number[] = [];
@@ -1515,6 +1643,7 @@ export function createWorldMaterials(): WorldMaterials {
             bark: terrainMaterial(barkTexture()),
             leafcard: leafCardMaterial(leafCardTexture()),
             pine: leafCardMaterial(pineTexture()),
+            spirit: spiritMaterial(),
         },
         water,
     };

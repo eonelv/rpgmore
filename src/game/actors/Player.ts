@@ -36,6 +36,11 @@ const FALL_TIME = 0.3;
 
 /** 主角：卡通弓手 */
 export class Player extends Mover {
+    /**
+     * 元素状态用的编号（5.8）：怪物编号从 1 起自增，主角用 0，和它们不冲突。
+     * 水蛙吐水弹给主角加"湿"时，状态系统按这个编号存（StatusTarget.id）
+     */
+    readonly id = 0;
     /** 生命上限（点）。初始值是 1 级裸装 200，只是占位：读档后 PlayerLife.refresh 按等级和装备（Stats.recalc）设置（2.2） */
     maxHp = playerStats(1).maxHp;
     /** 当前生命（点，0 ~ maxHp）。回血、喝药由 PlayerLife 写 */
@@ -92,6 +97,9 @@ export class Player extends Mover {
     get canAttack() {
         return !this._dead && this.atkT < 0 && !this.charge.active && !this.dodge.motion.active && this.loco.canAttack;
     }
+
+    /** 能不能开始一次冲刺（5.7 凤翔，批次 B 复核退回 5）：没死、不在翻滚 / 后跃中、移动状态允许翻滚（不在滑翔、攀爬、下落中） */
+    get canDash(): boolean { return !this._dead && !this.dodge.motion.active && this.loco.canDodge; }
 
     /** 已死亡（1.7；HUD 读，计划修订 #64 的 HudPlayerView.dead） */
     get dead() { return this._dead; }
@@ -425,11 +433,13 @@ export class Player extends Mover {
      * 后跃（3.5 后跃射击）：朝 (dx, dz) 位移 dist 米、用时 time 秒，前 invuln 秒无敌；不扣灵息，不判极限闪避。
      * 复用翻滚的时间轴（DodgeMotion.startCustom）：位移由 PlayerMovement 照常调 dodgeStep，撞墙停下；无敌走 invulnerable。
      * 位移期间保持现在的面向（面朝目标往后跳）。开始时取消蓄力和普攻、调 onDodgeStart（取消寻路）。
-     * 死亡或已经在翻滚 / 后跃时返回 false
+     * 死亡或已经在翻滚 / 后跃时返回 false。
+     * backward = false（5.7 凤翔的冲刺）：向前冲，面向跟着位移方向；滑翔、攀爬、下落中不能冲（和翻滚同一条件）
      */
-    requestLeap(dx: number, dz: number, dist: number, time: number, invuln: number): boolean {
+    requestLeap(dx: number, dz: number, dist: number, time: number, invuln: number, backward = true): boolean {
         if (this._dead) return false;
-        if (!this.dodge.tryLeap(dx, dz, dist, time, invuln)) return false;
+        if (!backward && !this.loco.canDodge) return false;
+        if (!this.dodge.tryLeap(dx, dz, dist, time, invuln, backward)) return false;
         this.charge.stop();
         this.atkT = -1;
         this.fireNow = false;

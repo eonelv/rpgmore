@@ -1,4 +1,5 @@
 import { PK, PK_COUNT, WEATHER_TRANSITION, WeatherId, weatherDef } from "../data/Weather";
+import { SPIRIT_SIGHT_TINT } from "../data/Locomotion";
 import { WP, biomeWeather } from "./Biome";
 import { valueNoise } from "./Noise";
 import { SEED } from "./WorldConfig";
@@ -369,6 +370,10 @@ export class Weather {
      * 每帧现读，DayNight 原地改这个对象即可
      */
     lighting: WeatherLighting | null = null;
+    /** 灵视开着（5.2）：画面冷色调。组装根在 spiritSightToggled 时设 */
+    coolTint = false;
+    /** 视野倍数（5.8 花粉致盲，组装根按剩余时间设，到时设回 1）：雾的起点和过渡长度 × 它 */
+    sightMul = 1;
     /**
      * 当前天气（任务 4.2）。null = 不乘（和 4.2 之前完全一样）。
      * 注入后：粒子强度 = 天气基准（地貌）× 当前天气，雾全白距离 × 能见度，环境光 × 天气系数，天气变了 20 秒平滑过渡
@@ -463,6 +468,14 @@ export class Weather {
             tg[3] *= sm; tg[4] *= sm;
             tg[5] *= am; tg[6] *= am; tg[7] *= am;
         }
+        // 灵视的冷色调（5.2，设计 05 §4.4"画面变成冷色调"）：雾色和环境光乘偏蓝的系数，平滑照旧
+        if (this.coolTint) {
+            const k = SPIRIT_SIGHT_TINT;
+            tg[0] *= k[0]; tg[1] *= k[1]; tg[2] = Math.min(1, tg[2] * k[2]);
+            tg[5] *= k[0]; tg[6] *= k[1]; tg[7] = Math.min(1, tg[7] * k[2]);
+        }
+        // 视野倍数（5.8 花妖的花粉致盲）：和天气能见度一样乘在起雾和过渡长度上，平滑照旧。1 = 不变
+        if (this.sightMul !== 1) { tg[3] *= this.sightMul; tg[4] *= this.sightMul; }
         // 阵发：慢变噪声超过阈值的时候才有（阵雨约 40 秒、阵沙约 30 秒一个起伏）
         const rainGust = Math.max(0, (valueNoise(t / 40, 0.5, SEED + 6100) - 0.55) / 0.45);
         const dustGust = Math.max(0, (valueNoise(t / 30, 3.5, SEED + 6200) - 0.5) / 0.5);

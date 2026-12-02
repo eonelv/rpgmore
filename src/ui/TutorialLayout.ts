@@ -7,7 +7,7 @@
  * - 小地图（右上 200×200，离右边、上边 10）；
  * - 任务栏：按追踪满 MAX_TRACKED 条、展开时的位置算（questTrackerLayout），追踪的条数变了提示也不跳位置；
  * - 手机：全部触屏按钮的命中圆（1.15r，右下组含技 1~3、右上组的背包、角色）的外接矩形；
- *   摇杆区：屏幕左 45%、从摇杆静止位置的上缘（再留 STICK_MARGIN）到底；
+ *   摇杆：静止位置的底座（stickRest）外接矩形，四周再留 STICK_MARGIN。提示不接收点击，按在提示上照样出摇杆，所以只避开看得见的底座；
  * - 电脑：右下技能盘的圆（ui/HudLayout 的 pcWheelLayout）的外接矩形。
  * 和区域横幅的关系（让位规则）：重大横幅总是排在区域横幅副标题下面（bannerBottom + MAJOR_GAP 起），两者可以同时显示、不重叠，
  * 所以重大横幅不必等区域横幅放完；区域横幅（zOrder 0）位置不动，让位的是重大横幅。
@@ -17,7 +17,7 @@ import { MAX_TRACKED } from "../data/Quests";
 import { bannerBottom } from "./BossBar";
 import { questTrackerLayout } from "./QuestTracker";
 import { pcWheelLayout } from "./HudLayout";
-import { ATTACK_INSET, BUTTON_R_FRAC, layoutTouchButtons } from "./TouchControls";
+import { layoutTouchButtons, stickRest } from "./TouchControls";
 import { talkPromptRect } from "./panels/TalkPrompt";
 import { HINT_BOX_H, HintRect } from "./kit/Hint";
 
@@ -55,10 +55,9 @@ export function tutorialObstacles(W: number, H: number, touch: boolean, inset: n
             const r = b.r * HIT;
             out.push({ x0: b.x - r, y0: b.y - r, x1: b.x + r, y1: b.y + r });
         }
-        // 摇杆：TouchControls.layout 的 stickR = 0.12 × 短边，静止时中心离下边 ATTACK_INSET 个攻击键半径（和攻击键对称）
-        const R = Math.min(W, H) * 0.12;
-        const restY = H - inset - Math.min(W, H) * BUTTON_R_FRAC * ATTACK_INSET;
-        out.push({ x0: 0, y0: restY - R - STICK_MARGIN, x1: W * 0.45, y1: H });
+        // 摇杆：TouchControls 的 stickRest（静止位置和半径）
+        const st = stickRest(W, H), sr = st.r + STICK_MARGIN;
+        out.push({ x0: st.x - sr, y0: st.y - sr, x1: st.x + sr, y1: st.y + sr });
     } else {
         for (const c of pcWheelLayout(W, H, inset)) {
             out.push({ x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r });

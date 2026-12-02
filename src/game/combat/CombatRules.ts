@@ -54,6 +54,16 @@ export interface CombatShooter {
 export interface CombatStatus {
     /** 目标受到伤害的增加比例（风蚀 0.15，其他 0） */
     damageTakenBonus(target: { id?: number }): number;
+    /**
+     * 这一箭会触发的反应对本次伤害的倍数（5.3，设计 04 §2.2：融化 ×2、碎冰 ×1.8，其他 1）。
+     * 只读不改状态：真正的反应在扣血之后的 onElementHit 里触发。不提供时按 1（和 5.3 之前一样）
+     */
+    reactionMul?(target: { id?: number }, element: string | undefined): number;
+    /**
+     * 环境元素对这一下伤害的修正（5.3，设计 04 §2.2：湿 = 雷伤 +30%、火伤 −50%），加进增伤合计。
+     * 不提供时按 0
+     */
+    envDamageMod?(target: { id?: number }, element: string | undefined): number;
 }
 
 /** 箭的目标上可能有的元素抗性（Monster.def 是 UnitDef，带 affinity、weakness；ArrowTarget 只声明了 size） */
@@ -118,19 +128,27 @@ export class CombatRules {
         const def = target.stats;
         if (!def) return { amount: 1, crit: false };
         const elemental = isElemental(shot.element);
+        // 反应倍数（5.3）：融化 ×2、碎冰 ×1.8，乘在技能倍率上（设计 04 §2.2"本次伤害 ×2"）。
+        // 没有反应时为 1，和 5.3 之前的伤害完全一样
+        const reactMul = this.status && this.status.reactionMul ? this.status.reactionMul(target, shot.element) : 1;
         const r = calc({
             attacker: this.attackerWithBonus(),
             defender: def,
             side: "playerHitsMonster",
             rand: Math.random,
-            skillMul: shot.skillMul * (shot.perfect ? PERFECT_SHOT_MUL : 1),
-            bonus: (this.status ? this.status.damageTakenBonus(target) : 0) + gearBonus(this.attacker, def, shot.element) + this.weatherOf(shot.element),
+            skillMul: shot.skillMul * (shot.perfect ? PERFECT_SHOT_MUL : 1) * (reactMul > 0 ? reactMul : 1),
+            bonus: (this.status ? this.status.damageTakenBonus(target) : 0) + gearBonus(this.attacker, def, shot.element) + this.weatherOf(shot.element) + this.envMod(target, shot.element),
             elemental,
             elementMul: elemental ? resistMul((target as ResistTarget).def, shot.element) : 1,
             forceCrit: shot.perfect || !!shot.crit,
         });
         return { amount: r.amount, crit: r.crit };
     };
+
+    /** 环境元素的伤害修正（湿：雷伤 +30%、火伤 −50%；没注入为 0） */
+    private envMod(target: { id?: number }, element: string | undefined): number {
+        return this.status && this.status.envDamageMod ? this.status.envDamageMod(target, element) || 0 : 0;
+    }
 
     /** 天气元素增伤（没注入为 0） */
     private weatherOf(element: string | undefined): number {

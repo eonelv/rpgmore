@@ -12,7 +12,7 @@ import {
     HUD_ELEMENTS, SKILL_ICONS, WHEEL_ACTIONS, WHEEL_ICONS, bigMapRect, cooldownFraction, cooldownLabel, cooldownLabelKey, hpFraction, keyLabel,
 } from "../../../../ui/HudData";
 import {
-    HudCircle, HudRect, minimapRect, pcMenuLayout, pcWheelLayout, placeRect, rectsOverlap, ringRect, statusLayout, weatherRect,
+    HudCircle, HudRect, closeMapRect, minimapRect, pcMenuLayout, pcWheelLayout, placeRect, portraitRect, rectsOverlap, ringRect, statusLayout, weatherRect,
 } from "../../../../ui/HudLayout";
 import { FullFade, GhostBar, xpFraction } from "../../../../ui/HudViews";
 import { TRACKER_COLOR, TRACKER_ENTRY_H, bucketText, distanceBucket, trackerHeaderText, trackerStepLine } from "../../../../ui/QuestTracker";
@@ -61,10 +61,10 @@ export class MainHudUI extends CoreUI {
     /** 生命低于这个比例时生命条变亮 */
     private static readonly HP_LOW = 0.3;
     private static readonly HP_LOW_COLOR = "#ffb08a";
-    private static readonly MENU_ICONS: Readonly<Record<string, string>> = { map: "map", bag: "bag", character: "person", help: "quest" };
-    private static readonly MENU_NAMES: Readonly<Record<string, string>> = { map: "btnMap", bag: "btnBag", character: "btnChar", help: "btnHelp" };
+    private static readonly MENU_ICONS: Readonly<Record<string, string>> = { bag: "bag", help: "quest" };
+    private static readonly MENU_NAMES: Readonly<Record<string, string>> = { bag: "btnBag", help: "btnHelp" };
     private static readonly WHEEL_IDS: readonly string[] = [
-        "attack", "skill1", "skill2", "skill3", "dodge", "potion", "mount", "chop", "bag", "character", "element",
+        "attack", "skill1", "skill2", "skill3", "dodge", "potion", "mount", "chop", "bag", "element",
     ];
 
     private _root: fgui.GComponent;
@@ -88,6 +88,10 @@ export class MainHudUI extends CoreUI {
     private _ring: fgui.GObject[] = [];
     private _place: fgui.GTextField;
     private _placeBg: fgui.GObject;
+    /** 地名牌上的透明点击区：点它开关大地图（手机没有 M 键） */
+    private _placeHit: fgui.GObject;
+    /** 头像上的透明点击区：点它打开角色面板 */
+    private _portraitHit: fgui.GObject;
     private _weather: fgui.GTextField;
     private _menu: Map<string, fgui.GButton> = new Map();
     private _questHead: fgui.GButton;
@@ -136,11 +140,13 @@ export class MainHudUI extends CoreUI {
         this._ring = ["mmRing", "mmNorth", "mmNorthText"].map(n => ui.getChild(n));
         this._place = ui.getChild("place").asTextField;
         this._placeBg = ui.getChild("placeBg");
+        this._placeHit = ui.getChild("placeHit");
+        this._placeHit.onClick(this, this.onPlaceClick);
         this._weather = ui.getChild("weather").asTextField;
         for (const id of Object.keys(MainHudUI.MENU_NAMES)) {
             const b = ui.getChild(MainHudUI.MENU_NAMES[id]).asButton;
             b.icon = UIConst.hudIcon(MainHudUI.MENU_ICONS[id]);
-            b.title = id === "help" ? "" : keyLabel(id as "map" | "bag" | "character");
+            b.title = id === "help" ? "" : keyLabel(id as "bag");
             b.getChild("keyBg").visible = id !== "help";
             b.data = id;
             b.onClick(this, this.onMenuClick);
@@ -183,6 +189,8 @@ export class MainHudUI extends CoreUI {
         for (const b of this._menu.values()) {
             b.offClick(this, this.onMenuClick);
         }
+        this._placeHit.offClick(this, this.onPlaceClick);
+        this._portraitHit.offClick(this, this.onPortraitClick);
         this._questHead.offClick(this, this.onQuestHead);
         this._advice.offClick(this, this.onAdvice);
         this._questList.itemRenderer = null;
@@ -221,7 +229,7 @@ export class MainHudUI extends CoreUI {
         this.updateStatus(dt);
         this.updateWheels();
         this.updateDistances();
-        this.setText(this._place, "place", deps.place());
+        this.setText(this._place, "place", this._bigMap ? UIString.HUD_CLOSE_MAP : deps.place());
         this.setText(this._weather, "weather", deps.weather());
     }
 
@@ -229,6 +237,8 @@ export class MainHudUI extends CoreUI {
 
     private bindStatus(c: fgui.GComponent): void {
         this._status = c;
+        this._portraitHit = c.getChild("portraitHit");
+        this._portraitHit.onClick(this, this.onPortraitClick);
         this._lv = c.getChild("lv").asTextField;
         this._elemIcon = c.getChild("elemIcon").asLoader;
         this._elemName = c.getChild("elemName").asTextField;
@@ -391,6 +401,10 @@ export class MainHudUI extends CoreUI {
     }
 
     private touchCaption(id: string): string {
+        // 攻击键只画弓的图标，不写字
+        if (id === "attack") {
+            return "";
+        }
         if (id === "element") {
             return elementDef(HudHost.deps.element())?.name ?? "";
         }
@@ -490,10 +504,13 @@ export class MainHudUI extends CoreUI {
         for (const o of this._ring) {
             o.visible = !this._bigMap;
         }
-        const pl = placeRect(W, touch);
+        // 地名牌：平时在小地图下部，大地图打开时移到大地图下面、写"收起地图"；点它开关大地图
+        const pl = this._bigMap ? closeMapRect(W, H) : placeRect(W, touch);
         this._placeBg.setXY(pl.x, pl.y);
         this._place.setXY(pl.x, pl.y);
-        this._placeBg.visible = this._place.visible = !this._bigMap;
+        this._placeHit.setXY(pl.x, pl.y);
+        const pr = portraitRect(W, touch);
+        d.model.setTapRects(this._status.visible ? [pl, pr] : [pl]);
         const wr = weatherRect(W, touch);
         this._weather.setXY(wr.x, wr.y);
         this._weather.setSize(wr.w, wr.h);
@@ -516,7 +533,9 @@ export class MainHudUI extends CoreUI {
             }
             const k = c.r / MainHudUI.WHEEL_R;
             w.btn.setScale(k, k);
-            w.btn.setXY(c.x - 40 * k, c.y - 40 * k);
+            // WheelBtn 的 downEffect = scale，FGUI 会把轴心设到中心（不当锚点）：缩放绕中心，左上角往外多出 pivot × 80 × (1 − k)。
+            // 按轴心算，按钮中心才落在 c 上（以前按左上角算，攻击键 k ≈ 2 时画面比命中圆偏左上约 40 像素）
+            w.btn.setXY(c.x - 40 * k - w.btn.pivotX * 80 * (1 - k), c.y - 40 * k - w.btn.pivotY * 80 * (1 - k));
             w.btn.visible = !hide({ x: c.x - c.r, y: c.y - c.r, w: c.r * 2, h: c.r * 2 });
             w.btn.touchable = !touch;
             const action = WHEEL_ACTIONS[w.id];
@@ -587,7 +606,25 @@ export class MainHudUI extends CoreUI {
             d.onHelp();
             return;
         }
-        d.trigger(id as "map" | "bag" | "character");
+        d.trigger(id as "bag");
+    }
+
+    /** 点地名牌：开关大地图（和 M 键一样） */
+    private onPlaceClick(): void {
+        const d = HudHost.deps;
+        if (!d) {
+            return;
+        }
+        d.trigger("map");
+    }
+
+    /** 点头像：开关角色面板（和 C 键一样） */
+    private onPortraitClick(): void {
+        const d = HudHost.deps;
+        if (!d) {
+            return;
+        }
+        d.trigger("character");
     }
 
     private onWheelClick(evt: Laya.Event): void {

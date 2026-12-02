@@ -137,10 +137,37 @@ function rawHeight(wx: number, wz: number): number {
  * 山路附近的地面压到山路的高度（距中心线 MTN_FLAT 米内完全压平，MTN_FALL 米外恢复原高）
  */
 export function terrainHeight(wx: number, wz: number): number {
-    const h = rawHeight(wx, wz);
+    const h0 = rawHeight(wx, wz);
     const segs = mountainSegsNearChunk(Math.floor(wx / CHUNK_SIZE), Math.floor(wz / CHUNK_SIZE));
-    if (segs.length === 0 || !nearestMountainTrail(segs, wx, wz)) return h;
-    return h + (nearY - h) * nearF;
+    const h = segs.length === 0 || !nearestMountainTrail(segs, wx, wz) ? h0 : h0 + (nearY - h0) * nearF;
+    // 高度钩子（任务 5.10）：没挂时原样返回，和改动前逐位相同
+    return heightHook ? heightHook(wx, wz, h) : h;
+}
+
+// ==================== 高度钩子（任务 5.10） ====================
+
+/**
+ * 地形高度钩子：参数是世界坐标和原本的地形高度（米），返回修改后的高度。
+ * 只给山体台地印章用（world/TerrainStamps 的 TerraceRegistry）：在印章范围内抬高地面，范围外必须原样返回 h。
+ * 要求：确定性（只读注入时固定的数据，不用随机数和时间）、连续（块与块的边上算出同样的值，没有接缝）。
+ * 台地的判定（高出周围 ≥ 8 米、四周陡坡）不在这里，WorldGen 只提供挂钩子的位置。
+ */
+export type HeightHook = (wx: number, wz: number, h: number) => number;
+let heightHook: HeightHook | null = null;
+
+/**
+ * 注入（或用 null 取消）高度钩子。和 setChunkStamp 一样要在生成块、建网格之前调用；已经缓存的块和网格不会自动更新。
+ * 每次调用整体替换。
+ */
+export function setHeightHook(fn: HeightHook | null) {
+    heightHook = typeof fn === "function" ? fn : null;
+}
+
+/** 不经过高度钩子的地形高度（台地判定用它量"原来的地面"，避免拿抬高后的高度和自己比） */
+export function baseTerrainHeight(wx: number, wz: number): number {
+    const hook = heightHook;
+    heightHook = null;
+    try { return terrainHeight(wx, wz); } finally { heightHook = hook; }
 }
 
 /** 角色站立高度 */

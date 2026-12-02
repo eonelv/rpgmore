@@ -168,10 +168,11 @@ export class DodgeControl {
      * 后跃（3.5）：朝 (dx, dz) 位移 dist 米、用时 time 秒、无敌 invuln 秒，不扣灵息，不判极限闪避。
      * 已经在翻滚 / 后跃时返回 false。会清掉缓冲的翻滚请求
      */
-    tryLeap(dx: number, dz: number, dist: number, time: number, invuln: number): boolean {
+    tryLeap(dx: number, dz: number, dist: number, time: number, invuln: number, backward = true): boolean {
         if (this.motion.active) return false;
         this.buffer = 0;
-        this.motion.startCustom(dx, dz, dist, time, invuln, true);
+        // backward = false（5.7 凤翔冲刺）：面向跟着位移方向走，姿势按翻滚
+        this.motion.startCustom(dx, dz, dist, time, invuln, backward);
         return true;
     }
 

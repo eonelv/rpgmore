@@ -109,13 +109,17 @@ export function isWalkableKind(kind: number): boolean {
  * - 游泳（swim）：Water 可以走（设计 05 §4.1"走进 Water 格子就开始游泳"）
  * - 攀爬（climb）：Mountain 可以走（设计 05 §4.2）
  * 其余能力不改变可走性：破岩是把 CrackedRock 击碎成 Rubble（格子改动，见 data/World 的 CELL_ACTIONS），
- * 不是"带着能力就能穿过"；元素箭、灵视、滑翔、环境抗性、渡海都不改格子的可走性（设计 05 §4、§7）。
+ * 不是"带着能力就能穿过"；元素箭、滑翔、环境抗性、渡海都不改格子的可走性（设计 05 §4、§7）。
+ * 灵视（任务 5.2）：SpiritBridge、SpiritGate 在掩码带 spiritSight 位时可走（设计 05 §4.4）。
  * 渡海是坐骑（小船），3.2 不处理；小船能不能进水由以后的坐骑系统决定，不在这里放行。
  */
 export function isWalkableFor(kind: number, abilities = 0): boolean {
     if (WALKABLE[kind] === true) return true;
     if (kind === Cell.Water) return (abilities & ABILITY_BITS.swim) !== 0;
     if (kind === Cell.Mountain) return (abilities & ABILITY_BITS.climb) !== 0;
+    // 灵桥、灵门：开着灵视（能力掩码带 spiritSight 位）时可以走（设计 05 §4.4，任务 5.2）。
+    // 白天残桥、夜晚完整是画面表现，由 5.10 地形印章决定哪些格子画成残桥/完整桥，可走判断只看灵视位。
+    if (kind === Cell.SpiritBridge || kind === Cell.SpiritGate) return (abilities & ABILITY_BITS.spiritSight) !== 0;
     return false;
 }
 

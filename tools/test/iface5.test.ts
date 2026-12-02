@@ -158,12 +158,14 @@ test("5.0 行为插件：update 每帧在决策前调用；onHit 返回 true 时
     r.mm.destroy();
 }));
 
-test("5.0 新格子：灵桥 15、灵门 16 默认不可走，带任何现有能力也不可走（灵视放行在 5.2）", () => {
+test("5.0 新格子：灵桥 15、灵门 16 默认不可走；5.2 起带灵视位（1<<5）可走，其他能力位仍然不可走", () => {
     assert.equal(Cell.SpiritBridge, 15);
     assert.equal(Cell.SpiritGate, 16);
     for (const k of [15, 16]) {
         assert.equal(isWalkableKind(k), false);
-        assert.equal(isWalkableFor(k, 0x1fff), false);
+        // 0x1fff 去掉灵视位（32）：游泳、攀爬等能力都不放行灵桥灵门
+        assert.equal(isWalkableFor(k, 0x1fff & ~32), false);
+        assert.equal(isWalkableFor(k, 32), true);
     }
     // 原有格子不变
     assert.equal(isWalkableFor(Cell.Water, ABILITY_BITS.swim), true);
@@ -185,10 +187,16 @@ test("5.0 键位：V 灵视、R 大招；空格仍然只绑翻滚（jump 由 5.1
     }
 });
 
-test("5.0 UnitDef 新字段：现有怪物都没填（默认行为）", () => {
-    for (const id of Object.keys(UNIT_DEFS)) {
+test("5.0 UnitDef 新字段：现有 7 种怪物只有幽灵加了行为（5.8 改版），其余仍是默认", () => {
+    // 5.8 之后 UNIT_DEFS 有了四区新怪，这里只锁 5.0 时就有的 7 种；新怪的字段由 monsters5.test.ts 断言
+    const want: Array<[string, string | undefined]> = [
+        ["imp", undefined], ["wolf", undefined], ["slime", undefined], ["ghost", "dayHidden"],
+        ["boar", undefined], ["monkey", undefined], ["mapleSprite", undefined],
+    ];
+    for (const [id, behavior] of want) {
         const d = UNIT_DEFS[id];
-        assert.equal(d.behavior, undefined, id);
+        assert.ok(d, id);
+        assert.equal(d.behavior, behavior, id);
         assert.equal(d.canSwim, undefined, id);
         assert.equal(d.canClimb, undefined, id);
         assert.equal(d.spawnCondition, undefined, id);

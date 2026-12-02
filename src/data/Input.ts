@@ -10,7 +10,7 @@
 import type { InputAction, InputBindings } from "../core/InputMap";
 
 /** 触屏按钮 id：右下角操作区（TOUCH_BUTTONS）和右上角小地图下方（TOP_RIGHT_BUTTONS）两组（位置和外观在 ui/TouchControls） */
-export type TouchButtonId = "attack" | "chop" | "dodge" | "potion" | "bag" | "character"
+export type TouchButtonId = "attack" | "chop" | "dodge" | "potion" | "bag"
     | "skill1" | "skill2" | "skill3" | "mount" | "element";
 
 /** 一个触屏按钮：按下触发的动作、按钮 id、按钮上的文字 */
@@ -32,21 +32,21 @@ export interface TouchButtonDef {
  */
 export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     // 攻击键接 charge（1.2，设计 19 §2.2）：点按 = 普攻，按住 0.3 秒以上 = 蓄力，松开发射。和 K 键的规则相同，见 game/actors/PlayerInput。
-    // 攻击键中心离右边、下边各 ATTACK_INSET（ui/TouchControls），和左边摇杆的静止位置左右对称
+    // 攻击键中心离右边、下边各 ATTACK_INSET（ui/TouchControls）。手机只按横屏排（竖屏放不下，计划修订见 docs/进度）
     { action: "charge", id: "attack", label: "攻击", dx: 0, dy: 0, r: 1 },
-    // 攻击键左上方一圈弧（半径 2R，从左下到右上每隔 36.25°：190°、153.75°、117.5°、81.25°、45°）：翻滚、技1、技2、技3、喝药。
-    // 半径和角度按 tools/test/touchlayout.test.ts 的检查搜过：三种屏幕、DEBUG 底部 0 / 54 像素下，命中圆（1.15r）和所有按钮（含右上的背包、角色）至少隔 5 像素；
-    // 竖屏 DEBUG 底部 54 时任务栏和弧之间还放得下操作提示（tools/test/hint.test.ts）。弧再大或攻击键再往上，竖屏就放不下了
-    { action: "dodge", id: "dodge", label: "翻滚", dx: -1.97, dy: 0.35, r: 0.5 },
-    { action: "skill1", id: "skill1", label: "技1", dx: -1.79, dy: -0.88, r: 0.45 },
-    { action: "skill2", id: "skill2", label: "技2", dx: -0.92, dy: -1.77, r: 0.45 },
-    { action: "skill3", id: "skill3", label: "技3", dx: 0.3, dy: -1.98, r: 0.45 },
-    { action: "potion", id: "potion", label: "药", dx: 1.41, dy: -1.41, r: 0.5 },
-    // 坐骑（4.7）、砍树：屏幕底部一排（中心离下边 0.5R），在弧的左下方（元素键在同一排、攻击键右边）。竖屏（屏宽 = 10R）时坐骑键仍在摇杆区（左 45%）之外
-    { action: "mount", id: "mount", label: "坐骑", dx: -2.4, dy: 1.5, r: 0.4 },
-    { action: "interact", id: "chop", label: "砍树", dx: -1.3, dy: 1.5, r: 0.4 },
-    // 切换元素（Q 键，3.4）：无 → 风 → 火 → 无。和坐骑、砍树同一排，在攻击键右下角；按钮上显示当前元素的图标和名字（FGUI 主界面）
-    { action: "element", id: "element", label: "元素", dx: 1.1, dy: 1.5, r: 0.4 },
+    // 攻击键左上方的圆环（半径 2.4R，从左下到右上每隔 32.5°：205°、172.5°、140°、107.5°、75°）：翻滚、技1、技2、技3、喝药。
+    // 半径和背包、角色键一样（0.55R）。tools/test/touchlayout.test.ts 检查：横屏 1334 / 1624 / 1649 宽、DEBUG 底部 0 / 54 像素下，
+    // 命中圆（1.15r）和所有按钮（含右上的背包、角色）至少隔 4 像素，不压小地图，在摇杆区（屏幕左 45%）之外
+    { action: "dodge", id: "dodge", label: "翻滚", dx: -2.18, dy: 1.01, r: 0.55 },
+    { action: "skill1", id: "skill1", label: "技1", dx: -2.38, dy: -0.31, r: 0.55 },
+    { action: "skill2", id: "skill2", label: "技2", dx: -1.84, dy: -1.54, r: 0.55 },
+    { action: "skill3", id: "skill3", label: "技3", dx: -0.72, dy: -2.29, r: 0.55 },
+    { action: "potion", id: "potion", label: "药", dx: 0.62, dy: -2.32, r: 0.55 },
+    // 屏幕底部一排（中心离下边 0.62R，相邻间隔 1.35R），从左到右：坐骑（4.7）、砍树、切换元素（Q 键，3.4：无 → 风 → 火 → 无，
+    // 按钮上显示当前元素的图标和名字，见 FGUI 主界面）。半径和背包、角色键一样
+    { action: "mount", id: "mount", label: "坐骑", dx: -6.2, dy: 1.13, r: 0.55 },
+    { action: "interact", id: "chop", label: "砍树", dx: -4.85, dy: 1.13, r: 0.55 },
+    { action: "element", id: "element", label: "元素", dx: -3.5, dy: 1.13, r: 0.55 },
 ];
 
 /**
@@ -64,9 +64,9 @@ export const TOP_RIGHT_ANCHOR = {
 } as const;
 
 export const TOP_RIGHT_BUTTONS: readonly TouchButtonDef[] = [
-    // 两个按钮横排：上缘离原点 0.1R（离小地图下边 10 + 0.1R 像素），右缘离舞台右边 10 + 0.1R；两键之间留 0.3R
+    // 上缘离原点 0.1R（离小地图下边 10 + 0.1R 像素），右缘离舞台右边 10 + 0.1R。
+    // 角色面板没有按钮：点左上角头像打开（FGUI 主界面的 portraitHit）
     { action: "bag", id: "bag", label: "背包", dx: -0.65, dy: 0.65, r: 0.55 },
-    { action: "character", id: "character", label: "角色", dx: -2.05, dy: 0.65, r: 0.55 },
 ];
 
 /** 默认键位：InputMap 读取的完整输入表 */

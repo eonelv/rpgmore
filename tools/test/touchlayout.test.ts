@@ -2,17 +2,13 @@
  * 手机按钮布局检查（任务 2.7a，计划修订 #91）：右上角新加的背包、角色按钮和现有按钮、小地图、左上状态区都不重叠，
  * 所有按钮都在屏幕内。用 ui/TouchControls 的 layoutTouchButtons（和运行时同一个函数）算位置。
  *
- * 屏幕尺寸：项目是 fixedheight 1334×750（发布配置 scaleMode），舞台高度恒为 750，所以
- *   375×667 竖屏 → 舞台 421.7×750；667×375 横屏 → 舞台 1334×750。
- * 另外按"物理像素直接当舞台"检查 375×667 竖屏（更窄，更严）。667×375 横屏按物理像素时屏幕只有 375 高，
- * 小地图（到 y = 210）和右下按钮组（顶到 y ≈ 213）之间没有空间，现有的喝药键（1.7）本来就压小地图（1.7 日志），
- * 右上新按钮也放不下；fixedheight 下不会出现这个尺寸，记为已知情况（docs/进度/2.7a.md），不在这里检查。
- * 重叠的标准：新按钮和任何按钮的命中圆（1.15r）之间至少 2 像素；已有按钮之间只要求命中圆不重叠
- * （1.2 / 1.7 的去山顶键和翻滚只差约 1 像素；4.7 去掉了去山顶、去远方，原位置改成半径更小的坐骑键，按新按钮检查）。
+ * 屏幕尺寸：项目是 fixedheight 1334×750（发布配置 scaleMode），舞台高度恒为 750。手机只支持横屏（右下按钮改成攻击键外一圈、
+ * 和背包键一样大以后竖屏放不下），所以只查横屏的几种宽度；竖屏和"物理像素当舞台"不再检查。
+ * 重叠的标准：任何两个按钮的命中圆（1.15r）之间至少 MIN_GAP 像素。
  * bottomInset 0 和 54（DEBUG 面板占的高度：按钮 44 + 边距 10）都检查。
- * 3.5：技能键技1~技3（skill1~3）和右上组一样按"新按钮"处理：和任何按钮的命中圆之间至少 MIN_GAP，另外要在摇杆区（左 45%）之外。
+ * 右下组除攻击键外都要在摇杆区（左 45%）之外。
  */
-import { test, assert } from "./run.ts";
+import { test, assert, near } from "./run.ts";
 import { ButtonPlace, layoutTouchButtons, topRightButtonsBottom } from "../../src/ui/TouchControls.ts";
 import { statusRect } from "../../src/ui/HudLayout.ts";
 
@@ -22,7 +18,7 @@ const MINIMAP = 200, MINIMAP_MARGIN = 10;
 /** TouchControls.buttonAt 的命中半径是 1.15r：按命中圆检查，保证不误触 */
 const HIT = 1.15;
 /** 新按钮和其他按钮命中圆之间至少留的距离（像素） */
-const MIN_GAP = 2;
+const MIN_GAP = 4;
 
 interface Rect { x0: number; y0: number; x1: number; y1: number }
 
@@ -34,16 +30,15 @@ function circleGap(a: ButtonPlace, b: ButtonPlace, k = 1): number {
     return Math.hypot(a.x - b.x, a.y - b.y) - (a.r + b.r) * k;
 }
 
+/** 手机只按横屏检查（竖屏放不下右下的按钮，不支持）：16:9、19.5:9、截图里的 1649 宽 */
 const SCREENS: [string, number, number][] = [
-    ["375×667 竖屏（fixedheight 舞台 421.7×750）", 750 * 375 / 667, 750],
     ["667×375 横屏（fixedheight 舞台 1334×750）", 1334, 750],
-    ["375×667 竖屏（物理像素当舞台）", 375, 667],
+    ["2340×1080 横屏（舞台 1625×750）", 750 * 2340 / 1080, 750],
+    ["截图里的横屏（舞台 1649×750）", 1649, 750],
 ];
 const INSETS = [0, 54];
 
-/** 2.7a 之后加的按钮：要求和其他按钮至少隔 MIN_GAP（右上组、3.5 的技能键、4.7 的坐骑键） */
 const SKILL_IDS = ["skill1", "skill2", "skill3"];
-function isNew(b: ButtonPlace): boolean { return b.group === "topRight" || SKILL_IDS.indexOf(b.id) >= 0 || b.id === "mount"; }
 
 function check(name: string, W: number, H: number, inset: number) {
     const places = layoutTouchButtons(W, H, inset);
@@ -55,18 +50,18 @@ function check(name: string, W: number, H: number, inset: number) {
         assert.ok(p.x - p.r >= 0 && p.x + p.r <= W && p.y - p.r >= 0 && p.y + p.r <= H, `${tag}：${p.id} 超出屏幕`);
         assert.ok(circleRectGap(p, minimap) > 0, `${tag}：${p.id} 压到小地图`);
         assert.ok(circleRectGap(p, bars) > 0, `${tag}：${p.id} 压到状态区`);
+        if (p.group === "attack" && p.id !== "attack") assert.ok(p.x - p.r * HIT > W * 0.45, `${tag}：${p.id} 在摇杆区`);
         for (const q of places) {
             if (q === p) continue;
             const gap = circleGap(p, q, HIT);
-            const need = isNew(p) || isNew(q) ? MIN_GAP : 0;
-            assert.ok(gap >= need, `${tag}：${p.id} 和 ${q.id} 的命中范围重叠（间隔 ${gap.toFixed(1)} px）`);
+            assert.ok(gap >= MIN_GAP, `${tag}：${p.id} 和 ${q.id} 的命中范围重叠（间隔 ${gap.toFixed(1)} px）`);
         }
     }
 }
 
-test("右上按钮组：背包、角色两个按钮都在", () => {
+test("右上按钮组：只有背包（角色面板改成点头像打开）", () => {
     const ids = layoutTouchButtons(1334, 750).filter(p => p.group === "topRight").map(p => p.id).sort();
-    assert.deepEqual(ids, ["bag", "character"]);
+    assert.deepEqual(ids, ["bag"]);
 });
 
 for (const [name, W, H] of SCREENS) {
@@ -152,22 +147,21 @@ test("TouchControls.suspended：松开所有手指（摇杆回位、按钮弹起
     });
 });
 
-test("TouchControls：面板开着时再点背包、角色按钮照常触发（切换面板）；点在面板本体上不算", async () => {
+test("TouchControls：面板开着时再点背包按钮照常触发（切换面板）；点在面板本体上不算", async () => {
     await withTouch(({ tc, down, at }) => {
         const pressed: string[] = [];
         tc.onPress = (id: string) => pressed.push(id);
         let onPanel = false;
         tc.panelHit = () => onPanel;
         tc.suspended = true;
-        const bag = at("bag"), ch = at("character"), dodge = at("dodge");
+        const bag = at("bag"), dodge = at("dodge");
         down(1, bag.x, bag.y);
-        down(2, ch.x, ch.y);
         down(3, dodge.x, dodge.y);
-        assert.deepEqual(pressed, ["bag", "character"], "只有开关面板的按钮");
+        assert.deepEqual(pressed, ["bag"], "只有开关面板的按钮");
         assert.equal(tc.held("bag"), false, "不记成按住");
         onPanel = true;
         down(4, bag.x, bag.y);
-        assert.deepEqual(pressed, ["bag", "character"], "被面板盖住时点的是面板");
+        assert.deepEqual(pressed, ["bag"], "被面板盖住时点的是面板");
     });
 });
 
@@ -213,4 +207,68 @@ test("技能键：技1~技3 都在右下组，在摇杆区（左 45%）之外，
             }
         }
     }
+});
+
+// ───────── 横屏布局：攻击键外一圈、底排、和背包键一样大；摇杆透明度 ─────────
+
+test("右下组：翻滚、技1~技3、药在攻击键外一圈（离攻击键中心一样远、角度等距）；坐骑、砍树、元素在底排；都和背包键一样大", () => {
+    for (const [, W, H] of SCREENS) {
+        const places = layoutTouchButtons(W, H);
+        const at = (id: string) => places.find(p => p.id === id);
+        const atk = at("attack"), bag = at("bag");
+        const ring = ["dodge", "skill1", "skill2", "skill3", "potion"].map(at);
+        const d = ring.map(p => Math.hypot(p.x - atk.x, p.y - atk.y));
+        for (const x of d) near(x, d[0], 0.5);
+        const ang = ring.map(p => Math.atan2(atk.y - p.y, p.x - atk.x) * 180 / Math.PI).map(a => (a + 360) % 360);
+        for (let i = 1; i < ang.length; i++) near(ang[i - 1] - ang[i], ang[0] - ang[1], 0.6, "等距");
+        const row = ["mount", "chop", "element"].map(at);
+        for (const p of row) near(p.y, row[0].y, 1e-9);
+        assert.ok(row[0].x < row[1].x && row[1].x < row[2].x, "从左到右：坐骑、砍树、元素");
+        for (const p of [...ring, ...row]) near(p.r, bag.r, 1e-9);
+    }
+});
+
+test("攻击键离右边、下边 1.75R；不随 DEBUG 底部面板上移（GM 键在左下角）", () => {
+    const [a0] = layoutTouchButtons(1334, 750, 0).filter(p => p.id === "attack");
+    const [a1] = layoutTouchButtons(1334, 750, 54).filter(p => p.id === "attack");
+    assert.deepEqual([a0.x, a0.y, a0.r], [1334 - 131.25, 750 - 131.25, 75]);
+    assert.deepEqual([a1.x, a1.y], [a0.x, a0.y]);
+});
+
+test("摇杆静止位置：底座在屏幕内、在左 45% 里，不压 GM 键（左下 10, 696 起 64×44）和状态区", async () => {
+    const { stickRest } = await import("../../src/ui/TouchControls.ts");
+    for (const [, W, H] of SCREENS) {
+        const s = stickRest(W, H);
+        assert.ok(s.x - s.r > 0 && s.y + s.r < H && s.x + s.r < W * 0.45);
+        assert.ok(s.y + s.r < H - 54, "GM 键上面");
+        assert.ok(s.y - s.r > statusRect(W, true).h, "状态区下面");
+    }
+});
+
+test("stickAlpha：按下 0.1 秒到 1；松手 2 秒内保持，之后 0.5 秒匀速降回 0.4", async () => {
+    const { stickAlpha, STICK_ALPHA: A } = await import("../../src/ui/TouchControls.ts");
+    let a: number = A.IDLE;
+    a = stickAlpha(a, true, 0, 0.05);
+    near(a, 0.7, 1e-9);
+    a = stickAlpha(a, true, 0, 0.05);
+    near(a, 1, 1e-9);
+    a = stickAlpha(a, true, 0, 1);
+    assert.equal(a, 1, "不超过 1");
+    assert.equal(stickAlpha(1, false, 1.9, 0.1), 1, "松手 2 秒内不变");
+    near(stickAlpha(1, false, 2, 0.25), 0.7, 1e-9);
+    assert.equal(stickAlpha(0.5, false, 3, 1), A.IDLE, "不低于 0.4");
+});
+
+test("TouchControls.update：按住摇杆变不透明，松手过 2.5 秒回到半透明", async () => {
+    await withTouch(({ tc, down, up }) => {
+        assert.equal(tc.stickOpacity, 0.4);
+        down(1, 200, 500);
+        for (let i = 0; i < 10; i++) tc.update(1 / 60);
+        assert.equal(tc.stickOpacity, 1);
+        up(1);
+        for (let i = 0; i < 60; i++) tc.update(1 / 60);
+        assert.equal(tc.stickOpacity, 1, "1 秒后还不透明");
+        for (let i = 0; i < 90; i++) tc.update(1 / 60);
+        assert.equal(tc.stickOpacity, 0.4);
+    });
 });

@@ -4,10 +4,12 @@
  * - 左上状态区（头像、生命、灵息、能量、经验、金币、药瓶）：设计宽 STATUS_W；右边要让开小地图（手机）或菜单列（电脑），
  *   放不下时先缩小（最小 STATUS_MIN_SCALE = 0.5），再缩短条宽。
  * - 右上：小地图（ui/Minimap，边长 200、离右边上边 10）外面套一圈金环，下面是地名牌和天气（手机的天气在金环左上、FPS 那行下面）。
- * - 电脑：小地图左边一列主界面按钮（地图、背包、角色、说明），右下技能盘（pcWheelLayout）。
+ * - 电脑：小地图左边一列主界面按钮（地图、背包、角色、说明），右下技能盘（pcWheelLayout，和手机右下同一张按钮表）。
  * - 手机：右下、右上的按钮还是 ui/TouchControls 的 layoutTouchButtons（命中检测、手指逻辑都在那边），FGUI 只按同样的圆画出来。
  * 任务栏的位置仍由 ui/QuestTracker 的 questTrackerLayout 算（电脑上它的顶边是 PC_TRACKER_TOP）。
  */
+
+import { TOUCH_BUTTONS } from "../data/Input";
 
 /** 一个圆形按钮（舞台像素） */
 export interface HudCircle {
@@ -49,8 +51,8 @@ const MENU_SIZE = 52;
 const MENU_RIGHT = 292;
 const MENU_TOP = 26;
 const MENU_PITCH = 54;
-/** 电脑菜单列的按钮（从上到下） */
-export const PC_MENU_IDS = ["map", "bag", "character", "help"] as const;
+/** 电脑菜单列的按钮（从上到下）。角色面板没有按钮：点左上角头像或按 C；大地图没有按钮：点小地图下面的地名牌或按 M */
+export const PC_MENU_IDS = ["bag", "help"] as const;
 export type PcMenuId = typeof PC_MENU_IDS[number];
 
 /** 电脑上任务栏的顶边：小地图、地名牌、天气下面 */
@@ -106,6 +108,19 @@ export function placeRect(W: number, touch: boolean): HudRect {
     return { x: m.x + (m.w - w) / 2, y, w, h };
 }
 
+/** 大地图打开时的地名牌（写"收起地图"）：大地图下边往下 4 像素、水平居中（bigMapRect：边长 min(W, H) − 80，居中） */
+export function closeMapRect(W: number, H: number): HudRect {
+    const s = Math.min(W, H) - 80;
+    const w = 110;
+    return { x: (W - w) / 2, y: (H - s) / 2 + s + 4, w, h: 26 };
+}
+
+/** 状态区头像的矩形（StatusPanel 里 12, 10 起 96×96，跟着状态区缩放）：点它打开角色面板 */
+export function portraitRect(W: number, touch: boolean): HudRect {
+    const k = statusLayout(W, touch).scale;
+    return { x: 12 * k, y: 10 * k, w: 96 * k, h: 96 * k };
+}
+
 /** 手机上天气一行：在 FPS 那行（ui/Hud，金环左上角、y = 2）下面，右对齐，右边缘比 FPS 那行往左缩 30 像素，不压金环 */
 const WEATHER_TOUCH_W = 200;
 const WEATHER_TOUCH_TOP = 18;
@@ -126,22 +141,12 @@ export function pcMenuLayout(W: number): (HudRect & { id: PcMenuId })[] {
 }
 
 /**
- * 电脑技能盘（右下，以攻击键为原点，单位像素）：攻击、技 1~3、翻滚、喝药、坐骑、三个元素点。
- * 技能盘最高处（技 2 上缘）在 H − inset − 186，给它上面的任务栏和提示卡片留出 3 条、3 张的位置；
- * 元素点整排在任务栏左边（x < W − 240），不挡任务栏
+ * 电脑技能盘（右下）：和手机同一套排法（data/Input 的 TOUCH_BUTTONS：攻击键外一圈翻滚、技 1~3、喝药，底排坐骑、砍树、元素），
+ * 只是单位换成电脑的攻击键半径 PC_ATTACK_R（像素，不随屏幕高度变，窄窗口按 pcWheelScale 缩小）。
+ * 攻击键中心离右边、下边 PC_ATTACK_INSET 个半径；和手机一样不让 DEBUG 面板（GM 键在左下角）
  */
-const PC_WHEEL: readonly HudCircle[] = [
-    { id: "attack", x: -66, y: -66, r: 56 },
-    { id: "skill1", x: -168, y: -48, r: 40 },
-    { id: "skill2", x: -150, y: -146, r: 40 },
-    { id: "skill3", x: -242, y: -120, r: 40 },
-    { id: "dodge", x: -262, y: -40, r: 30 },
-    { id: "potion", x: -320, y: -108, r: 30 },
-    { id: "mount", x: -330, y: -40, r: 30 },
-    { id: "elem0", x: -344, y: -176, r: 17 },
-    { id: "elem1", x: -306, y: -176, r: 17 },
-    { id: "elem2", x: -268, y: -176, r: 17 },
-];
+const PC_ATTACK_R = 48;
+const PC_ATTACK_INSET = 1.75;
 
 /** 窄窗口（宽 < PC_WHEEL_FULL_W）时技能盘按 W / PC_WHEEL_FULL_W 缩小，最小 PC_WHEEL_MIN_SCALE：给操作提示和任务栏留出位置 */
 const PC_WHEEL_FULL_W = 800;
@@ -152,12 +157,12 @@ export function pcWheelScale(W: number): number {
     return Math.max(PC_WHEEL_MIN_SCALE, Math.min(1, W / PC_WHEEL_FULL_W));
 }
 
-/** 电脑技能盘的全部圆（bottomInset：底部留给 DEBUG 面板的高度，整体上移） */
-export function pcWheelLayout(W: number, H: number, bottomInset = 0): HudCircle[] {
-    const ox = W;
-    const oy = H - bottomInset;
-    const k = pcWheelScale(W);
-    return PC_WHEEL.map(c => ({ id: c.id, x: ox + c.x * k, y: oy + c.y * k, r: c.r * k }));
+/** 电脑技能盘的全部圆（_bottomInset：底部 DEBUG 面板的高度，面板在左下角，技能盘不让它；参数留着，调用方不用改） */
+export function pcWheelLayout(W: number, H: number, _bottomInset = 0): HudCircle[] {
+    const R = PC_ATTACK_R * pcWheelScale(W);
+    const ax = W - R * PC_ATTACK_INSET;
+    const ay = H - R * PC_ATTACK_INSET;
+    return TOUCH_BUTTONS.map(d => ({ id: d.id, x: ax + d.dx * R, y: ay + d.dy * R, r: d.r * R }));
 }
 
 /** 两个矩形有没有交集（贴边不算） */
