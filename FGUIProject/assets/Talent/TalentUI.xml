@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1000,640" opaque="true">
+  <controller name="tree" pages="0,archery,1,element,2,ranger" selected="0"/>
+  <displayList>
+    <component id="n1_t1a0" name="frame" src="r3ecc2f" fileName="PanelFrame.xml" xy="0,0" pkg="rpgcmn01" size="1000,640">
+      <relation target="" sidePair="width-width,height-height"/>
+      <Label title="天 赋"/>
+    </component>
+    <component id="n2_t1a0" name="tabArchery" src="rcd7c2a" fileName="TabBtn.xml" xy="28,34" pkg="rpgcmn01">
+      <Button title="箭术" controller="tree" page="0"/>
+    </component>
+    <component id="n3_t1a0" name="tabElement" src="rcd7c2a" fileName="TabBtn.xml" xy="138,34" pkg="rpgcmn01">
+      <Button title="元素" controller="tree" page="1"/>
+    </component>
+    <component id="n4_t1a0" name="tabRanger" src="rcd7c2a" fileName="TabBtn.xml" xy="248,34" pkg="rpgcmn01">
+      <Button title="游侠" controller="tree" page="2"/>
+    </component>
+    <image id="n5_t1a0" name="tabLine" src="rfdb392" fileName="img/tab_line.png" xy="20,72" pkg="rpgcmn01" size="960,2"/>
+    <text id="n6_t1a0" name="pointInfo" xy="28,86" size="500,28" fontSize="15" color="#f1cd5a" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <text id="n7_t1a0" name="treeInfo" xy="540,86" size="330,28" fontSize="13" color="#a59f8e" align="right" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <text id="n8_t1a0" name="locked" xy="28,330" size="944,40" fontSize="16" color="#ffb347" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" visible="false"/>
+    <list id="n9_t1a0" name="talentList" xy="28,124" size="944,448" layout="flow_hz" overflow="scroll" scroll="vertical" scrollBar="hidden" defaultItem="ui://rpgtal01t1a0001" autoClearItems="true" lineGap="10" colGap="10" selectionMode="none"/>
+    <text id="n10_t1a0" name="status" xy="28,588" size="700,32" fontSize="13" color="#ffb347" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <component id="n11_t1a0" name="btnReset" src="r91db9f" fileName="BtnJade.xml" xy="860,584" pkg="rpgcmn01" size="112,40">
+      <Button title="重置"/>
+    </component>
+    <component id="n12_t1a0" name="btnClose" src="r4c9a2a" fileName="BtnClose.xml" xy="966,-14" pkg="rpgcmn01"/>
+  </displayList>
+</component>

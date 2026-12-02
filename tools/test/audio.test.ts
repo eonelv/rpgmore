@@ -514,3 +514,67 @@ test("play 的 opts.volume、opts.pitch 是 NaN、Infinity 或非 number 时按�
     sys.play("s", { volume: 0 });
     near(ctx.started[ctx.started.length - 1].gainNode.gain.value, 0, 1e-9, "音量 0 是合法值，不当成默认");
 });
+
+// ───────── 没有 WebAudio：audio 元素后备（LayaNative 的 Android APK） ─────────
+
+class FakeAudioEl {
+    src = ""; loop = true; volume = 1; playbackRate = 1; currentTime = 0; preload = "";
+    plays = 0; pauses = 0;
+    play() { this.plays++; return Promise.resolve(); }
+    pause() { this.pauses++; }
+    load() { }
+    removeAttribute() { this.src = ""; }
+}
+
+test("没有 WebAudio 时用 audio 元素播放导出的文件：去重、音量乘分组、16 个上限替换最老的", () => {
+    const els: FakeAudioEl[] = [];
+    let now = 0;
+    const list = [def("a"), def("b", { priority: 1 }), def("nofile")];
+    const sys = new AudioSystem(list, {
+        createContext: () => null, gestureTarget: null, debug: false,
+        fallback: {
+            url: d => d.id === "nofile" ? null : `sfx/${d.id}.mp3`,
+            createElement: () => { const e = new FakeAudioEl(); els.push(e); return e as unknown as HTMLAudioElement; },
+            now: () => now,
+        },
+    });
+    assert.equal(sys.play("a"), false, "解锁前不出声");
+    sys.unlock();
+    assert.equal(sys.state, "element");
+    assert.equal(els.length, MAX_VOICES);
+    sys.setVolume("sfx", 0.5);
+    assert.equal(sys.play("a"), true);
+    assert.equal(els[0].src, "sfx/a.mp3");
+    assert.equal(els[0].loop, false, "src 之后设 loop = false");
+    near(els[0].volume, 0.5 * 0.5, 1e-9, "清单音量 × 分组");
+    assert.equal(sys.play("a"), false, "0.05 秒内去重");
+    assert.equal(sys.play("nofile"), false, "没有文件不播");
+    now = 0.1;
+    for (let i = 0; i < MAX_VOICES - 1; i++) { now += 0.051; assert.equal(sys.play("a"), true); }
+    assert.equal(sys.activeVoices(), MAX_VOICES);
+    now += 0.051;
+    assert.equal(sys.play("b"), true, "满了：替换优先级不高于它的最老的");
+    assert.equal(els[0].src, "sfx/b.mp3");
+    assert.equal(els[0].pauses, 1);
+    now += 2;
+    assert.equal(sys.activeVoices(), 0, "按合成时长算，1 秒后都空闲");
+    assert.equal(sys.play("a"), true);
+    sys.destroy();
+    assert.equal(sys.play("a"), false, "销毁后不出声");
+});
+
+test("没有 WebAudio 也没有 fallback 时照旧静音", () => {
+    const sys = new AudioSystem([def("a")], { createContext: () => null, gestureTarget: null, debug: false });
+    sys.unlock();
+    assert.equal(sys.state, "unsupported");
+    assert.equal(sys.play("a"), false);
+});
+
+test("每个合成音效都导出了 MP3（tools/gen/sfx_mp3.py），没有导出的 APK 里会没声", async () => {
+    const { existsSync } = await import("node:fs");
+    const { SFX_FILE_DIR } = await import("../../src/data/Audio.ts");
+    const root = new URL("../../assets/", import.meta.url);
+    const missing = SFX_LIST.filter(d => d.source.kind === "synth" && !existsSync(new URL(`${SFX_FILE_DIR}${d.id}.mp3`, root)))
+        .map(d => d.id);
+    assert.deepEqual(missing, [], "缺少的请运行 C:/Python312/python tools/gen/sfx_mp3.py");
+});

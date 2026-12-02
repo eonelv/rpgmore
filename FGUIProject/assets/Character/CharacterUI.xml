@@ -22,13 +22,13 @@
     <image id="n9_ccc3" name="ring" src="r499d5d" fileName="img/stage_ring.png" xy="118,513"/>
     <image id="n10_ccc3" name="hero" src="r03aa00" fileName="img/hero.png" xy="138,160"/>
     <component id="n11_ccc3" name="slotBow" src="rfb0566" fileName="ItemRender.xml" xy="46,210" pkg="rpgcmn01" size="72,72"/>
-    <text id="n12_ccc3" name="slotBowLabel" xy="32,286" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="弓" letterSpacing="2"/>
+    <text id="n12_ccc3" name="slotBowLabel" xy="32,286" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="武器" letterSpacing="2"/>
     <component id="n13_ccc3" name="slotArmor" src="rfb0566" fileName="ItemRender.xml" xy="46,350" pkg="rpgcmn01" size="72,72"/>
     <text id="n14_ccc3" name="slotArmorLabel" xy="32,426" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="衣服" letterSpacing="2"/>
-    <component id="n15_ccc3" name="slotTrinket1" src="rfb0566" fileName="ItemRender.xml" xy="358,210" pkg="rpgcmn01" size="72,72"/>
-    <text id="n16_ccc3" name="slotTrinket1Label" xy="344,286" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="饰品 1" letterSpacing="2"/>
-    <component id="n17_ccc3" name="slotTrinket2" src="rfb0566" fileName="ItemRender.xml" xy="358,350" pkg="rpgcmn01" size="72,72"/>
-    <text id="n18_ccc3" name="slotTrinket2Label" xy="344,426" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="饰品 2" letterSpacing="2"/>
+    <component id="n15_ccc3" name="slotAmulet" src="rfb0566" fileName="ItemRender.xml" xy="358,210" pkg="rpgcmn01" size="72,72"/>
+    <text id="n16_ccc3" name="slotAmuletLabel" xy="344,286" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="护身符" letterSpacing="2"/>
+    <component id="n17_ccc3" name="slotRing" src="rfb0566" fileName="ItemRender.xml" xy="358,350" pkg="rpgcmn01" size="72,72"/>
+    <text id="n18_ccc3" name="slotRingLabel" xy="344,426" size="100,20" fontSize="12" color="#a59f8e" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="戒指" letterSpacing="2"/>
     <richtext id="n19_ccc3" name="nameLine" xy="28,576" size="420,30" fontSize="14" color="#ece4d0" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" ubb="true"/>
     <image id="n20_ccc3" name="detailBg" src="rd1ac16" fileName="img/detail_bg.png" xy="470,90" pkg="rpgcmn01" size="502,526">
       <gearDisplay controller="tab" pages="0"/>

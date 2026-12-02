@@ -3,10 +3,10 @@
  *
  * - 装备格 BAG_CAPACITY（60）个，按获得先后排列，没有固定格位。素材袋独立，不占装备格，每种上限 MATERIAL_STACK_MAX（999），
  *   超出的部分丢弃，addMaterial 返回丢弃的数量（提示由调用方做）。
- * - 装备栏 4 格：弓、衣服、饰品 1、饰品 2（data/Items 的 SLOTS[*].equipSlots）。
+ * - 装备栏 4 格：武器、衣服、护身符、戒指，每个部位一格（data/Items 的 SLOTS[*].equipSlots），槽 id 和部位 id 相同。
  *   equip 是"交换"：从背包取出要装的那件，原来装着的那件放回它空出来的位置，所以背包满时也能换装；
- *   unequip 要占一个格子，背包满时拒绝。饰品必须指定槽（trinket1 / trinket2）；已装在另一个饰品槽的可以换槽（两槽互换）。
- * - 装上、卸下、换槽成功后调用 onEquipChanged(槽)；组装根把它转成事件，让 CombatRules、PlayerLife 重算属性。读档不调用（§3.1 第 12 条）。
+ *   unequip 要占一个格子，背包满时拒绝。
+ * - 装上、卸下成功后调用 onEquipChanged(槽)；组装根把它转成事件，让 CombatRules、PlayerLife 重算属性。读档不调用（§3.1 第 12 条）。
  * - 唯一 id：nextUid 从 1 开始，allocUid() 取一个。addItem 收到 uid 不合法或和已有的重复的装备，重新分配 uid。
  *   读档时 nextUid = max(存档值, 现有最大 uid + 1)；uid 重复的装备给后面那件重新分配（2.1 的约定）。
  * - 结构接口 ItemSink、MaterialSink（计划修订 #84）：2.3 的 Loot 拾取装备、素材时只认这两个接口，不 import 本类。
@@ -17,7 +17,7 @@
  */
 import { Persistent } from "../../core/Save";
 import { SeededRng } from "../../core/Rng";
-import { ITEM_LEVEL_MIN, ItemSlot, STARTER_TEMPLATES } from "../../data/Items";
+import { ITEM_LEVEL_MIN, ItemSlot, SLOT_IDS, STARTER_TEMPLATES } from "../../data/Items";
 import { SEED } from "../../world/WorldConfig";
 import { ItemInstance, ItemSave, parseItem, serializeItem } from "./Item";
 import { ITEM_GEN_SALT, generateItem } from "./ItemGen";
@@ -31,6 +31,8 @@ import { BAG_CAPACITY, MATERIAL_STACK_MAX } from "../../data/Items";
 export { BAG_CAPACITY, MATERIAL_STACK_MAX };
 /** 开局白装的随机流编号（白装没有词条，不消耗随机数；给定流编号只为结果确定） */
 const STARTER_STREAM = 0;
+/** 饰品拆成护身符、戒指之前的两个饰品槽（旧存档的装备栏键）。读档时按装备的部位放进新槽 */
+const LEGACY_TRINKET_SLOTS: readonly string[] = ["trinket1", "trinket2"];
 
 // ───────────────────────── 接口 ─────────────────────────
 
@@ -44,13 +46,10 @@ export interface MaterialSink {
     addMaterial(id: string, n: number): number;
 }
 
-/** 装备栏的槽位 */
-export type EquipSlot = "bow" | "armor" | "trinket1" | "trinket2";
+/** 装备栏的槽位（每个部位一个槽，槽 id 就是部位 id） */
+export type EquipSlot = ItemSlot;
 /** 全部装备槽，按显示顺序 */
-export const EQUIP_SLOTS: readonly EquipSlot[] = ["bow", "armor", "trinket1", "trinket2"];
-
-/** 每个槽能装的部位 */
-const SLOT_PART: Readonly<Record<EquipSlot, ItemSlot>> = { bow: "bow", armor: "armor", trinket1: "trinket", trinket2: "trinket" };
+export const EQUIP_SLOTS: readonly EquipSlot[] = SLOT_IDS;
 
 /** 存档数据 */
 export interface InventorySave {
@@ -76,7 +75,7 @@ function count(v: unknown): number {
 }
 
 function emptyEquipped(): Record<EquipSlot, ItemInstance | null> {
-    return { bow: null, armor: null, trinket1: null, trinket2: null };
+    return { bow: null, armor: null, amulet: null, ring: null };
 }
 
 // ───────────────────────── 逻辑 ─────────────────────────
@@ -86,7 +85,7 @@ export class Inventory implements Persistent<InventorySave>, ItemSink, MaterialS
     /** 装备格数量 */
     readonly capacity = BAG_CAPACITY;
 
-    /** 装备栏变化（装上、卸下、换槽）后调用，参数是变化的槽（换槽时调用两次）。组装根转成事件 */
+    /** 装备栏变化（装上、卸下）后调用，参数是变化的槽。组装根转成事件 */
     onEquipChanged: ((slot: EquipSlot) => void) | null = null;
 
     private bag: ItemInstance[] = [];
@@ -169,33 +168,17 @@ export class Inventory implements Persistent<InventorySave>, ItemSink, MaterialS
     }
 
     /**
-     * 装上。弓、衣服可以不给槽；饰品必须给 trinket1 或 trinket2。
-     * - 背包里的：取出，原来装着的那件放回空出来的位置（交换，不需要空格）。
-     * - 已装在另一个饰品槽的：两个饰品槽互换。已经装在这个槽：不变，返回 true。
-     * 找不到、部位和槽不符、饰品没给槽时返回 false，不改任何状态。
+     * 装上到这件装备部位的槽（slot 可以不给；给了必须和部位相同）。
+     * - 背包里的：取出，原来装着的那件放回空出来的位置（交换，不需要空格）。已经装着：不变，返回 true。
+     * 找不到、部位和槽不符时返回 false，不改任何状态。
      */
     equip(uid: number, slot?: EquipSlot): boolean {
         const item = this.find(uid);
         if (!item) return false;
-        let target: EquipSlot;
-        if (slot === undefined) {
-            if (item.slot === "trinket") return false;
-            target = item.slot === "bow" ? "bow" : "armor";
-        } else {
-            if (!Object.prototype.hasOwnProperty.call(SLOT_PART, slot) || SLOT_PART[slot] !== item.slot) return false;
-            target = slot;
-        }
-        const from = this.slotOf(uid);
-        if (from === target) return true;
+        const target: EquipSlot = item.slot;
+        if (slot !== undefined && slot !== target) return false;
+        if (this.slotOf(uid) === target) return true;
         const old = this.eq[target];
-        if (from) {
-            // 饰品换槽：两槽互换
-            this.eq[from] = old;
-            this.eq[target] = item;
-            this.notify(from);
-            this.notify(target);
-            return true;
-        }
         const i = this.indexOf(uid);
         if (old) this.bag[i] = old;
         else this.bag.splice(i, 1);
@@ -290,13 +273,19 @@ export class Inventory implements Persistent<InventorySave>, ItemSink, MaterialS
             for (const w of r.warnings) warn.push(w);
             return r.item;
         };
-        const eqParsed: [EquipSlot, ItemInstance][] = [];
+        // [槽, 装备, 来自旧饰品槽]；旧饰品槽的装备放进自己部位的槽，槽已占用就放回背包（不算坏数据，不写警告）
+        const eqParsed: [EquipSlot, ItemInstance, boolean][] = [];
         const rawEq = d.equipped && typeof d.equipped === "object" && !Array.isArray(d.equipped) ? d.equipped as Record<string, unknown> : null;
         if (d.equipped !== undefined && !rawEq) warn.push("装备栏数据不是对象，清空");
         if (rawEq) for (const s of EQUIP_SLOTS) {
             if (rawEq[s] === null || rawEq[s] === undefined) continue;
             const it = parse(rawEq[s]);
-            if (it) eqParsed.push([s, it]);
+            if (it) eqParsed.push([s, it, false]);
+        }
+        if (rawEq) for (const s of LEGACY_TRINKET_SLOTS) {
+            if (rawEq[s] === null || rawEq[s] === undefined) continue;
+            const it = parse(rawEq[s]);
+            if (it) eqParsed.push([it.slot, it, true]);
         }
         const bagParsed: ItemInstance[] = [];
         if (d.items !== undefined && !Array.isArray(d.items)) warn.push("背包装备列表不是数组，清空");
@@ -322,10 +311,13 @@ export class Inventory implements Persistent<InventorySave>, ItemSink, MaterialS
             }
             used[it.uid] = true;
         };
-        for (const [s, it] of eqParsed) {
+        for (const [s, it, legacy] of eqParsed) {
             unique(it);
-            if (SLOT_PART[s] !== it.slot) {
+            if (s !== it.slot) {
                 warn.push(`装备 ${it.uid}（${it.slot}）不能装在 ${s}，放回背包`);
+                this.bag.push(it);
+            } else if (this.eq[s]) {
+                if (!legacy) warn.push(`装备 ${it.uid}（${it.slot}）的槽已有装备，放回背包`);
                 this.bag.push(it);
             } else this.eq[s] = it;
         }
@@ -361,7 +353,7 @@ export class Inventory implements Persistent<InventorySave>, ItemSink, MaterialS
         const rng = new SeededRng(SEED + ITEM_GEN_SALT, STARTER_STREAM);
         for (const templateId of STARTER_TEMPLATES) {
             const it = generateItem(rng, { uid: this.allocUid(), level: ITEM_LEVEL_MIN, quality: "white", templateId });
-            const slot: EquipSlot = it.slot === "bow" ? "bow" : it.slot === "armor" ? "armor" : !this.eq.trinket1 ? "trinket1" : "trinket2";
+            const slot: EquipSlot = it.slot;
             if (!this.eq[slot]) this.eq[slot] = it;
             else if (!this.full) this.bag.push(it);
         }

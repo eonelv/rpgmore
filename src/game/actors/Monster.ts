@@ -236,6 +236,8 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
     /** 沿 (dx, dz)（已归一化）击退 dist 米：KNOCKBACK_TIME 秒内滑过去，撞墙停下；同时受击僵直 */
     knockback(dx: number, dz: number, dist: number) {
         if (this.dead || !(dist > 0)) return;
+        // 坚韧词缀（5.4）：免控时不吃击退、冻结、定身。所有击退路径（HitFeedback、MonsterManager.knockback）都经过这里
+        if (this.mods.controlImmune) return;
         // 冲刺中不吃击退（3.15）：冲锋一旦冲出去就冲到底，只能靠翻滚躲
         if (this.brain.dashing) return;
         this.startSlide(dx, dz, dist, KNOCKBACK_TIME);
@@ -273,7 +275,7 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         else if (!granted && this.state === "chase") { this.setState("idle"); this.dropPath(); }
         // 够不着主角：主角站在怪物走不到的格子上（水里、山上），或最近一次追击寻路没有到达（徘徊计时在 brain.tick 里）
         b.reachable = this.reach.reachable(playerOnWalkable);
-        const ev = b.tick(dt, dist, granted, this.reach.loitering(b.reachable, this.path.length === 0, this.pending !== null));
+        const ev = b.tick(dt, dist, granted, this.reach.loitering(b.reachable, this.path.length === 0, this.pending !== null), this.mods.atkSpeedMul);
         // 放弃追击（ChaseDirector 调 wantsChase 时决定）：回出生点
         if (b.returning && this.state !== "return") {
             this.setState("return");
@@ -545,8 +547,8 @@ export class Monster extends Mover implements ArrowTarget, HitReactor {
         if (!req.done) this.pending = req;
     }
 
-    /** 丢掉当前路径和等待中的寻路（之后要重新寻路） */
-    private dropPath() {
+    /** 丢掉当前路径和等待中的寻路（之后要重新寻路）。闪现瞬移后由 MonsterManager 调用（5.4 复核退回 12） */
+    dropPath() {
         this.cancelPath();
         this.reach.lost();
     }

@@ -67,9 +67,9 @@ export const ADVICE_ROW_H = 40;
 export const ADVICE_COLOR = "#bfe6a0";
 /** 提示卡片离栏底边的距离 */
 export const TRACKER_TOAST_GAP = 8;
-/** side 位置：栏右边离舞台右边的距离（小地图边长 200 + 边距 10 + 间隔 10）、顶边、栏左边的最小 x（左上状态区右边约 317 + 间隔） */
+/** side 位置：栏右边离舞台右边的距离（小地图边长 200 + 边距 10 + 间隔 10）、顶边（让开金环左上的 FPS 和天气两行，ui/Hud、ui/HudLayout 的 weatherRect）、栏左边的最小 x（左上状态区右边约 317 + 间隔） */
 const MINIMAP_RESERVE = 220;
-const SIDE_TOP = 10;
+const SIDE_TOP = 38;
 const SIDE_LEFT_MIN = 330;
 /**
  * column 位置下面给提示卡片留的高度：间隔 8 + EVENT_MAX_VISIBLE 张单行卡片（ui/kit/Toast：字号 16 + 上下内边距 6 × 2 = 28 高，
@@ -219,7 +219,7 @@ function fitRows(top: number, limit: number, adviceH: number): number {
  *   底边上限：和栏横向有交集的右下按钮命中圆（手机）或技能栏方块（电脑）的上缘，再减 TRACKER_BOTTOM_GAP；
  *   提示卡片排在栏下面，所以条数按"栏 + TRACKER_TOAST_RESERVE 不超过上限"算（至少 1 条）。
  * side：手机上 column 放不下 MAX_TRACKED 条（横屏：喝药键顶到 y ≈ 365，右上按钮底在 316），而小地图左边还有地方
- *   （栏左边不碰左上状态区 SIDE_LEFT_MIN）时，栏放到小地图左边、顶部 y = 10。
+ *   （栏左边不碰左上状态区 SIDE_LEFT_MIN）时，栏放到小地图左边、顶部 y = SIDE_TOP（FPS、天气两行下面）。
  *   这时首领血条让开它（ui/BossBar 的 bossBarLayout 按 questTrackerLayout 的 x 收窄右边界）。
  * 用哪种只看屏幕和 bottomInset，不看当前条数，免得接任务时栏跳位置。
  * @param count 追踪的任务数 @param collapsed 折叠

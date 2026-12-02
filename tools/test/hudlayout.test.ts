@@ -114,6 +114,20 @@ test("地名牌、天气：电脑在金环下面；手机地名牌叠在小地�
     }
 });
 
+test("手机天气：在 FPS 那行（y 2 起、字号 12）下面，不压小地图圆环；横屏任务栏放在小地图左边时排在天气下面", () => {
+    for (const W of [1334, 1656, 421.7]) {
+        const we = weatherRect(W, true), ring = ringRect(W);
+        assert.ok(we.y >= 16, `${W}：天气在 FPS 那行下面`);
+        // 金环是圆（半径 ring.w / 2）：天气框右下角在圆外
+        const cx = ring.x + ring.w / 2, cy = ring.y + ring.h / 2;
+        assert.ok(Math.hypot(cx - (we.x + we.w), cy - (we.y + we.h)) > ring.w / 2, `${W}：天气压到金环`);
+        const tr = questTrackerLayout(W, 750, true, 0, 3, false);
+        if (tr.mode === "side") {
+            assert.ok(tr.y >= we.y + we.h, `${W}：任务栏压到天气`);
+        }
+    }
+});
+
 test("窄窗口技能盘缩小：800 宽以上 1 倍，最小 0.6", () => {
     assert.equal(pcWheelScale(1334), 1);
     assert.equal(pcWheelScale(800), 1);

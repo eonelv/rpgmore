@@ -22,7 +22,7 @@ import { craftPages, craftRowText, craftRowsLayout, recipeSlotView } from "../..
 
 function emptyInv(): Inventory {
     const inv = new Inventory();
-    inv.deserialize({ nextUid: 1, items: [], equipped: { bow: null, armor: null, trinket1: null, trinket2: null }, mats: {}, starterGiven: true });
+    inv.deserialize({ nextUid: 1, items: [], equipped: { bow: null, armor: null, amulet: null, ring: null }, mats: {}, starterGiven: true });
     return inv;
 }
 
@@ -203,14 +203,16 @@ test("制作台等级回调返回坏值时按 0", () => {
 
 test("存档往返；坏档清空；数量截到 999；不认识的消耗品 id 保留", () => {
     const s = setup();
+    // 5.20：存档版本 1 → 2（加已学配方 learned）。读 v1 走迁移，写出来是 v2、learned 为空
     s.craft.deserialize({ v: 1, items: { food_herbSoup: 5, future_x: 2, bad: -3, big: 5000 } as any, equipCrafts: 7 });
-    assert.deepEqual(s.craft.serialize(), { v: 1, items: { big: 999, food_herbSoup: 5, future_x: 2 }, equipCrafts: 7 });
-    s.craft.deserialize({ v: 2, items: { a: 1 }, equipCrafts: 1 });
-    assert.deepEqual(s.craft.serialize(), { v: 1, items: {}, equipCrafts: 0 });
+    assert.deepEqual(s.craft.serialize(), { v: 2, items: { big: 999, food_herbSoup: 5, future_x: 2 }, equipCrafts: 7, learned: [] });
+    // 不认识的版本（v3）：整个丢掉
+    s.craft.deserialize({ v: 3, items: { a: 1 }, equipCrafts: 1 } as any);
+    assert.deepEqual(s.craft.serialize(), { v: 2, items: {}, equipCrafts: 0, learned: [] });
     s.craft.deserialize("junk" as any);
     assert.equal(s.craft.equipCrafts, 0);
     s.craft.deserialize({ v: 1, items: [] as any, equipCrafts: "3" as any });
-    assert.deepEqual(s.craft.serialize(), { v: 1, items: {}, equipCrafts: 0 });
+    assert.deepEqual(s.craft.serialize(), { v: 2, items: {}, equipCrafts: 0, learned: [] });
 });
 
 // ───────── 面板纯函数 ─────────

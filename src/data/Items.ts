@@ -15,31 +15,35 @@ import { BASE_DEF_PER_LEVEL, MAX_LEVEL } from "./Balance";
 
 // ───────────────────────── 部位 ─────────────────────────
 
-/** 部位：弓、衣服、饰品（设计 03 §2）。饰品只有一种部位，可以装在 2 个饰品槽（装备栏由 2.2 实现） */
-export type ItemSlot = "bow" | "armor" | "trinket";
+/**
+ * 部位：武器（id 仍是 bow）、衣服、护身符、戒指（设计 03 §2）。
+ * 原来的"饰品"拆成护身符、戒指两个部位，各占一个槽（每个部位一个"装备"按钮，和衣服一样）
+ */
+export type ItemSlot = "bow" | "armor" | "amulet" | "ring";
 
 /** 部位定义 */
 export interface SlotDef {
     readonly id: ItemSlot;
     /** 显示名 */
     readonly name: string;
-    /** 装备栏里这个部位的槽数（设计 03 §2：饰品 1、饰品 2） */
+    /** 装备栏里这个部位的槽数（每个部位 1 个） */
     readonly equipSlots: number;
-    /** 这个部位可选的主属性组合（MAIN_OPTIONS 的 id）。只有一项时固定；饰品三选一（设计 03 §2） */
+    /** 这个部位可选的主属性组合（MAIN_OPTIONS 的 id）。只有一项时固定；护身符、戒指三选一（设计 03 §2） */
     readonly mainOptions: readonly MainOptionId[];
-    /** 不指定部位生成时的抽取权重（2.1 定：三个部位相等，2.3 可按掉落手感调） */
+    /** 不指定部位生成时的抽取权重（2.1 定：武器、衣服、饰品相等；饰品拆成护身符、戒指后各占一半，饰品总掉率不变） */
     readonly dropWeight: number;
 }
 
 /** 部位表（顺序即 UI 和随机抽取的顺序） */
 export const SLOTS: Readonly<Record<ItemSlot, SlotDef>> = {
-    bow: { id: "bow", name: "弓", equipSlots: 1, mainOptions: ["atk"], dropWeight: 1 },
+    bow: { id: "bow", name: "武器", equipSlots: 1, mainOptions: ["atk"], dropWeight: 1 },
     armor: { id: "armor", name: "衣服", equipSlots: 1, mainOptions: ["hpDef"], dropWeight: 1 },
-    trinket: { id: "trinket", name: "饰品", equipSlots: 2, mainOptions: ["critRate", "critDmg", "mastery"], dropWeight: 1 },
+    amulet: { id: "amulet", name: "护身符", equipSlots: 1, mainOptions: ["critRate", "critDmg", "mastery"], dropWeight: 0.5 },
+    ring: { id: "ring", name: "戒指", equipSlots: 1, mainOptions: ["critRate", "critDmg", "mastery"], dropWeight: 0.5 },
 };
 
 /** 全部部位 id（固定顺序） */
-export const SLOT_IDS: readonly ItemSlot[] = ["bow", "armor", "trinket"];
+export const SLOT_IDS: readonly ItemSlot[] = ["bow", "armor", "amulet", "ring"];
 
 // ───────────────────────── 主属性 ─────────────────────────
 
@@ -174,8 +178,9 @@ export const ITEM_TEMPLATES: Readonly<Record<string, ItemTemplate>> = {
     bow_longwind: { id: "bow_longwind", name: "长风弓", slot: "bow", icon: "icon_bow_02" },
     armor_cloth: { id: "armor_cloth", name: "布衣", slot: "armor", icon: "icon_armor_01" },
     armor_leather: { id: "armor_leather", name: "皮甲", slot: "armor", icon: "icon_armor_02" },
-    trinket_ring: { id: "trinket_ring", name: "铜戒", slot: "trinket", icon: "icon_trinket_01" },
-    trinket_charm: { id: "trinket_charm", name: "护身符", slot: "trinket", icon: "icon_trinket_02" },
+    // 模板 id、图标沿用饰品拆分前的 trinket_*（存档里用模板 id）
+    trinket_ring: { id: "trinket_ring", name: "铜戒", slot: "ring", icon: "icon_trinket_01" },
+    trinket_charm: { id: "trinket_charm", name: "护身符", slot: "amulet", icon: "icon_trinket_02" },
 };
 
 /** 新开局送的白装模板（计划修订 #74 ②：弓 + 衣服各一件，同级白装），由 2.2 用 generateItem 生成 */

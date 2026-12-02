@@ -79,6 +79,12 @@ MATERIALS = [
     ("iron", "铁矿", "ore", "TK", False),
     ("snowWolfHide", "雪狼皮", "hide", "XL", False),
     ("eagleFeather", "鹰羽", "hide", "YY", False),
+    # 5.14：四区稀有素材（设计 10 §3.2）。月华鳞是稀有鱼，其余三种是资源点；雷羽是雷鸟掉落的普通兽材（5.19 改为非稀有，同 data/Materials.ts）
+    ("moonScale", "月华鳞", "fish", "YH", True),
+    ("glowcap", "萤芝", "herb", "YZ", True),
+    ("glowDew", "霞露", "herb", "LU", True),   # 5.19：原 "XL" 和雪莲、雪狼皮重复
+    ("thunderCrystal", "雷晶", "ore", "LJ", True),
+    ("thunderFeather", "雷羽", "hide", "LY", False),  # 5.19：同 data/Materials.ts，雷羽不是稀有
 ]
 
 CATEGORY_COLORS = {

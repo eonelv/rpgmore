@@ -3,7 +3,7 @@
  *
  * - 左上状态区（头像、生命、灵息、能量、经验、金币、药瓶）：设计宽 STATUS_W；右边要让开小地图（手机）或菜单列（电脑），
  *   放不下时先缩小（最小 STATUS_MIN_SCALE = 0.5），再缩短条宽。
- * - 右上：小地图（ui/Minimap，边长 200、离右边上边 10）外面套一圈金环，下面是地名牌和天气。
+ * - 右上：小地图（ui/Minimap，边长 200、离右边上边 10）外面套一圈金环，下面是地名牌和天气（手机的天气在金环左上、FPS 那行下面）。
  * - 电脑：小地图左边一列主界面按钮（地图、背包、角色、说明），右下技能盘（pcWheelLayout）。
  * - 手机：右下、右上的按钮还是 ui/TouchControls 的 layoutTouchButtons（命中检测、手指逻辑都在那边），FGUI 只按同样的圆画出来。
  * 任务栏的位置仍由 ui/QuestTracker 的 questTrackerLayout 算（电脑上它的顶边是 PC_TRACKER_TOP）。
@@ -106,8 +106,17 @@ export function placeRect(W: number, touch: boolean): HudRect {
     return { x: m.x + (m.w - w) / 2, y, w, h };
 }
 
-/** 天气、时段一行（只有电脑显示） */
-export function weatherRect(W: number): HudRect {
+/** 手机上天气一行：在 FPS 那行（ui/Hud，金环左上角、y = 2）下面，右对齐，右边缘比 FPS 那行往左缩 30 像素，不压金环 */
+const WEATHER_TOUCH_W = 200;
+const WEATHER_TOUCH_TOP = 18;
+const WEATHER_TOUCH_RIGHT = 30;
+
+/** 天气、时段一行：电脑在地名牌下面（居中）；手机在 FPS 那行下面（右对齐，任务栏从它下面开始，见 ui/QuestTracker 的 SIDE_TOP） */
+export function weatherRect(W: number, touch = false): HudRect {
+    if (touch) {
+        const r = ringRect(W);
+        return { x: r.x + WEATHER_TOUCH_RIGHT - WEATHER_TOUCH_W, y: WEATHER_TOUCH_TOP, w: WEATHER_TOUCH_W, h: 16 };
+    }
     return { x: W - 220, y: 236, w: 220, h: 20 };
 }
 

@@ -8,7 +8,7 @@
  * - 比例类数值一律存比例（0.05 = +5%），点数类（元素精通、灵息上限）存点数。
  * - 每个部位能出哪些词条（2.1 定）：
  *   ① 和这件装备的主属性同一属性的词条不出（弓不出攻击%，衣服不出生命%、防御%，暴击率主属性的饰品不出暴击率词条，依此类推）；
- *   ② 攻速只出在弓和饰品上，移速只出在衣服和饰品上（slots 字段）；其余词条三个部位都能出。
+ *   ② 攻速只出在武器和饰品（护身符、戒指）上，移速只出在衣服和饰品上（slots 字段）；其余词条每个部位都能出。
  * - 玩法词条：阶段 2 只定义结构和 4 个占位条目，效果在阶段 5 技能系统实现（implemented: false）。生成时能抽到，但没有效果。
  *
  * 词条 id 是存档的一部分，不要改名。只依赖 data/（实现计划 §2.1），不依赖 Laya。
@@ -57,7 +57,7 @@ export interface StatAffixDef {
     readonly weight: number;
 }
 
-const ALL: readonly ItemSlot[] = ["bow", "armor", "trinket"];
+const ALL: readonly ItemSlot[] = ["bow", "armor", "amulet", "ring"];
 /** 比例类数值的小数位：2 位 = 整百分比（主属性的暴击率、暴击伤害也用它） */
 export const PCT_DECIMALS = 2;
 const PCT = PCT_DECIMALS;
@@ -76,8 +76,8 @@ export const STAT_AFFIXES: Readonly<Record<string, StatAffixDef>> = {
     iceDmg: { id: "iceDmg", name: "冰伤", stat: "iceDmg", min: 0.06, max: 0.15, decimals: PCT, slots: ALL, weight: 1 },
     thunderDmg: { id: "thunderDmg", name: "雷伤", stat: "thunderDmg", min: 0.06, max: 0.15, decimals: PCT, slots: ALL, weight: 1 },
     windDmg: { id: "windDmg", name: "风伤", stat: "windDmg", min: 0.06, max: 0.15, decimals: PCT, slots: ALL, weight: 1 },
-    attackSpeed: { id: "attackSpeed", name: "攻速", stat: "attackSpeed", min: 0.03, max: 0.06, decimals: PCT, slots: ["bow", "trinket"], weight: 1 },
-    moveSpeed: { id: "moveSpeed", name: "移速", stat: "moveSpeed", min: 0.02, max: 0.04, decimals: PCT, slots: ["armor", "trinket"], weight: 1 },
+    attackSpeed: { id: "attackSpeed", name: "攻速", stat: "attackSpeed", min: 0.03, max: 0.06, decimals: PCT, slots: ["bow", "amulet", "ring"], weight: 1 },
+    moveSpeed: { id: "moveSpeed", name: "移速", stat: "moveSpeed", min: 0.02, max: 0.04, decimals: PCT, slots: ["armor", "amulet", "ring"], weight: 1 },
     cdr: { id: "cdr", name: "冷却缩减", stat: "cdr", min: 0.03, max: 0.06, decimals: PCT, slots: ALL, weight: 1 },
     maxStamina: { id: "maxStamina", name: "灵息上限", stat: "maxStamina", min: 10, max: 25, decimals: PTS, slots: ALL, weight: 1 },
     eliteDmg: { id: "eliteDmg", name: "对精英/首领增伤", stat: "eliteDmg", min: 0.05, max: 0.12, decimals: PCT, slots: ALL, weight: 1 },
@@ -171,7 +171,7 @@ export const PLAY_AFFIXES: Readonly<Record<string, PlayAffixDef>> = {
     },
     longGlide: {
         id: "longGlide", name: "御风", desc: "滑翔时间 +30%", category: "explore",
-        slots: ["armor", "trinket"], weight: 1, implemented: false,
+        slots: ["armor", "amulet", "ring"], weight: 1, implemented: false,
     },
 };
 

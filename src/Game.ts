@@ -22,7 +22,7 @@ import { events } from "./core/GameEvents";
 import { InputMap } from "./core/InputMap";
 import { quality } from "./core/Quality";
 import { TimeScale } from "./core/TimeScale";
-import { MUSIC_LIST, SFX_LIST } from "./data/Audio";
+import { MUSIC_LIST, SFX_LIST, SFX_FILE_DIR } from "./data/Audio";
 import { Music } from "./core/Music";
 import { MusicRouter } from "./game/MusicRouter";
 import { INPUT_BINDINGS, TouchButtonId } from "./data/Input";
@@ -46,7 +46,7 @@ import { SealHint } from "./game/explore/SealHint";
 import { Waystones, teleportBlockText, waystoneActivatedText } from "./game/explore/Waystones";
 import { Windmill } from "./game/explore/Windmill";
 import { WINDMILL_REWARD, WINDMILL_REWARD_SALT, WINDMILL_SPOT_ID } from "./data/Explore";
-import { ITEM_LEVEL_MAX, ITEM_LEVEL_MIN, QUALITIES } from "./data/Items";
+import { ITEM_LEVEL_MAX, ITEM_LEVEL_MIN, ItemSlot, QUALITIES, SLOTS } from "./data/Items";
 import { SeededRng } from "./core/Rng";
 import { generateItem } from "./game/items/ItemGen";
 import { itemName } from "./ui/panels/PanelData";
@@ -66,7 +66,9 @@ import { HitFeedback } from "./game/combat/HitFeedback";
 import { PlayerCombat } from "./game/combat/PlayerCombat";
 import { Progression } from "./game/combat/Progression";
 import { XpRewards } from "./game/combat/XpRewards";
-import { recalc } from "./game/combat/Stats";
+import { recalc, applyTalentBonus } from "./game/combat/Stats";
+import { Talents, talentStatBonus } from "./game/combat/Talents";
+import { TalentHost } from "./eone/game/module/talent/TalentHost";
 import { Inventory } from "./game/items/Inventory";
 import { ItemInstance, affixEffectiveValue, itemMainStat, parseItem, serializeItem } from "./game/items/Item";
 import { Loot, LootBeams } from "./game/items/Loot";
@@ -117,6 +119,7 @@ import { PanelHost } from "./eone/game/module/common/PanelHost";
 import { HudHost } from "./eone/game/module/mainhud/HudHost";
 import { BagUI } from "./eone/game/module/bag/BagUI";
 import { CharacterUI } from "./eone/game/module/character/CharacterUI";
+import { TalentUI } from "./eone/game/module/talent/TalentUI";
 import { ItemRules } from "./ui/panels/PanelData";
 import { CameraRig } from "./world/CameraRig";
 import { ChunkManager } from "./world/ChunkManager";
@@ -145,6 +148,7 @@ import { InteractPromptInput, interactButtonLabel, interactPromptText } from "./
 import { HomeRender } from "./world/HomeRender";
 import { HomePanel } from "./ui/panels/HomePanel";
 import { Crafting } from "./game/items/Crafting";
+import { recipe, recipeName } from "./data/Recipes";
 import { GmGrants } from "./game/GmGrants";
 import { ChopWood } from "./game/world/ChopWood";
 import { CraftPanel } from "./ui/panels/CraftPanel";
@@ -181,8 +185,15 @@ export class Game {
     private inventory = new Inventory();
     /** 金币（素材在 inventory） */
     private wallet = new Wallet();
-    /** 主角当前属性：按等级和身上的装备现算（2.2，读档后、升级、换装时各系统 refresh 都调它） */
-    private playerStatsNow = () => recalc(this.progression.level, this.inventory.equippedItems());
+    /**
+     * 天赋（5.5，存档 "talents"）：加点、重置、静态属性加成。在字段里就创建（不等 bosses）：
+     * CombatRules 构造时就会调 playerStatsNow，那时 talents 必须已经有值。首杀查询用闭包，用的时候 bosses 已建好
+     */
+    private talents = new Talents(this.progression, id => this.bosses.records.defeated(id));
+    /** 主角当前属性：按等级和身上的装备现算，再叠加天赋的静态加成（2.2、5.5；读档后、升级、换装、加点时各系统 refresh 都调它） */
+    private playerStatsNow = () => applyTalentBonus(
+        recalc(this.progression.level, this.inventory.equippedItems()),
+        talentStatBonus(this.talents));
     /** 砍树等世界改动的存档和过期（2.5） */
     private worldEdits: WorldEdits;
     /** 生存循环（1.7）：生命上限随等级、脱战回血、药瓶、死亡和复活、遗落标记 */
@@ -340,7 +351,10 @@ export class Game {
     async start() {
         const scene = this.scene3D, camera = this.camera;
         // 音频越早越好：构造时只挂手势监听（第一次触摸 / 点击时解锁），不出声（1.9 集成说明）
-        this.audio = new AudioSystem(SFX_LIST);
+        // 没有 WebAudio（LayaNative 的 Android APK）时用 audio 元素播放预先导出的 MP3（tools/gen/sfx_mp3.py）
+        this.audio = new AudioSystem(SFX_LIST, {
+            fallback: { url: d => d.source.kind === "synth" ? Laya.URL.formatURL(`${SFX_FILE_DIR}${d.id}.mp3`) : null },
+        });
         // 画质档位（1.10a）：各同屏上限按档位取值；这里立即检测并注册 DEBUG 读数
         this.unregisterQuality = quality.init();
         this.sfx = new SfxRouter(this.audio);
@@ -413,6 +427,8 @@ export class Game {
         this.player = new Player(scene, { x: spawn.x, z: spawn.z }, this.nav);
         // 主角的 WASD 移动和寻路带能力（游泳等，计划修订 #98 ③）；怪物不带
         this.player.abilities = () => this.abilities.mask();
+        // 5.1：下雨时攀爬灵息消耗 ×1.5。和音乐用同一个下雨判定（雨、雷暴都算雨）
+        this.player.raining = () => this.weatherState.id === "rain" || this.weatherState.id === "storm";
         // 资源点（4.3）：要在块预热之前创建（预热时 onChunkLoaded 会加载资源点）；掉落用闭包延迟取 this.loot
         this.resources = new Resources({
             clock: this.clock, materials: this.inventory, weatherAt: (x, z) => this.weatherState.current(x, z),
@@ -435,6 +451,8 @@ export class Game {
             pos: this.player.pos, kindAt: (gx, gz) => this.nav.kind(gx, gz), inCombat: () => !this.life.outOfCombat,
             busy: () => this.player.dead || this.life.downed || this.fishing.active || (!!this.taming && this.taming.active),
         });
+        // 5.1：骑乘时状态机走 ride 分支（不进水、不攀爬、不坠落）；和 PlayerCombat.riding 同源
+        this.player.riding = () => this.mount.riding || this.taming.active;
         this.taming = new Taming({
             pos: this.player.pos, center: { x: HORSE_HERD_X, z: HORSE_HERD_Z }, def: HORSE,
             walkable: (x, z) => this.nav.walkableWorld(x, z), stamina: this.player.stamina, inCombat: () => !this.life.outOfCombat,
@@ -472,7 +490,8 @@ export class Game {
         // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标左右键。键位表在 data/Input
         // 点 DEBUG 面板、主界面的任务栏和按钮时不寻路、不射击（这些创建得晚，闭包运行时才取）
         const blocked = (x: number, y: number) =>
-            (!!this.debugPanel && this.debugPanel.hitTestPoint(x, y)) || (!!this.hudModel && this.hudModel.hitTest(x, y));
+            (!!this.debugPanel && this.debugPanel.hitTestPoint(x, y)) || (!!this.hudModel && this.hudModel.hitTest(x, y))
+            || (!!this.dlg && this.dlg.promptHit(x, y));   // 靠近提示框（手机上可点，点它不寻路）
         // 触屏按钮的画面由 FGUI 主界面画，TouchControls 只管手指（showButtons = false）
         if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight(), false);
         // 事件卡片的位置由任务栏决定（3.14b：排在任务栏下面，任务栏自己监听 RESIZE 并回调 onEventArea）
@@ -522,6 +541,11 @@ export class Game {
         // 骑乘时仇恨距离再 ×0.7（4.7，设计 06 §4）
         this.monsters.aggroMul = () => this.weatherState.aggroMul() * (this.mount.riding ? MOUNT_AGGRO_MUL : 1);
         this.status.burnDurationMul = this.weatherState.burnDurationMul;
+        // 5.4：再生词缀被燃烧阻止。按怪物 id 查燃烧剩余时间
+        this.monsters.burning = id => {
+            const s = this.status.stateOf({ id });
+            return !!s && s.burnLeft > 0;
+        };
         // 首领（3.6）：本体和召唤物通过 registerTarget 进 monsters.targets，箭、元素、命中反馈不用另接
         this.bosses = new BossController({
             scene, nav: this.nav, paths: this.paths, host: this.monsters, player: this.player, lairs,
@@ -529,6 +553,20 @@ export class Game {
         });
         this.bosses.hurtPlayer = (dmg, from) => this.rules.takeHit(dmg, from);   // 翻滚无敌时不扣血
         this.bosses.onWindup = t => this.rules.warnIncoming(t);                  // 极限闪避
+        // 天赋（5.5）：实例在字段里创建（见 talents 字段注释）；这里给天赋面板接数据
+        TalentHost.deps = {
+            talents: this.talents,
+            level: () => this.progression.level,
+            realm: () => this.progression.realm,
+            // 营火旁才能免费重置：野外篝火未实现，用家园营火（和制作台口径一致，见 craft 的 stationLevel）
+            atCampfire: () => this.home.atHome(this.player.pos.x, this.player.pos.z) && this.home.level("campfire") >= 1,
+        };
+        // 加点、重置后：天赋改了静态属性。CombatRules 缓存了主角属性（暴击、精通等），要重算；再刷新面板、请求保存
+        events.on("talentChanged", this, () => {
+            this.rules.refresh();
+            this.refreshFguiPanels();
+            events.emit("saveRequested", { reason: "talent" });
+        });
         // 元素解锁按能力存档（设计 05：风箭、火箭由首领首杀授予）。获得能力时和读档后各刷新一次
         const syncElements = () => { this.combat.unlocked = new Set<string>(this.abilities.list()); this.combat.refreshElement(); };
         syncElements();
@@ -558,7 +596,7 @@ export class Game {
                     });
                     if (!this.inventory.addItem(item)) return false;
                     this.toast.pickup(item.templateId, itemName(item), 1);
-                    this.toast.event(`宝箱打开了：得到 ${level} 级${QUALITIES[item.quality].name}饰品「${itemName(item)}」，在背包里`);
+                    this.toast.event(`宝箱打开了：得到 ${level} 级${QUALITIES[item.quality].name}${SLOTS[item.slot].name}「${itemName(item)}」，在背包里`);
                     events.emit("itemGained", { id: item.templateId, count: 1, source: "chest" });
                     return true;
                 },
@@ -667,6 +705,7 @@ export class Game {
         }
         this.input.bind("bag", this, () => this.toggleUI(FunID.BAG));
         this.input.bind("character", this, () => this.toggleUI(FunID.CHARACTER));
+        this.input.bind("talent", this, () => this.toggleUI(FunID.TALENT));
         // Esc：先关 FGUI 界面，再关最上层的旧面板；都没有时什么都不做
         this.input.bind("menu", this, () => { if (!this.closeFguiPanels()) Panel.closeTop(); });
         this.input.bind("map", this, () => { this.closeFguiPanels(); Panel.closeAll(); });    // M：先关面板，PlayerInput 照常开关地图
@@ -745,7 +784,22 @@ export class Game {
             if (this.dlg.open) events.emit("talk", { npcId: n.def.id });
             return true;
         };
-        this.dlg.onAction = id => events.emit("dialogAction", { id, npcId: this.dlgNpcId });
+        // 手机点靠近提示框 = 按一下交互键：按下那一下的动作（采集、钓鱼、驯马、家园……）走 bind("interact")，
+        // 交谈、风铃石在 PlayerInput 按住轮询的 talk 里，这里补调一次（bind 里不处理 talk / waystone，不会做两遍）
+        this.dlg.onPromptTap = () => {
+            if (this.input.blocked) return;
+            this.input.trigger("interact");
+            this.playerInput.talk?.();
+        };
+        this.dlg.onAction = id => {
+            events.emit("dialogAction", { id, npcId: this.dlgNpcId });
+            // 5.15/5.5：道士传授元素系 → 打开天赋面板（是否开放由 Talents 按首领首杀判断）；道士重置 → 免费重置
+            if (id === "talent.element.open") { Panel.closeAll(); this.toggleUI(FunID.TALENT); }
+            else if (id === "talent.reset") {
+                if (this.talents.reset(true)) this.toast.event("天赋点已归还");
+                else this.toast.event("没有点过天赋");
+            }
+        };
         // 任务（3.8）：经验和物品奖励。读档（deserialize）时新存档自动接主线第 1 章
         this.quests = new QuestManager({
             rewards: {
@@ -758,6 +812,10 @@ export class Game {
                     else this.inventory.addMaterial(id, n);
                     events.emit("itemGained", { id, count: n, source: QUEST_ITEM_SOURCE });
                 },
+                // 5.15：任务完成授予世界能力（main3 游泳、main6 滑翔）。grant 重复授予自会忽略、自己请求保存
+                ability: id => { this.abilities.grant(id); },
+                // 5.20：任务完成教会配方（cross6 → 御寒裘）。提示和存档在 crafting.onLearned
+                recipe: id => { this.crafting.learn(id); },
             },
         });
         // 换装后重算属性（2.2）并刷新面板
@@ -807,6 +865,7 @@ export class Game {
         this.saves.register(this.abilities);
         this.saves.register(this.lockSpots);
         this.saves.register(this.bosses.records);
+        this.saves.register(this.talents);
         this.saves.register(this.quests);
         this.saves.register(this.waystones);
         if (this.windmill) this.saves.register(this.windmill);
@@ -863,10 +922,8 @@ export class Game {
         this.sealHint.onHint = text => this.toast.event(text);
         // 当前建议：条件都现读，每秒算一次；结果变了改任务栏下面那一行（说明面板自己读 list）
         const equippedFor = (slot: string): GearLike[] => {
-            const ids = slot === "trinket" ? ["trinket1", "trinket2"] as const : slot === "bow" ? ["bow"] as const : ["armor"] as const;
-            const out: GearLike[] = [];
-            for (const id of ids) { const it = this.inventory.equippedIn(id); if (it) out.push(it); }
-            return out;
+            const it = this.inventory.equippedIn(slot as ItemSlot);
+            return it ? [it] : [];
         };
         this.advice = new AdviceState({
             hasAbility: id => this.abilities.has(id),
@@ -923,7 +980,20 @@ export class Game {
             if (id === "potionRack") this.life.refillPotions();   // 新上限补满
             events.emit("saveRequested", { reason: "homeBuilt" });
         };
-        this.crafting.onCrafted = id => { events.emit("crafted", { id }); events.emit("saveRequested", { reason: "crafted" }); };
+        // 5.20：第一次学会配方时提示并存档；制作面板开着就重画，锁定行变成可做
+        this.crafting.onLearned = id => {
+            const def = recipe(id);
+            this.toast.event(`学会配方：${def ? recipeName(def) : id}`);
+            this.craftPanel.refresh();
+            events.emit("saveRequested", { reason: "recipeLearned" });
+        };
+        this.crafting.onCrafted = id => {
+            events.emit("crafted", { id });
+            // 5.14：配方的 grants 字段（御寒裘 → coldResist）做出后授予能力。grant 重复授予自会忽略，并自己请求保存
+            const g = recipe(id)?.grants;
+            if (g) this.abilities.grant(g);
+            events.emit("saveRequested", { reason: "crafted" });
+        };
         this.home.onRested = () => {   // 跳过时间后天气、昼夜按新时间直接生效
             this.weatherState.update(this.player.pos.x, this.player.pos.z);
             this.weather.update(0, this.player.pos.x, this.player.pos.z);
@@ -975,6 +1045,11 @@ export class Game {
         this.mountCast = new CastBar(this.mount, () => castBarLayout(W(), H(), touch, inset), "召唤坐骑…");
         this.tamingHud = new TamingHud(this.taming, () => tamingLayout(W(), H(), touch, inset), touch);
         this.input.bind("mount", this, () => {
+            // 5.1：游泳、攀爬中不能召唤坐骑（下马、取消召唤不受限）
+            if (!this.mount.riding && !this.mount.summoning && !this.player.canSummonMount) {
+                this.toast.event("现在不能召唤坐骑");
+                return;
+            }
             const r = this.mount.toggle();
             if (r === "summon") { this.navigator.cancel(); this.chop.cancel(); this.combat.cancelCharge(); }
             if (r !== "summon" && r !== "dismount") this.toast.event(mountToggleText(r, r === "knocked" ? this.mount.knockLock : this.mount.cooldown));
@@ -1313,7 +1388,7 @@ export class Game {
     /** 关掉开着的 FGUI 界面；返回有没有关掉 */
     private closeFguiPanels(): boolean {
         let closed = false;
-        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG]) {
+        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT]) {
             const ui = UIMgr.ins.getUI(id);
             if (!ui || !ui.isOpenning()) continue;
             UIMgr.ins.closeUI(id);
@@ -1326,11 +1401,12 @@ export class Game {
     private refreshFguiPanels() {
         (UIMgr.ins.getUI(FunID.BAG) as BagUI | undefined)?.refresh();
         (UIMgr.ins.getUI(FunID.CHARACTER) as CharacterUI | undefined)?.refresh();
+        (UIMgr.ins.getUI(FunID.TALENT) as TalentUI | undefined)?.refresh();
     }
 
     /** 舞台坐标 (x, y) 落在开着的 FGUI 界面上（手机：面板开着时点面板外的背包按钮才算切换） */
     private fguiHit(x: number, y: number): boolean {
-        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG]) {
+        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT]) {
             const ui = UIMgr.ins.getUI(id);
             const v = ui && ui.isOpenning() ? ui.displayObject : null;
             if (!v) continue;

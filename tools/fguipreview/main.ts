@@ -28,18 +28,18 @@ const raw = inv.serialize() as any;
 const items: ItemInstance[] = [
     mk({ templateId: "bow_longwind", quality: "purple", level: 6, affixes: [{ id: "critRate", value: 0.042, boosts: 0 }, { id: "windDmg", value: 0.12, boosts: 0 }] }),
     mk({ templateId: "armor_leather", slot: "armor", mainOption: "hpDef", quality: "blue", level: 5, affixes: [{ id: "hpPct", value: 0.07, boosts: 0 }] }),
-    mk({ templateId: "trinket_ring", slot: "trinket", mainOption: "critRate", quality: "orange", level: 6 }),
-    mk({ templateId: "trinket_charm", slot: "trinket", mainOption: "critDmg", quality: "blue", level: 4 }),
+    mk({ templateId: "trinket_ring", slot: "ring", mainOption: "critRate", quality: "orange", level: 6 }),
+    mk({ templateId: "trinket_charm", slot: "amulet", mainOption: "critDmg", quality: "blue", level: 4 }),
     mk({ quality: "white", level: 1 }), mk({ templateId: "armor_cloth", slot: "armor", mainOption: "hpDef", quality: "green", level: 2 }),
-    mk({ templateId: "trinket_charm", slot: "trinket", mainOption: "critDmg", quality: "purple", level: 6 }),
-    mk({ templateId: "bow_longwind", quality: "blue", level: 5 }), mk({ templateId: "trinket_ring", slot: "trinket", mainOption: "critRate", quality: "green", level: 3 }),
+    mk({ templateId: "trinket_charm", slot: "amulet", mainOption: "critDmg", quality: "purple", level: 6 }),
+    mk({ templateId: "bow_longwind", quality: "blue", level: 5 }), mk({ templateId: "trinket_ring", slot: "ring", mainOption: "critRate", quality: "green", level: 3 }),
     mk({ templateId: "armor_leather", slot: "armor", mainOption: "hpDef", quality: "white", level: 1 }),
 ];
 raw.items = raw.items.concat(items);
 raw.nextUid = uid;
 raw.mats = { oak: 24, plantain: 7, copper: 12, wolfHide: 9, windbell: 2, maple: 999 };
 inv.deserialize(raw);
-inv.equip(items[2].uid, "trinket1");
+inv.equip(items[2].uid);
 const level = 5;
 const owned = new Set(["wind", "fire"]);
 PanelHost.deps = {

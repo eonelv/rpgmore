@@ -91,6 +91,24 @@ export function clampStats(s: Stats): Stats {
     };
 }
 
+/**
+ * 把天赋的静态属性加成（game/combat/Talents.talentStatBonus 的结果）叠加到属性上，返回新对象并重新截断（任务 5.5）。
+ * 只加 StatBonus 覆盖的比例/点数类字段（暴击率、暴击伤害、元素精通、攻速、移速、灵息上限、冷却缩减），
+ * 不碰攻击、生命、防御的乘区（那些在 recalc 里按设计 02 §3 算）。装备的 recalc 结果作为基，这里叠加天赋。
+ */
+export function applyTalentBonus(s: Stats, bonus: StatBonus): Stats {
+    return clampStats({
+        ...s,
+        critRate: s.critRate + (bonus.critRate ?? 0),
+        critDmg: s.critDmg + (bonus.critDmg ?? 0),
+        mastery: s.mastery + (bonus.mastery ?? 0),
+        attackSpeed: s.attackSpeed + (bonus.attackSpeed ?? 0),
+        moveSpeed: s.moveSpeed + (bonus.moveSpeed ?? 0),
+        maxStamina: s.maxStamina + (bonus.maxStamina ?? 0),
+        cdr: s.cdr + (bonus.cdr ?? 0),
+    });
+}
+
 /** 元素精通加成（比例）：每点 +0.1%，上限 +100%（设计 02 §2） */
 export function masteryBonus(s: Pick<Stats, "mastery">): number {
     return clamp(s.mastery * MASTERY_PER_POINT, 0, MAX_MASTERY_BONUS);

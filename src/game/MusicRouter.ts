@@ -2,15 +2,18 @@
  * 音乐路由（任务 4.10，设计 22 §4.1）：每帧根据游戏状态决定"现在该放什么"，交给 core/Music 播放。
  * 游戏规则代码不直接调用音乐；输入全部通过回调注入（结构接口），不 import PlayerLife、BossController 的实例。
  *
- * 规则（decideMusic，纯函数）：
- * | 状态 | 主曲 | 战斗层 |
- * |---|---|---|
- * | 首领战（BossController.active 不为 null） | 首领曲（替换探索曲） | 无（首领曲本身就是战斗音乐，再叠鼓点会打架） |
- * | 在家园（4.5 才有，不注入时 false） | 家园曲 | 战斗中叠加 |
- * | 在聚落（聚落曲阶段 4 没有） | **先用区域曲**（TOWN_MUSIC 为 null） | 战斗中叠加 |
- * | 其余 | 区域曲（地貌 → 曲目，data/Audio 的 REGION_MUSIC_BY_BIOME） | 战斗中叠加 |
- * - 战斗中 = !PlayerLife.outOfCombat（5 秒内受到或造成过伤害），所以"脱战 5 秒后淡出"的 5 秒由 PlayerLife 计，
- *   路由层不再另计时；淡出用时由 core/Music 决定。
+ * 规则（decideMusic，纯函数），按优先级从上往下取第一条：
+ * | 状态 | 曲目 |
+ * |---|---|
+ * | 首领战（BossController.active 不为 null） | 首领曲 |
+ * | 战斗中 | 战斗曲 |
+ * | 在家园（4.5 才有，不注入时 false） | 家园曲 |
+ * | 在聚落（聚落曲阶段 4 没有） | **先用区域曲**（TOWN_MUSIC 为 null） |
+ * | 其余 | 区域曲（地貌 → 曲目，data/Audio 的 REGION_MUSIC_BY_BIOME） |
+ * - 只有一条主曲，换曲都是交叉淡入淡出（core/Music）：进入战斗、首领战用 COMBAT_FADE_IN_SEC（快），
+ *   其余（脱战回探索曲、换区域）用 MAIN_FADE_SEC。淡出完的曲子暂停，脱战后探索曲接着原来的位置放。
+ * - 战斗中 = !PlayerLife.outOfCombat（5 秒内受到或造成过伤害），所以"脱战 5 秒后才切回"的 5 秒由 PlayerLife 计，
+ *   路由层不再另计时。
  * - 夜晚（timeOfDay 的 period 为 night）→ 夜晚效果强度 1，其余时段 0（Music 内部 3 秒平滑过渡）。
  * - 下雨（4.2 才有，不注入时 false）→ 音量 ×0.8（设计 22 §4.1"降低音乐音量 20%"）。
  *
@@ -23,8 +26,9 @@
 import { registerReadout } from "../core/Debug";
 import { events } from "../core/GameEvents";
 import { Vec2 } from "../core/Types";
+import { COMBAT_FADE_IN_SEC, MAIN_FADE_SEC } from "../core/Music";
 import {
-    BOSS_MUSIC, COMBAT_LAYER_MUSIC, DEFAULT_REGION_MUSIC, HOME_MUSIC, MUSIC_AREA_HYSTERESIS, MUSIC_RAIN_MUL, MusicId,
+    BOSS_MUSIC, COMBAT_MUSIC, DEFAULT_REGION_MUSIC, HOME_MUSIC, MUSIC_AREA_HYSTERESIS, MUSIC_RAIN_MUL, MusicId,
     REGION_MUSIC_BY_BIOME,
 } from "../data/Audio";
 import { areaOf, newAreaRef } from "../world/Biome";
@@ -34,8 +38,8 @@ const TOWN_MUSIC: MusicId | null = null;
 
 /** 音乐播放器上这一层要用到的部分（core/Music 的 Music 满足） */
 export interface MusicSink {
-    setMain(id: string | null): void;
-    setLayer(id: string | null): void;
+    /** fadeSec：交叉淡入淡出用时（秒） */
+    setMain(id: string | null, fadeSec: number): void;
     setMix(night: number, volumeMul: number): void;
 }
 
@@ -60,7 +64,8 @@ export interface MusicInputs {
 /** 决策结果 */
 export interface MusicDecision {
     main: MusicId;
-    layer: MusicId | null;
+    /** 战斗曲或首领曲（换到它时用快速淡入） */
+    combat: boolean;
     /** 夜晚效果强度 0~1 */
     night: number;
     /** 音量倍数（雨天 0.8） */
@@ -68,7 +73,7 @@ export interface MusicDecision {
 }
 
 export function newMusicDecision(): MusicDecision {
-    return { main: DEFAULT_REGION_MUSIC, layer: null, night: 0, volumeMul: 1 };
+    return { main: DEFAULT_REGION_MUSIC, combat: false, night: 0, volumeMul: 1 };
 }
 
 /** 地貌 → 区域曲；表里没有的编号回退到 DEFAULT_REGION_MUSIC */
@@ -79,13 +84,12 @@ export function regionMusicOf(biome: number): MusicId {
 
 /** 按规则决定放什么（纯函数），写到 out */
 export function decideMusic(i: MusicInputs, out: MusicDecision): MusicDecision {
-    if (i.boss) {
-        out.main = BOSS_MUSIC;
-        out.layer = null;
-    } else {
-        out.main = i.atHome ? HOME_MUSIC : i.inTown && TOWN_MUSIC ? TOWN_MUSIC : regionMusicOf(i.biome);
-        out.layer = i.combat ? COMBAT_LAYER_MUSIC : null;
-    }
+    out.combat = i.boss || i.combat;
+    out.main = i.boss ? BOSS_MUSIC
+        : i.combat ? COMBAT_MUSIC
+        : i.atHome ? HOME_MUSIC
+        : i.inTown && TOWN_MUSIC ? TOWN_MUSIC
+        : regionMusicOf(i.biome);
     out.night = i.night ? 1 : 0;
     out.volumeMul = i.rain ? MUSIC_RAIN_MUL : 1;
     return out;
@@ -155,7 +159,6 @@ export class MusicRouter {
     private out = newMusicDecision();
     /** 上次交给播放器的值（只在变化时调用，播放器内部也有去重） */
     private sentMain: MusicId | null = null;
-    private sentLayer: MusicId | null | undefined = undefined;
     private sentNight = -1;
     private sentMul = -1;
     private unregister: () => void = () => { };
@@ -198,8 +201,10 @@ export class MusicRouter {
         i.rain = !!(o.raining && o.raining());
         const d = decideMusic(i, this.out);
         const m = o.music;
-        if (d.main !== this.sentMain) { this.sentMain = d.main; m.setMain(d.main); }
-        if (d.layer !== this.sentLayer) { this.sentLayer = d.layer; m.setLayer(d.layer); }
+        if (d.main !== this.sentMain) {
+            this.sentMain = d.main;
+            m.setMain(d.main, d.combat ? COMBAT_FADE_IN_SEC : MAIN_FADE_SEC);
+        }
         if (d.night !== this.sentNight || d.volumeMul !== this.sentMul) {
             this.sentNight = d.night; this.sentMul = d.volumeMul;
             m.setMix(d.night, d.volumeMul);
@@ -210,7 +215,7 @@ export class MusicRouter {
         const i = this.inputs, d = this.out;
         const flags = [i.boss && "首领战", i.combat && "战斗", i.atHome && "家园", i.inTown && "聚落", i.night && "夜晚", i.rain && "雨"]
             .filter(Boolean).join(" ");
-        return `区域 ${this.area.key} 地貌 ${i.biome} → ${d.main}${d.layer ? " + " + d.layer : ""} ${flags || "-"}`;
+        return `区域 ${this.area.key} 地貌 ${i.biome} → ${d.main} ${flags || "-"}`;
     }
 
     destroy(): void {

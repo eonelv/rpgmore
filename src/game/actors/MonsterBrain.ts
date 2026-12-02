@@ -117,6 +117,11 @@ export class MonsterBrain {
     private readonly canThrow: boolean;
     private readonly canCharge: boolean;
     private readonly canExplode: boolean;
+    /**
+     * 最近一次 tick 的攻速倍数（5.4 复核退回 17）：hitDelay、progress 按它缩放，和前摇实际消耗的时间一致。
+     * 默认 1，没 tick 过时和原来完全一样；迅捷词缀（mods.atkSpeedMul）由 Monster.update 传进来
+     */
+    private timeMul = 1;
 
     constructor(private readonly cfg: BrainConfig, private readonly rand: () => number = Math.random) {
         this.canBite = cfg.attacks.indexOf("bite") >= 0;
@@ -139,16 +144,22 @@ export class MonsterBrain {
     /**
      * 当前攻击离命中还有多久（秒），在前摇开始的那一帧给主角的极限闪避用（计划修订 #62）：
      * 扑咬 = 前摇；投石 = 前摇 + 石头飞 dist 米的时间（rockFlight 由调用方传入 world/Projectiles 的 rockFlightTime）。
-     * 没在攻击时为 0
+     * 前摇部分按最近一次 tick 的攻速倍数缩短（5.4 复核退回 17，迅捷词缀）；倍数 1 时和原来完全一样。
+     * 石头飞行时间和冲刺时间不受攻速影响。没在攻击时为 0
      */
     hitDelay(dist: number, rockFlight: (dist: number) => number): number {
-        if (this.attack === "throw") return THROW_WINDUP + rockFlight(dist);
+        const mul = this.timeMul > 0 ? this.timeMul : 1;
+        if (this.attack === "throw") return THROW_WINDUP / mul + rockFlight(dist);
         // 冲锋：前摇 + 按冲刺速度跑完当前距离（3.15）
-        if (this.attack === "charge") return CHARGE_WINDUP + dist / CHARGE_SPEED;
-        return this.windupTime;
+        if (this.attack === "charge") return CHARGE_WINDUP / mul + dist / CHARGE_SPEED;
+        return this.windupTime / mul;
     }
 
-    /** 前摇进度（0~1）；没在攻击时为 0 */
+    /**
+     * 前摇进度（0~1）；没在攻击时为 0。
+     * windup 本身按 atkDt（已乘攻速倍数）累加，和 windupTime 同一个"攻击时间"单位，所以直接相除就对：
+     * 迅捷 ×1.4 时 0.3 真实秒 → windup 0.42 → 进度 0.7。不能再除以 timeMul，否则加速被算两次（5.4 复核退回 17）
+     */
     get progress(): number {
         const t = this.windupTime;
         return t > 0 ? Math.min(1, this.windup / t) : 0;
@@ -275,12 +286,17 @@ export class MonsterBrain {
      * 够不着主角时只有这样的帧才累加徘徊时间，还在路上时不计。
      * 前摇一旦开始，僵直不会打断它（否则主角每一箭的小击退都能打断扑咬）；只有失去名额或死亡才打断。
      */
-    tick(dt: number, dist: number, granted: boolean, loitering = true): BrainEvent {
+    tick(dt: number, dist: number, granted: boolean, loitering = true, timeMul = 1): BrainEvent {
         if (this.dead) return "none";
+        // 5.4：迅捷词缀的攻速倍数。冷却和前摇按倍数加快，僵直、徘徊、冷静期不受影响。
+        // 记住这次的倍数：hitDelay、progress 按它缩放，和前摇实际消耗的时间一致（5.4 复核退回 17）
+        const mul = timeMul > 0 ? timeMul : 1;
+        this.timeMul = mul;
+        const atkDt = dt * mul;
         if (this.stun > 0) this.stun = Math.max(0, this.stun - dt);
-        this.biteCd -= dt;
-        this.throwCd -= dt;
-        this.chargeCd -= dt;
+        this.biteCd -= atkDt;
+        this.throwCd -= atkDt;
+        this.chargeCd -= atkDt;
         this.chasing = granted;
         if (this.returning) this.returnTime += dt;
         if (this.calmLeft > 0) {
@@ -298,7 +314,7 @@ export class MonsterBrain {
                 this.windup = 0;
                 return "cancel";
             }
-            this.windup += dt;
+            this.windup += atkDt;
             if (this.windup < this.windupTime) return "none";
             const k = this.attack;
             this.attack = null;

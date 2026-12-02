@@ -4,15 +4,16 @@
  * 夜晚效果、文件缺失时只警告一次不抛错、手势解锁、按平台选格式。路由用伪造输入，验证规则和区域滞回。
  * 设计数值（3 秒、5 秒、×0.8、20 米）用字面量断言（实现计划 §3.4）。真实浏览器、小游戏里的播放没法在这里验证（未试听）。
  */
+import { existsSync } from "node:fs";
 import { test, assert, near } from "./run.ts";
 import { events } from "../../src/core/GameEvents.ts";
 import {
     Music, MusicBackend, MusicVoice, MusicHost, MusicPlatform, WebMusicBackend, ElementVoice,
-    stepLevel, fadeCurve, voiceVolume, nightFx, newNightFx, fillImpulse, 
+    stepLevel, fadeCurve, voiceVolume, nightFx, newNightFx, fillImpulse, COMBAT_FADE_IN_SEC, MAIN_FADE_SEC,
     detectMusicPlatform, MiniGameMusicBackend, InnerAudioLike,
 } from "../../src/core/Music.ts";
 import {
-    MUSIC_LIST, REGION_MUSIC_BY_BIOME, MUSIC_RAIN_MUL, MUSIC_AREA_HYSTERESIS, BOSS_MUSIC, HOME_MUSIC, COMBAT_LAYER_MUSIC,
+    MUSIC_LIST, REGION_MUSIC_BY_BIOME, MUSIC_RAIN_MUL, MUSIC_AREA_HYSTERESIS, BOSS_MUSIC, HOME_MUSIC, COMBAT_MUSIC,
 } from "../../src/data/Audio.ts";
 import { Biome, BIOME_COUNT } from "../../src/world/Biome.ts";
 import {
@@ -35,7 +36,9 @@ class FakeVoice implements MusicVoice {
     gestures = 0;
     constructor(public onError: () => void) { }
     load(url: string, loop: boolean) { this.url = url; this.loop = loop; }
+    pauses = 0;
     play() { this.playing = true; this.plays++; }
+    pause() { this.playing = false; this.pauses++; }
     stop() { this.playing = false; this.stops++; }
     setVolume(v: number) { this.volume = v; }
     gesture() { this.gestures++; }
@@ -195,25 +198,31 @@ test("音乐：3 秒内连换三首，保留较响的轨淡出，较轻的直接
     assert.equal(backend.voices.filter(v => v.playing).length, 1, "只剩新曲在放");
 });
 
-test("音乐：战斗层叠加在主曲上，淡入 1 秒、淡出 3 秒，主曲不变", () => {
+test("音乐：进入战斗时探索曲和战斗曲交叉淡入（1.5 秒），淡完探索曲暂停；脱战后 3 秒切回，探索曲接着放", () => {
     const { backend, music } = make();
     music.setMain("bgmChangfeng");
     run(music, 3);
-    music.setLayer("bgmCombatLayer");
-    run(music, 0.5);
-    near(music.layerGain, fadeCurve(0.5), 1e-6);
-    run(music, 0.5);
-    assert.equal(music.layerGain, 1);
-    const layer = backend.voices[2];
-    assert.ok(layer.playing);
-    near(layer.volume, 0.6, 1e-9);
-    assert.equal(music.levelOf(0), 1, "主曲还是满的");
-    music.setLayer(null);
+    assert.equal(backend.voices.length, 2, "只有两条主轨，没有叠加层");
+    const explore = backend.voices[0], combat = backend.voices[1];
+    music.setMain("bgmCombatLayer", COMBAT_FADE_IN_SEC);
+    run(music, COMBAT_FADE_IN_SEC / 2);
+    near(music.levelOf(0), 0.5, 1e-6, "中途两首都在响");
+    near(music.levelOf(1), 0.5, 1e-6);
+    assert.ok(explore.playing && combat.playing);
+    run(music, COMBAT_FADE_IN_SEC / 2 + 0.05);   // 多一帧：浮点累加可能差一点点
+    assert.equal(music.levelOf(1), 1);
+    near(combat.volume, 0.6, 1e-9);
+    assert.equal(explore.playing, false, "探索曲淡完后暂停");
+    assert.equal(explore.pauses, 1);
+    assert.equal(explore.stops, 0, "暂停而不是停止：保留播放位置");
+    music.setMain("bgmChangfeng", MAIN_FADE_SEC);
     run(music, 1.5);
-    near(music.levelOf(2), 0.5, 1e-6);
-    run(music, 1.5);
-    assert.equal(music.layerGain, 0);
-    assert.equal(layer.playing, false);
+    near(music.levelOf(0), 0.5, 1e-6);
+    assert.ok(explore.playing, "探索曲从暂停处接着放");
+    assert.ok(explore.url.endsWith("bgm_changfeng.mp3"), "同一条轨，没有重新加载");
+    run(music, 1.55);
+    assert.equal(combat.playing, false, "战斗曲淡完后暂停");
+    assert.equal(music.levelOf(0), 1);
 });
 
 test("音乐：夜晚 3 秒过渡到音量 ×0.75 并设置低通、混响；雨天 ×0.8 乘在音量上", () => {
@@ -285,7 +294,7 @@ test("音乐：小游戏不需要手势，第一次 update 就开始", () => {
     const { backend, music } = make({ needsGesture: false });
     music.setMain("bgmChangfeng");
     music.update(0.05);
-    assert.equal(backend.voices.length, 3);
+    assert.equal(backend.voices.length, 2);
     assert.ok(backend.voices[0].playing);
 });
 
@@ -327,7 +336,7 @@ test("音乐：未登记的曲目 ID 只警告一次，当作无声", () => {
 test("音乐：Node 里自动检测（没有 document、wx、tt）所有方法静默返回", () => {
     const host = new FakeHost();
     const m = new Music(MUSIC_LIST, host, { gestureTarget: null, debug: false });
-    m.setMain("bgmChangfeng"); m.setLayer("bgmCombatLayer"); m.setMix(1, 0.8);
+    m.setMain("bgmChangfeng"); m.setMain("bgmCombatLayer", COMBAT_FADE_IN_SEC); m.setMix(1, 0.8);
     m.update(0.1); m.unlock(); m.update(0.1);
     assert.equal(m.isReady, false);
     assert.match(m.describe(), /none/);
@@ -351,6 +360,8 @@ class FakeEl {
     }
     pause() { this.paused = true; }
     load() { this.loads++; }
+    /** 模拟放完一遍 */
+    end() { this.paused = true; this.fire("ended"); }
     removeAttribute() { this.src = ""; }
     canPlayType() { return "maybe"; }
     fire(t: string) { const f = this.listeners.get(t); if (f) f(); }
@@ -369,7 +380,7 @@ test("音乐：audio 元素 404（error 事件）和格式不支持（play 拒�
             music.setMain("bgmChangfeng");
             music.unlock();
             assert.equal(backend.name, "element", "没有 AudioContext：只用 element.volume");
-            assert.equal(els.length, 3);
+            assert.equal(els.length, 2);
             assert.ok(els.slice(1).every(e => e.loads === 1), "空轨在手势里 load 一次（iOS 解锁元素）");
             const a = els[0];
             assert.equal(a.src, "resources/audio/music/bgm_changfeng.mp3");
@@ -381,18 +392,45 @@ test("音乐：audio 元素 404（error 事件）和格式不支持（play 拒�
             music.update(0.05);
             await Promise.resolve(); await Promise.resolve();
             // 没有手势被拒绝：不算失败，下一次手势重试
-            music.setLayer("bgmCombatLayer");
-            els[2].next = "NotAllowedError";
+            for (const e of els) e.next = "NotAllowedError";
+            music.setMain("bgmHome");
             music.update(0.05);
             await Promise.resolve(); await Promise.resolve();
-            els[2].next = "ok";
+            const home = els.find(e => e.src.endsWith("bgm_home.mp3"));
+            assert.equal(home.paused, true, "被拒绝：没在放");
+            for (const e of els) e.next = "ok";
             music.unlock();
-            assert.equal(els[2].paused, false, "手势里重试成功");
+            assert.equal(home.paused, false, "手势里重试成功");
         } finally { console.warn = old; }
         return { warns };
     })();
     assert.equal(warns.length, 2, warns.join("\n"));
     assert.deepEqual(music.failedIds().sort(), ["bgmChangfeng", "bgmChifeng"]);
+    music.destroy();
+});
+
+test("音乐：audio 元素先设 src 再设 loop（LayaNative 设 src 会重置 loop）；loop 没生效收到 ended 时从头再放", () => {
+    const els: FakeEl[] = [];
+    const host = new FakeHost();
+    const backend = new WebMusicBackend(host, () => {
+        const e = new FakeEl();
+        // 模拟 LayaNative：设置 src 时把 loop 重置为 false
+        let src = "";
+        Object.defineProperty(e, "src", { get: () => src, set: (v: string) => { src = v; e.loop = false; } });
+        els.push(e);
+        return e as unknown as HTMLAudioElement;
+    });
+    const music = new Music(MUSIC_LIST, host, { platform: WEB, backend, gestureTarget: null, debug: false });
+    music.setMain("bgmChangfeng");
+    music.unlock();
+    const a = els[0];
+    assert.equal(a.loop, true, "src 之后设 loop");
+    run(music, 1);
+    a.loop = false;   // 平台的 loop 不生效
+    a.currentTime = 106;
+    a.end();
+    assert.equal(a.paused, false, "放完一遍后手动从头再放");
+    assert.equal(a.currentTime, 0);
     music.destroy();
 });
 
@@ -427,7 +465,7 @@ test("音乐：有 AudioContext 时元素经 MediaElementSource 接进 music 分
     music.unlock();
     assert.equal(backend.name, "web-audio");
     assert.ok(backend.hasFx);
-    assert.equal(ctx.sources, 3, "三条轨各一个 MediaElementSource（只建一次）");
+    assert.equal(ctx.sources, 2, "两条轨各一个 MediaElementSource（只建一次）");
     assert.equal(group.out.length, 0, "分组节点本身不连到别处（由 AudioSystem 接 master）");
     run(music, 3);
     assert.equal(els[0].volume, 1, "音量走 GainNode，不改 element.volume");
@@ -440,7 +478,8 @@ test("音乐：小游戏后端用 InnerAudioContext，循环、音量乘分组�
     const api = {
         createInnerAudioContext(): InnerAudioLike {
             const a = { src: "", loop: false, volume: 1, plays: 0, playing: false,
-                play() { this.plays++; this.playing = true; }, stop() { this.playing = false; }, destroy() { },
+                play() { this.plays++; this.playing = true; }, pause() { this.playing = false; },
+                stop() { this.playing = false; }, destroy() { },
                 onError() { } };
             made.push(a);
             return a;
@@ -454,7 +493,7 @@ test("音乐：小游戏后端用 InnerAudioContext，循环、音量乘分组�
     const music = new Music(MUSIC_LIST, host, { platform, gestureTarget: null, debug: false });
     music.setMain("bgmChangfeng");
     run(music, 3);
-    assert.equal(made.length, 3);
+    assert.equal(made.length, 2);
     assert.equal(made[0].src, "resources/audio/music/bgm_changfeng.mp3");
     assert.equal(made[0].loop, true);
     near(made[0].volume, 0.7 * 0.5, 1e-6);
@@ -484,11 +523,13 @@ test("音乐：平台检测（小游戏优先于 document，先查 tt）", () =>
 
 // ───────── 清单 ─────────
 
-test("音乐：清单 5 首、文件名同 S4 M1–M5、地貌表覆盖全部地貌", () => {
+test("音乐：清单 9 首、文件名同 S4 M1–M5 与 S5 M1–M4、地貌表覆盖全部地貌", () => {
     const ids = MUSIC_LIST.map(m => m.id);
-    assert.deepEqual(ids, ["bgmChangfeng", "bgmChifeng", "bgmCombatLayer", "bgmBossRegion", "bgmHome"]);
+    assert.deepEqual(ids, ["bgmChangfeng", "bgmChifeng", "bgmCombatLayer", "bgmBossRegion", "bgmHome",
+        "bgmMingyue", "bgmMiwu", "bgmQixia", "bgmCanglong"]);
     for (const [id, base] of [["bgmChangfeng", "bgm_changfeng"], ["bgmChifeng", "bgm_chifeng"], ["bgmCombatLayer", "bgm_combat_layer"],
-        ["bgmBossRegion", "bgm_boss_region"], ["bgmHome", "bgm_home"]]) {
+        ["bgmBossRegion", "bgm_boss_region"], ["bgmHome", "bgm_home"],
+        ["bgmMingyue", "bgm_mingyue"], ["bgmMiwu", "bgm_miwu"], ["bgmQixia", "bgm_qixia"], ["bgmCanglong", "bgm_canglong"]]) {
         const m = MUSIC_LIST.find(x => x.id === id);
         assert.equal(m.file, `resources/audio/music/${base}.mp3`);
         assert.equal(m.loop, true);
@@ -498,9 +539,16 @@ test("音乐：清单 5 首、文件名同 S4 M1–M5、地貌表覆盖全部地
     assert.equal(REGION_MUSIC_BY_BIOME[Biome.Plain], "bgmChangfeng");
     assert.equal(REGION_MUSIC_BY_BIOME[Biome.Maple], "bgmChifeng");
     for (const id of REGION_MUSIC_BY_BIOME) assert.ok(ids.includes(id));
-    for (const id of [BOSS_MUSIC, HOME_MUSIC, COMBAT_LAYER_MUSIC]) assert.ok(ids.includes(id));
+    for (const id of [BOSS_MUSIC, HOME_MUSIC, COMBAT_MUSIC]) assert.ok(ids.includes(id));
     assert.equal(MUSIC_RAIN_MUL, 0.8);
     assert.equal(MUSIC_AREA_HYSTERESIS, 20);
+});
+
+test("音乐：地貌表指到的每首区域曲在 assets/ 下都有文件（5.19 复核 23：没有文件会静音，比回退长风原更差）", () => {
+    for (const id of new Set(REGION_MUSIC_BY_BIOME)) {
+        const m = MUSIC_LIST.find(x => x.id === id);
+        assert.ok(existsSync(new URL(`../../assets/${m.file}`, import.meta.url)), `${id} 缺文件 ${m.file}`);
+    }
 });
 
 // ───────── 路由：决策 ─────────
@@ -509,31 +557,35 @@ function inputs(extra: Partial<MusicInputs> = {}): MusicInputs {
     return { biome: Biome.Plain, atHome: false, inTown: false, boss: false, combat: false, night: false, rain: false, ...extra };
 }
 
-test("音乐路由：区域曲按地貌（平原长风原、秋丘赤枫丘、其余回退长风原）", () => {
+test("音乐路由：区域曲按地貌（平原长风原、秋丘赤枫丘、湖泊/密林/山谷/高山用 S5 区域曲、其余回退长风原）", () => {
     const d = newMusicDecision();
     assert.equal(decideMusic(inputs(), d).main, "bgmChangfeng");
     assert.equal(decideMusic(inputs({ biome: Biome.Maple }), d).main, "bgmChifeng");
-    assert.equal(decideMusic(inputs({ biome: Biome.Lake }), d).main, "bgmChangfeng");
+    assert.equal(decideMusic(inputs({ biome: Biome.Lake }), d).main, "bgmMingyue");
+    assert.equal(decideMusic(inputs({ biome: Biome.Forest }), d).main, "bgmMiwu");
+    assert.equal(decideMusic(inputs({ biome: Biome.Valley }), d).main, "bgmQixia");
+    assert.equal(decideMusic(inputs({ biome: Biome.Peak }), d).main, "bgmCanglong");
     assert.equal(decideMusic(inputs({ biome: Biome.Seam }), d).main, "bgmChangfeng");
     assert.equal(regionMusicOf(99), "bgmChangfeng");
     assert.equal(regionMusicOf(NaN), "bgmChangfeng");
-    assert.equal(d.layer, null);
+    assert.equal(d.combat, false);
     assert.equal(d.night, 0);
     assert.equal(d.volumeMul, 1);
 });
 
-test("音乐路由：首领战替换探索曲且不叠战斗层；战斗中叠战斗层；家园放家园曲；聚落先用区域曲", () => {
+test("音乐路由：首领战放首领曲；战斗中切战斗曲（家园里也是）；家园放家园曲；聚落先用区域曲", () => {
     const d = newMusicDecision();
     decideMusic(inputs({ boss: true, combat: true, biome: Biome.Maple }), d);
     assert.equal(d.main, "bgmBossRegion");
-    assert.equal(d.layer, null);
+    assert.equal(d.combat, true);
     decideMusic(inputs({ combat: true, biome: Biome.Maple }), d);
-    assert.equal(d.main, "bgmChifeng");
-    assert.equal(d.layer, "bgmCombatLayer");
+    assert.equal(d.main, "bgmCombatLayer");
+    assert.equal(d.combat, true);
     decideMusic(inputs({ atHome: true }), d);
     assert.equal(d.main, "bgmHome");
+    assert.equal(d.combat, false);
     decideMusic(inputs({ atHome: true, combat: true }), d);
-    assert.equal(d.layer, "bgmCombatLayer");
+    assert.equal(d.main, "bgmCombatLayer");
     decideMusic(inputs({ inTown: true, biome: Biome.Maple }), d);
     assert.equal(d.main, "bgmChifeng", "聚落曲阶段 4 没有，用区域曲");
 });
@@ -575,10 +627,10 @@ test("音乐路由：区域滞回，越界 20 米以内不切，超过才切；�
 class FakeSink implements MusicSink {
     log: string[] = [];
     main: string | null = null;
-    layer: string | null = null;
     night = -1; mul = -1;
-    setMain(id: string | null) { this.main = id; this.log.push(`main ${id}`); }
-    setLayer(id: string | null) { this.layer = id; this.log.push(`layer ${id}`); }
+    setMain(id: string | null, fadeSec: number) { this.setMain2(id, fadeSec); }
+    fade = -1;
+    setMain2(id: string | null, fadeSec: number) { this.main = id; this.fade = fadeSec; this.log.push(`main ${id}`); }
     setMix(n: number, m: number) { this.night = n; this.mul = m; this.log.push(`mix ${n} ${m}`); }
 }
 
@@ -631,7 +683,7 @@ test("音乐路由：timeOfDay 夜晚 → 夜晚效果，天亮取消", () => {
     }
 });
 
-test("音乐路由：接 PlayerLife.outOfCombat，受伤叠战斗层，脱战 5 秒后才撤；首领战换首领曲", () => {
+test("音乐路由：接 PlayerLife.outOfCombat，受伤切战斗曲（快速淡入），脱战 5 秒后才切回（3 秒淡入）；首领战换首领曲", () => {
     const player = { maxHp: 300, hp: 300, dead: false, pos: { x: -30, z: 0 }, hurt(d: number) { this.hp -= d; }, revive() { } };
     const life = new PlayerLife({ player, wallet: new Wallet(), spawn: { x: 0, z: 0 }, noEvents: true,
         stats: () => playerStats(1, { atk: 1.6, hp: 1.5, def: 2 }) });
@@ -640,20 +692,21 @@ test("音乐路由：接 PlayerLife.outOfCombat，受伤叠战斗层，脱战 5 
     const r = new MusicRouter({ music: sink, pos: player.pos, bossActive: () => boss, inCombat: () => !life.outOfCombat,
         locate: fakeLocate, noEvents: true });
     r.update();
-    assert.equal(sink.layer, null);
+    assert.equal(sink.main, "bgmChangfeng");
     player.hurt(10); life.onHurt();
     r.update();
-    assert.equal(sink.layer, "bgmCombatLayer");
+    assert.equal(sink.main, "bgmCombatLayer");
+    assert.equal(sink.fade, COMBAT_FADE_IN_SEC);
     run({ update: (dt: number) => { life.update(dt); r.update(); } }, 4.9, 0.1);
-    assert.equal(sink.layer, "bgmCombatLayer", "4.9 秒还在战斗");
+    assert.equal(sink.main, "bgmCombatLayer", "4.9 秒还在战斗");
     run({ update: (dt: number) => { life.update(dt); r.update(); } }, 0.2, 0.1);
-    assert.equal(sink.layer, null, "脱战 5 秒后撤掉战斗层");
+    assert.equal(sink.main, "bgmChangfeng", "脱战 5 秒后切回探索曲");
+    assert.equal(sink.fade, MAIN_FADE_SEC);
     boss = true; life.onDealtDamage(); r.update();
     assert.equal(sink.main, "bgmBossRegion");
-    assert.equal(sink.layer, null);
+    assert.equal(sink.fade, COMBAT_FADE_IN_SEC);
     boss = false; r.update();
-    assert.equal(sink.main, "bgmChangfeng");
-    assert.equal(sink.layer, "bgmCombatLayer", "首领死后还没脱战：回到探索曲 + 战斗层");
+    assert.equal(sink.main, "bgmCombatLayer", "首领死后还没脱战：切到战斗曲");
     life.destroy();
 });
 
@@ -661,9 +714,9 @@ test("音乐：MusicRouter 驱动真实 Music（假后端），帧循环里不�
     const { backend, music } = make();
     const r = new MusicRouter({ music, pos: { x: -30, z: 0 }, bossActive: () => false, inCombat: () => true, locate: fakeLocate, noEvents: true });
     for (let i = 0; i < 100; i++) { r.update(); music.update(0.05); }
-    assert.equal(music.current, "bgmChangfeng");
-    assert.equal(music.layerGain, 1);
-    assert.ok(backend.voices[2].playing);
+    assert.equal(music.current, "bgmCombatLayer");
+    assert.equal(backend.voices.filter(v => v.playing).length, 1, "只剩战斗曲在放");
+    assert.ok(backend.voices.some(v => v.playing && v.url.endsWith("bgm_combat_layer.mp3")));
 });
 
 test("音乐路由：destroy 后不再响应 timeOfDay（规划者补，4.10 复核建议 1）", () => {

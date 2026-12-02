@@ -340,7 +340,12 @@ test("坏存档逐项跳过", () => {
 });
 
 test("真实任务表：第 1 章自动接取，第 1–2 章和两条区域故事存在，接取动作都在对话表里", () => {
-    assert.deepEqual(Object.keys(QUESTS), ["main1", "main2", "town1", "town2"]);
+    // 5.15 追加主线 3–6 章、四个区域故事、三个委托（快照更新，复核第 22 条）
+    assert.deepEqual(Object.keys(QUESTS), [
+        "main1", "main2", "town1", "town2",
+        "main3", "main3b", "main4", "main5", "main6", "main6b",
+        "town3", "town4", "town5", "town6", "cross3", "cross6", "cross6b",
+    ]);
     assert.equal(QUESTS.main1.autoAccept, true);
     assert.equal(QUESTS.main2.autoAccept, undefined);
     assert.equal(QUESTS.main1.steps.length, 7);

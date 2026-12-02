@@ -6,8 +6,8 @@
  *   Weather.lighting；Weather 再照常按 SMOOTH_T 平滑。白天系数全是 1，画面和 4.1 之前一样。
  * - 平行光：清晨到黄昏（5:00–19:00）太阳从东（+X）经南（+Z）转到西（−X），高度角正午最高；夜晚换成月光（冷色、强度 0.25，方向固定）。
  *   日落、日出前后和光照一样过渡（颜色、强度、方向按夜晚权重插值）。颜色是乘在场景原有光色上的倍数（Scene.ls 里是 0.6 灰）。
- * - 柔光：夜晚在主角头顶放一个点光源（PointLightCom，range 12 米），按夜晚权重淡入淡出。只在高画质档开（每帧现读 quality.tier）；
- *   中、低档不建点光源，夜晚环境光倍数改用 NIGHT_AMBIENT_NO_GLOW（0.45）代替 0.35，保证能看清操作。
+ * - 柔光：夜晚在主角头顶放一个点光源（PointLightCom，range 12 米），按夜晚权重淡入淡出。高、中画质档开（每帧现读 quality.tier，手机默认中档也有）；
+ *   低档不建点光源，夜晚环境光倍数改用 NIGHT_AMBIENT_NO_GLOW（0.45）代替 0.35，保证能看清操作。
  * - 时段回调 onPeriodChanged(period, prev)：每帧比较 clock.phase 和上一帧的时段，不同时回调一次。第一次 update 时 prev 为 null
  *   （读档之后第一帧，告诉监听方当前时段）。读档、跳过时间一下跨过几个时段也只回调一次（按最终时段）；跳过整整一天回到同一时段不回调。
  * - 玩法：monsterAtkMul（夜晚普通怪攻击 ×1.15）、critBonus（黄昏暴击率 +5%）按 clock.phase（不插值）现算，组装根注入
@@ -216,9 +216,9 @@ export class DayNight {
         this.scene = scene;
     }
 
-    /** 高画质档才开柔光（每帧现读档位） */
+    /** 高、中画质档开柔光，低档不开（每帧现读档位） */
     private glowAllowed(): boolean {
-        return this.scene !== null && quality.tier === "high";
+        return this.scene !== null && quality.tier !== "low";
     }
 
     /**

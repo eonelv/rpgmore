@@ -6,7 +6,7 @@ import { HudHost } from "./HudHost";
 import { QuestRender } from "./QuestRender";
 import { MAX_REALM } from "../../../../data/Balance";
 import { MAX_TRACKED } from "../../../../data/Quests";
-import { elementDef, elementUsable } from "../../../../data/Elements";
+import { NO_ELEMENT, elementDef, elementUsable } from "../../../../data/Elements";
 import { TOUCH_BUTTONS, TOP_RIGHT_BUTTONS } from "../../../../data/Input";
 import {
     HUD_ELEMENTS, SKILL_ICONS, WHEEL_ACTIONS, WHEEL_ICONS, bigMapRect, cooldownFraction, cooldownLabel, cooldownLabelKey, hpFraction, keyLabel,
@@ -64,7 +64,7 @@ export class MainHudUI extends CoreUI {
     private static readonly MENU_ICONS: Readonly<Record<string, string>> = { map: "map", bag: "bag", character: "person", help: "quest" };
     private static readonly MENU_NAMES: Readonly<Record<string, string>> = { map: "btnMap", bag: "btnBag", character: "btnChar", help: "btnHelp" };
     private static readonly WHEEL_IDS: readonly string[] = [
-        "attack", "skill1", "skill2", "skill3", "dodge", "potion", "mount", "chop", "bag", "character",
+        "attack", "skill1", "skill2", "skill3", "dodge", "potion", "mount", "chop", "bag", "character", "element",
     ];
 
     private _root: fgui.GComponent;
@@ -222,9 +222,7 @@ export class MainHudUI extends CoreUI {
         this.updateWheels();
         this.updateDistances();
         this.setText(this._place, "place", deps.place());
-        if (!deps.model.touch) {
-            this.setText(this._weather, "weather", deps.weather());
-        }
+        this.setText(this._weather, "weather", deps.weather());
     }
 
     // ── 状态区 ──
@@ -330,6 +328,11 @@ export class MainHudUI extends CoreUI {
             let iconKey = WHEEL_ICONS[w.id] || "";
             let step = 0;
             let label = 0;
+            if (w.id === "element") {
+                // 元素键（只有手机有）：图标是当前元素，"无"时空着
+                const el = d.element();
+                iconKey = el !== NO_ELEMENT ? el : "";
+            }
             if (slot >= 0) {
                 const sk = d.skills;
                 const open = sk.slotUnlocked(slot);
@@ -388,6 +391,9 @@ export class MainHudUI extends CoreUI {
     }
 
     private touchCaption(id: string): string {
+        if (id === "element") {
+            return elementDef(HudHost.deps.element())?.name ?? "";
+        }
         const def = TOUCH_BUTTONS.find(b => b.id === id) || TOP_RIGHT_BUTTONS.find(b => b.id === id);
         return HudHost.label(id) || (def ? def.label : "");
     }
@@ -488,9 +494,11 @@ export class MainHudUI extends CoreUI {
         this._placeBg.setXY(pl.x, pl.y);
         this._place.setXY(pl.x, pl.y);
         this._placeBg.visible = this._place.visible = !this._bigMap;
-        const wr = weatherRect(W);
+        const wr = weatherRect(W, touch);
         this._weather.setXY(wr.x, wr.y);
-        this._weather.visible = !touch && !this._bigMap;
+        this._weather.setSize(wr.w, wr.h);
+        this._weather.align = touch ? "right" : "center";
+        this._weather.visible = !this._bigMap;
 
         for (const m of pcMenuLayout(W)) {
             const b = this._menu.get(m.id);

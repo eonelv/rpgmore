@@ -45,7 +45,7 @@ export const PERIOD_LIGHT: Readonly<Record<DayPhase, PeriodLight>> = {
 export const PERIOD_BLEND_HOURS = 1;
 
 /**
- * 中、低画质档不开主角身边的点光源（性能），夜晚环境光倍数改用这个值代替 0.35，保证能看清操作（偏离设计，见 docs/进度/4.1.md）。
+ * 低画质档不开主角身边的点光源（性能），夜晚环境光倍数改用这个值代替 0.35，保证能看清操作（偏离设计，见 docs/进度/4.1.md）。
  * 只替换夜晚这一项，清晨、白天、黄昏不变
  */
 export const NIGHT_AMBIENT_NO_GLOW = 0.45;

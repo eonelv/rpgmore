@@ -85,6 +85,8 @@ export function itemMainStat(item: Pick<ItemInstance, "level" | "quality" | "mai
 
 /** 主属性里是比例的键（暴击率、暴击伤害），按整百分比取整 */
 const PCT_MAIN: readonly MainStatKey[] = ["critRate", "critDmg"];
+/** 饰品拆成护身符、戒指之前的部位 id（旧存档里的 slot） */
+const LEGACY_TRINKET = "trinket";
 
 /** 主属性取整：点数取整数，比例取整百分比 */
 function roundStat(stat: MainStatKey, v: number): number {
@@ -181,7 +183,8 @@ export function parseItem(raw: unknown): ParseItemResult {
     const qd = QUALITIES[quality];
 
     const slot = tpl.slot;
-    if (r.slot !== slot) warnings.push(`${tag}：部位 ${String(r.slot)} 和模板不一致，改为 ${slot}`);
+    // 旧存档的 "trinket"（饰品拆成护身符、戒指之前）按模板的部位改，不算坏数据
+    if (r.slot !== slot && r.slot !== LEGACY_TRINKET) warnings.push(`${tag}：部位 ${String(r.slot)} 和模板不一致，改为 ${slot}`);
 
     let level = Math.floor(r.level);
     if (level < ITEM_LEVEL_MIN || level > ITEM_LEVEL_MAX) level = Math.min(ITEM_LEVEL_MAX, Math.max(ITEM_LEVEL_MIN, level));

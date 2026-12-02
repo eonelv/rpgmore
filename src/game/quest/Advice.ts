@@ -135,18 +135,13 @@ export function gearBetter(a: GearLike, b: GearLike): boolean {
 
 /**
  * 背包里有没有比身上好的装备（简单判断，不看词条；不用 ui/panels/Compare 的整体属性对比）：
- * - 弓、衣服：对应的槽空着，或者背包里这件比身上那件好（gearBetter）；
- * - 饰品：两个槽有一个空着，或者比身上较差的那件好。
- * @param equipped 部位 → 身上这个部位的装备（饰品两件；空槽不放）
+ * 每个部位一个槽：对应的槽空着，或者背包里这件比身上那件好（gearBetter）。
+ * @param equipped 部位 → 身上这个部位的装备（空槽不放）
  */
 export function hasBetterGear(bag: readonly GearLike[], equipped: (slot: string) => readonly GearLike[]): boolean {
     for (const it of bag) {
         const on = equipped(it.slot);
-        const slots = it.slot === "trinket" ? 2 : 1;
-        if (on.length < slots) return true;
-        let worst = on[0];
-        for (const e of on) if (gearBetter(worst, e)) worst = e;
-        if (gearBetter(it, worst)) return true;
+        if (on.length === 0 || gearBetter(it, on[0])) return true;
     }
     return false;
 }

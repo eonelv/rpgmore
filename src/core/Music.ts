@@ -8,17 +8,22 @@
  *   有 WebAudio 时用 MediaElementAudioSourceNode 接进 AudioSystem 的 "music" 分组（受 master × music 音量控制），
  *   中间串一条效果链（低通滤波 + 卷积混响）给夜晚用；没有 WebAudio 时只用 element.volume，夜晚只降音量。
  * - 微信、抖音小游戏：平台的 InnerAudioContext（wx / tt.createInnerAudioContext，流式、可多实例、可调音量、可循环）。
- *   不用 Laya.SoundManager.playMusic：它同一时间只有一条音乐声道（播新的会停旧的），做不了两条轨交叉淡入 + 战斗层叠加；
+ *   不用 Laya.SoundManager.playMusic：它同一时间只有一条音乐声道（播新的会停旧的），做不了两条轨交叉淡入；
  *   也不用 playSound 当音乐：它在不同平台的实现不一（浏览器里是整首解码的 WebAudioSound）。
  *   InnerAudioContext 接不进 WebAudio，没有滤波和混响，夜晚只降音量；分组音量（master × music）由本类乘进 volume。
  * - Node（测试）等都没有时：后端为 none，所有方法静默返回。
  *
- * 轨道：三个固定槽位，解锁时一次建好、之后复用（帧循环里不 new）：
- * - 主轨 A、B：交叉淡入淡出（MAIN_FADE_SEC 3 秒，设计 22 §4.1）。换曲时新曲在另一条轨从 0 淡入，旧曲淡出；
+ * 轨道：两个固定槽位（主轨 A、B），解锁时一次建好、之后复用（帧循环里不 new）：
+ * - 交叉淡入淡出：换曲时新曲在另一条轨从 0 淡入，旧曲淡出。用时由 setMain 的 fadeSec 给（默认 MAIN_FADE_SEC 3 秒，
+ *   设计 22 §4.1；进入战斗、首领战时路由层传 COMBAT_FADE_IN_SEC，让鼓点尽快起来）。
  *   淡出途中又换回旧曲，就直接把方向反过来。3 秒内连换三首时，较响的那条保留，较轻的那条直接停掉换成新曲。
- * - 战斗层 L：叠加在主轨上，淡入 LAYER_FADE_IN_SEC、淡出 LAYER_FADE_OUT_SEC。"脱战 5 秒"的判定在路由层（PlayerLife.outOfCombat）。
+ * - 战斗曲、首领曲和探索曲一样走主轨交叉淡入（不再叠加）：进入战斗时探索曲渐弱、战斗曲渐强，淡完后探索曲**暂停**；
+ *   脱战后反过来，探索曲从暂停的位置接着放。"脱战 5 秒"的判定在路由层（PlayerLife.outOfCombat）。
  * - 每条轨的进度 level（0~1）线性变化，实际音量按等功率曲线 sin(level·π/2)：交叉淡入的中点两条轨都是 0.707，总响度不塌。
- * - level 回到 0 且目标是 0 时停止该轨（不再解码）；再次淡入时从头播放。
+ * - level 回到 0 且目标是 0 时暂停该轨（保留播放位置，换回来时接着放）；轨上换成别的曲子时才停止并回到开头。
+ *
+ * 循环：load 时先设 src 再设 loop（LayaNative 的 audio 设置 src 时会重建播放器，先设的 loop 会丢，曲子放完一遍就停），
+ * 另外监听 ended：想循环却收到 ended 时手动从头再放，防止某些平台的 loop 不生效。
  *
  * 夜晚效果（删减方案：不做夜晚变奏，同一首曲子运行时处理）：night（0~1，平滑过渡 MIX_FADE_SEC）控制
  * 音量 × (1 − 0.25·night)、低通截止频率 20 kHz → 1.8 kHz（按对数插值）、混响湿声 0 → 0.35。冲激响应程序生成（衰减白噪声）。
@@ -26,7 +31,7 @@
  *
  * 解锁：浏览器要求用户手势后才能出声，HTMLAudioElement 在 iOS 上还要求第一次 play() / load() 在手势里调用。
  * 本类自己监听手势（同 AudioSystem），在手势里：先调 host.unlock()（AudioSystem 已解锁时什么都不做），
- * 再建效果链和三个 audio 元素、对每个元素调一次 load()（让 iOS 认为它是用户启动的），并立刻开始当前要放的曲子。
+ * 再建效果链和两个 audio 元素、对每个元素调一次 load()（让 iOS 认为它是用户启动的），并立刻开始当前要放的曲子。
  * 解锁之前只记录"想放什么"，不推进淡入进度；解锁后从当前状态开始（主曲从 0 淡入 3 秒，不补放解锁前的切换过程）。
  * 之后某个元素的 play() 被拒绝（NotAllowedError）时记下来，下一次手势里重试。小游戏不需要手势，第一次 update 就开始。
  *
@@ -57,10 +62,8 @@ export interface MusicDef {
 
 /** 主轨交叉淡入淡出用时（秒），设计 22 §4.1"进入区域交叉淡入 3 秒" */
 export const MAIN_FADE_SEC = 3;
-/** 战斗层淡入用时（秒）：进入战斗要尽快听到鼓点。设计没给，本任务定 */
-export const LAYER_FADE_IN_SEC = 1;
-/** 战斗层淡出用时（秒）：脱战（已经 5 秒没有攻防）后开始淡出。设计没给，本任务定，同主轨 */
-export const LAYER_FADE_OUT_SEC = 3;
+/** 进入战斗、首领战时的交叉淡入用时（秒）：要尽快听到鼓点。脱战回探索曲用 MAIN_FADE_SEC。设计没给，本任务定 */
+export const COMBAT_FADE_IN_SEC = 1.5;
 /** 夜晚效果、雨天音量的过渡用时（秒）：时段、天气变化时不突变 */
 export const MIX_FADE_SEC = 3;
 /** 夜晚满强度时的音量倍数 */
@@ -150,6 +153,8 @@ export interface MusicVoice {
     load(url: string, loop: boolean): void;
     /** 从当前位置播放 */
     play(): void;
+    /** 暂停，保留播放位置（之后 play 接着放） */
+    pause(): void;
     /** 停止并回到开头 */
     stop(): void;
     /** 设置音量（0~1） */
@@ -204,10 +209,12 @@ export class ElementVoice implements MusicVoice {
     private wanted = false;
     private src: AudioNode | null = null;
     private gain: GainNode | null = null;
+    private loop = false;
 
     constructor(private el: HTMLAudioElement, ctx: AudioContext | null, bus: AudioNode | null, private onError: () => void) {
         el.preload = "auto";
         el.addEventListener("error", this.onElError);
+        el.addEventListener("ended", this.onElEnded);
         if (ctx && bus) {
             try {
                 this.src = ctx.createMediaElementSource(el);
@@ -228,11 +235,14 @@ export class ElementVoice implements MusicVoice {
     get routed(): boolean { return !!this.gain; }
 
     load(url: string, loop: boolean): void {
+        this.loop = loop;
+        if (url !== this.url) {
+            this.url = url;
+            this.blocked = false;
+            this.el.src = url;
+        }
+        // 先 src 后 loop：LayaNative 设置 src 时会重建播放器，先设的 loop 会丢
         this.el.loop = loop;
-        if (url === this.url) return;
-        this.url = url;
-        this.blocked = false;
-        this.el.src = url;
     }
 
     play(): void {
@@ -241,6 +251,12 @@ export class ElementVoice implements MusicVoice {
         let p: any;
         try { p = this.el.play(); } catch (e) { this.onPlayError(e); return; }
         if (p && typeof p.catch === "function") p.catch(this.onPlayError);
+    }
+
+    pause(): void {
+        this.wanted = false;
+        this.blocked = false;
+        try { this.el.pause(); } catch (e) { /* 忽略 */ }
     }
 
     stop(): void {
@@ -265,6 +281,7 @@ export class ElementVoice implements MusicVoice {
 
     destroy(): void {
         this.el.removeEventListener("error", this.onElError);
+        this.el.removeEventListener("ended", this.onElEnded);
         try {
             this.el.pause();
             this.el.removeAttribute("src");
@@ -278,6 +295,13 @@ export class ElementVoice implements MusicVoice {
     /** 元素报错（文件不存在、格式不支持、网络错误） */
     private onElError = () => {
         if (this.url) this.onError();
+    };
+
+    /** 放完一遍：想循环却收到 ended（loop 没生效），手动从头再放 */
+    private onElEnded = () => {
+        if (!this.loop || !this.wanted) return;
+        try { this.el.currentTime = 0; } catch (e) { /* 忽略 */ }
+        this.play();
     };
 
     /** play() 的 Promise 被拒绝 */
@@ -392,6 +416,7 @@ export interface InnerAudioLike {
     loop: boolean;
     volume: number;
     play(): void;
+    pause(): void;
     stop(): void;
     destroy(): void;
     onError(cb: (res: unknown) => void): void;
@@ -417,15 +442,21 @@ class InnerVoice implements MusicVoice {
     }
 
     load(url: string, loop: boolean): void {
+        if (url !== this.url) {
+            this.url = url;
+            this.a.src = url;
+        }
         this.a.loop = loop;
-        if (url === this.url) return;
-        this.url = url;
-        this.a.src = url;
     }
 
     play(): void {
         this.playing = true;
         try { this.a.play(); } catch (e) { this.onError(); }
+    }
+
+    pause(): void {
+        this.playing = false;
+        try { this.a.pause(); } catch (e) { /* 忽略 */ }
     }
 
     stop(): void {
@@ -589,6 +620,8 @@ interface Slot {
     /** 淡入淡出进度 0~1 */
     level: number;
     target: number;
+    /** 这一次淡入淡出走完 0→1 全程的用时（秒），由 setMain 给 */
+    fadeSec: number;
     /** 播放器已经在放 */
     playing: boolean;
     voice: MusicVoice | null;
@@ -599,10 +632,10 @@ interface Slot {
 }
 
 function newSlot(): Slot {
-    return { track: null, level: 0, target: 0, playing: false, voice: null, lastVol: -1, onError: null };
+    return { track: null, level: 0, target: 0, fadeSec: MAIN_FADE_SEC, playing: false, voice: null, lastVol: -1, onError: null };
 }
 
-const MAIN_A = 0, MAIN_B = 1, LAYER = 2;
+const MAIN_A = 0, MAIN_B = 1;
 
 function defaultGestureTarget(): MusicGestureTarget | null {
     return typeof window !== "undefined" && window.addEventListener ? window as unknown as MusicGestureTarget : null;
@@ -616,12 +649,11 @@ export class Music {
     /** DEBUG"静音音乐"：音量写 0，但照常播放和淡入淡出（关掉后接着放） */
     muted = false;
     private tracks = new Map<string, Track>();
-    private slots: Slot[] = [newSlot(), newSlot(), newSlot()];
+    private slots: Slot[] = [newSlot(), newSlot()];
     /** 当前主轨是 A 还是 B */
     private mainIdx = MAIN_A;
-    /** 想放的主曲、战斗层（未登记的 ID 当 null） */
+    /** 想放的主曲（未登记的 ID 当 null） */
     private wantMain: Track | null = null;
-    private wantLayer: Track | null = null;
     /** 夜晚强度、音量倍数：目标值和当前（平滑后的）值 */
     private nightTarget = 0;
     private night = 0;
@@ -661,12 +693,17 @@ export class Music {
 
     // ───── 路由层调用 ─────
 
-    /** 主曲目（交叉淡入 3 秒）。null = 淡出到无声。未登记的 ID 第一次警告一次，当 null */
-    setMain(id: string | null): void {
+    /**
+     * 主曲目，交叉淡入淡出 fadeSec 秒（默认 3 秒）。null = 淡出到无声。未登记的 ID 第一次警告一次，当 null。
+     * 淡出完的轨暂停（不停止），换回同一首时从暂停的位置接着放
+     */
+    setMain(id: string | null, fadeSec: number = MAIN_FADE_SEC): void {
         const t = this.lookup(id);
         if (t === this.wantMain) return;
         this.wantMain = t;
         const cur = this.slots[this.mainIdx], other = this.slots[1 - this.mainIdx];
+        const sec = fadeSec > 0 && isFinite(fadeSec) ? fadeSec : MAIN_FADE_SEC;
+        cur.fadeSec = sec; other.fadeSec = sec;
         if (!t) { cur.target = 0; other.target = 0; return; }
         if (cur.track === t) { cur.target = 1; other.target = 0; return; }
         if (other.track === t) {
@@ -688,18 +725,6 @@ export class Music {
         this.mainIdx = 1 - this.mainIdx;
     }
 
-    /** 叠加层（战斗层）。null = 淡出。换成别的层时等当前层淡出完再换 */
-    setLayer(id: string | null): void {
-        const t = this.lookup(id);
-        if (t === this.wantLayer) return;
-        this.wantLayer = t;
-        const s = this.slots[LAYER];
-        if (!t) { s.target = 0; return; }
-        if (s.track === t) { s.target = 1; return; }
-        if (s.level <= 0) { this.replace(s, t); s.target = 1; return; }
-        s.target = 0;   // 先淡出，update 里淡出完再换
-    }
-
     /** 混合参数：night 夜晚强度（0~1），volumeMul 其他音量倍数（雨天 0.8）。都平滑过渡 MIX_FADE_SEC */
     setMix(night: number, volumeMul: number): void {
         this.nightTarget = clamp01(night);
@@ -719,13 +744,6 @@ export class Music {
         this.night = stepLevel(this.night, this.nightTarget, step, MIX_FADE_SEC);
         this.mul = stepLevel(this.mul, this.mulTarget, step, MIX_FADE_SEC);
 
-        // 战斗层换曲：旧层淡出完再装新层
-        const layer = this.slots[LAYER];
-        if (this.wantLayer && layer.track !== this.wantLayer && layer.level <= 0) {
-            this.replace(layer, this.wantLayer);
-            layer.target = 1;
-        }
-
         nightFx(this.night, this.fx);
         if (this.backend.hasFx && Math.abs(this.night - this.lastFxNight) > 1e-3) {
             this.lastFxNight = this.night;
@@ -736,8 +754,7 @@ export class Music {
 
         for (let i = 0; i < this.slots.length; i++) {
             const s = this.slots[i];
-            const sec = i === LAYER ? (s.target > s.level ? LAYER_FADE_IN_SEC : LAYER_FADE_OUT_SEC) : MAIN_FADE_SEC;
-            s.level = stepLevel(s.level, s.target, step, sec);
+            s.level = stepLevel(s.level, s.target, step, s.fadeSec);
             this.sync(s, mix);
         }
     }
@@ -763,14 +780,9 @@ export class Music {
         return this.wantMain ? this.wantMain.def.id : null;
     }
 
-    /** 某条轨的进度（测试用）：0 = 主轨 A，1 = 主轨 B，2 = 战斗层 */
+    /** 某条轨的进度（测试用）：0 = 主轨 A，1 = 主轨 B */
     levelOf(slot: number): number {
         return this.slots[slot] ? this.slots[slot].level : 0;
-    }
-
-    /** 战斗层当前增益（淡入淡出曲线后，不含清单音量和混合） */
-    get layerGain(): number {
-        return fadeCurve(this.slots[LAYER].level);
     }
 
     /** 当前（平滑后的）夜晚强度 */
@@ -798,7 +810,6 @@ export class Music {
                 parts.push(`${s.track.def.id} ${s.level.toFixed(2)}${s.target > s.level ? "↑" : s.target < s.level ? "↓" : ""}`);
             }
         }
-        const l = this.slots[LAYER];
         nightFx(this.night, this.fx);
         const fx = this.backend.hasFx
             ? `低通 ${Math.round(this.fx.lowpassHz)}Hz 混响 ${Math.round(this.fx.wet * 100)}%`
@@ -806,7 +817,6 @@ export class Music {
         const state = this.dead ? "不可用" : !this.ready ? "等待手势" : "";
         return `${this.backend.name}${state ? " " + state : ""}${this.muted ? " 静音" : ""}`
             + ` 主 ${parts.length ? parts.join(" + ") : "无"}`
-            + ` 战斗层 ${l.track ? l.track.def.id : "无"} ${fadeCurve(l.level).toFixed(2)}`
             + ` 夜晚 ${this.night.toFixed(2)}（音量×${this.fx.volumeMul.toFixed(2)} ${fx}）`
             + ` 倍数×${this.mul.toFixed(2)}`
             + (this.warnedIds.size ? ` 缺失 ${this.failedIds().join(",") || "-"}` : "");
@@ -832,7 +842,7 @@ export class Music {
         this.unlock();
     };
 
-    /** 初始化后端、建三条轨 */
+    /** 初始化后端、建两条轨 */
     private start(): void {
         let ok = false;
         try { ok = this.backend.init(); } catch (e) { ok = false; console.warn("[Music] 初始化音乐后端失败：", e); }
@@ -863,7 +873,7 @@ export class Music {
     }
 
     /**
-     * 让播放器和这条轨的状态一致：有进度就播放、进度归零就停止，并写音量。
+     * 让播放器和这条轨的状态一致：有进度就播放、进度归零就暂停（保留位置），并写音量。
      * mix < 0 表示只开始 / 停止，不写音量（手势里调用，音量等下一帧）
      */
     private sync(s: Slot, mix: number): void {
@@ -880,7 +890,7 @@ export class Music {
                 this.onSlotError(s);
             }
         } else if (!audible && s.playing) {
-            try { s.voice.stop(); } catch (e) { /* 忽略 */ }
+            try { s.voice.pause(); } catch (e) { /* 忽略 */ }
             s.playing = false;
         }
         if (mix < 0 || !s.playing) return;

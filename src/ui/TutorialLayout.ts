@@ -17,7 +17,7 @@ import { MAX_TRACKED } from "../data/Quests";
 import { bannerBottom } from "./BossBar";
 import { questTrackerLayout } from "./QuestTracker";
 import { pcWheelLayout } from "./HudLayout";
-import { layoutTouchButtons } from "./TouchControls";
+import { ATTACK_INSET, BUTTON_R_FRAC, layoutTouchButtons } from "./TouchControls";
 import { talkPromptRect } from "./panels/TalkPrompt";
 import { HINT_BOX_H, HintRect } from "./kit/Hint";
 
@@ -55,9 +55,9 @@ export function tutorialObstacles(W: number, H: number, touch: boolean, inset: n
             const r = b.r * HIT;
             out.push({ x0: b.x - r, y0: b.y - r, x1: b.x + r, y1: b.y + r });
         }
-        // 摇杆：TouchControls.layout 的 stickR = 0.12 × 短边，静止在 (1.6R, H − inset − 1.6R)
+        // 摇杆：TouchControls.layout 的 stickR = 0.12 × 短边，静止时中心离下边 ATTACK_INSET 个攻击键半径（和攻击键对称）
         const R = Math.min(W, H) * 0.12;
-        const restY = H - inset - R * 1.6;
+        const restY = H - inset - Math.min(W, H) * BUTTON_R_FRAC * ATTACK_INSET;
         out.push({ x0: 0, y0: restY - R - STICK_MARGIN, x1: W * 0.45, y1: H });
     } else {
         for (const c of pcWheelLayout(W, H, inset)) {

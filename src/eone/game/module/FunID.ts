@@ -11,4 +11,6 @@ export class FunID {
     public static readonly CHARACTER = 300;
     /** NPC 对话 */
     public static readonly DIALOG = 400;
+    /** 天赋（5.5） */
+    public static readonly TALENT = 500;
 }

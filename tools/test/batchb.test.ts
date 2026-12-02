@@ -326,8 +326,11 @@ test("Player.teleport：只移动位置、清路径和即将命中、取消蓄�
         stamina: { value: 4, max: 100 }, _dead: false,
         dodge: { incoming: { clear() { cleared++; } } },
         cancelCharge() { charge++; }, cancelPath() { this.path = []; }, syncNode() { synced++; },
+        // 5.1（5.A 第二次复核）：传送会把移动状态机重置到传送点
+        loco: { reset(x: number, z: number) { fake.locoReset = [x, z]; } },
     };
     Player.prototype.teleport.call(fake, 100, -50);
+    assert.deepEqual(fake.locoReset, [100, -50], "移动状态机重置到传送点");
     assert.deepEqual(fake.pos, { x: 100, z: -50 });
     assert.equal(fake.lastX, 100); assert.equal(fake.lastZ, -50);
     assert.equal(fake.hp, 3, "不回血");

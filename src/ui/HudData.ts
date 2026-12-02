@@ -96,7 +96,7 @@ export function cooldownLabel(key: number): string {
 /** 技能盘 / 触屏按钮 id → 按下触发的动作（攻击键接 charge：点按普攻、按住蓄力，和触屏攻击键一样） */
 export const WHEEL_ACTIONS: Readonly<Record<string, InputAction>> = {
     attack: "charge", skill1: "skill1", skill2: "skill2", skill3: "skill3", dodge: "dodge", potion: "potion", mount: "mount",
-    chop: "interact", bag: "bag", character: "character",
+    chop: "interact", bag: "bag", character: "character", element: "element",
 };
 
 /** 按钮图标（MainHud 包的 hud_<key>）；技能键按槽里的技能（SKILL_ICONS） */

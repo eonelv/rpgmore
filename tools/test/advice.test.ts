@@ -176,21 +176,21 @@ test("goalTarget / trackedTargets：talk → npc、reach.spot → spot、reach.p
     assert.deepEqual(t, ["place:十里亭"]);
 });
 
-test("更好的装备（简单判断）：品质高优先、同品质看等级；空槽算有更好的；饰品和较差的那件比", () => {
+test("更好的装备（简单判断）：品质高优先、同品质看等级；空槽算有更好的；护身符、戒指各比各的", () => {
     const g = (slot: string, quality: string, level = 5) => ({ slot, quality, level });
     assert.equal(gearBetter(g("bow", "blue", 1), g("bow", "green", 50)), true);
     assert.equal(gearBetter(g("bow", "green", 6), g("bow", "green", 5)), true);
     assert.equal(gearBetter(g("bow", "green", 5), g("bow", "green", 5)), false);
-    const eq: Record<string, ReturnType<typeof g>[]> = { bow: [g("bow", "blue")], armor: [], trinket: [g("trinket", "purple"), g("trinket", "green")] };
+    const eq: Record<string, ReturnType<typeof g>[]> = { bow: [g("bow", "blue")], armor: [], amulet: [g("amulet", "purple")], ring: [g("ring", "green")] };
     const on = (s: string) => eq[s] ?? [];
     assert.equal(hasBetterGear([], on), false);
     assert.equal(hasBetterGear([g("bow", "green")], on), false, "弓比身上的差");
     assert.equal(hasBetterGear([g("bow", "purple")], on), true);
     assert.equal(hasBetterGear([g("armor", "white")], on), true, "衣服槽空着");
-    assert.equal(hasBetterGear([g("trinket", "blue")], on), true, "比较差的那件饰品（绿）好");
-    assert.equal(hasBetterGear([g("trinket", "white")], on), false);
-    eq.trinket = [g("trinket", "purple")];
-    assert.equal(hasBetterGear([g("trinket", "white")], on), true, "饰品还有一个空槽");
+    assert.equal(hasBetterGear([g("ring", "blue")], on), true, "比身上的戒指（绿）好");
+    assert.equal(hasBetterGear([g("amulet", "blue")], on), false, "不如身上的护身符（紫）");
+    eq.ring = [];
+    assert.equal(hasBetterGear([g("ring", "white")], on), true, "戒指槽空着");
 });
 
 test("AdviceState：每秒重算一次（不是每帧），结果变了 revision +1、top 是第一条", () => {

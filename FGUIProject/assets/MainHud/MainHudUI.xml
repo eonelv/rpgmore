@@ -25,6 +25,7 @@
     <component id="n22_1b55" name="w_chop" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
     <component id="n23_1b55" name="w_bag" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
     <component id="n24_1b55" name="w_character" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n28_1b55" name="w_element" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
     <component id="n25_1b55" name="elem0" src="r7a759c" fileName="ElemPip.xml" xy="980,558"/>
     <component id="n26_1b55" name="elem1" src="r7a759c" fileName="ElemPip.xml" xy="1018,558"/>
     <component id="n27_1b55" name="elem2" src="r7a759c" fileName="ElemPip.xml" xy="1056,558"/>

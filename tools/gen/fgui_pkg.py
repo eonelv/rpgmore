@@ -245,10 +245,11 @@ BagUI.comp("tabEquip", TabBtn, 28, 34, button={"title": "装备", "controller": 
 BagUI.comp("tabMat", TabBtn, 138, 34, button={"title": "素材", "controller": "tab", "page": "1"})
 BagUI.image("tabLine", "Common", "tab_line", 20, 72, 960, 2)
 BagUI.text("notice", 260, 40, 450, 28, "", size=13, color="#ffb347")
-for i, (name, label) in enumerate([("chipAll", "全部"), ("chipBow", "弓"), ("chipArmor", "衣服"), ("chipTrinket", "饰品")]):
-    BagUI.comp(name, ChipBtn, 28 + i * 70, 86, gear=("tab", "0"), button={"title": label})
+# 部位 5 个、品质 5 个，每个 64 宽、间隔 4；两组中间空 12（品质组到 704，和装备列表右边对齐）
+for i, (name, label) in enumerate([("chipAll", "全部"), ("chipBow", "武器"), ("chipArmor", "衣服"), ("chipAmulet", "护身符"), ("chipRing", "戒指")]):
+    BagUI.comp(name, ChipBtn, 28 + i * 68, 86, gear=("tab", "0"), button={"title": label})
 for i, (name, label) in enumerate([("chipQAll", "全部"), ("chipQGreen", "优秀+"), ("chipQBlue", "精良+"), ("chipQPurple", "史诗+"), ("chipQOrange", "传说")]):
-    BagUI.comp(name, ChipBtn, 318 + i * 70, 86, gear=("tab", "0"), button={"title": label})
+    BagUI.comp(name, ChipBtn, 368 + i * 68, 86, gear=("tab", "0"), button={"title": label})
 BagUI.list("itemList", 28, 124, 676, 456, ItemRender, layout="flow_hz", lineGap=4, colGap=4, selectionMode="none")
 BagUI.list("matList", 28, 90, 940, 482, MaterialRender, layout="flow_hz", lineGap=10, colGap=20, selectionMode="none")
 BagUI.text("matEmpty", 28, 100, 400, 30, "素材袋是空的", size=15, color=DIM)
@@ -309,8 +310,8 @@ CharacterUI.text("powerHead", 28, 104, 420, 18, "战 力", size=12, color=DIM, a
 CharacterUI.text("power", 28, 122, 420, 44, "", size=34, color=GOLD_HI, align="center", font="Georgia")
 CharacterUI.image("ring", "Character", "stage_ring", 118, 513)
 CharacterUI.image("hero", "Character", "hero", 138, 160)
-SLOT_LABEL = {"slotBow": "弓", "slotArmor": "衣服", "slotTrinket1": "饰品 1", "slotTrinket2": "饰品 2"}
-SLOT_POS = [("slotBow", 46, 210), ("slotArmor", 46, 350), ("slotTrinket1", 358, 210), ("slotTrinket2", 358, 350)]
+SLOT_LABEL = {"slotBow": "武器", "slotArmor": "衣服", "slotAmulet": "护身符", "slotRing": "戒指"}
+SLOT_POS = [("slotBow", 46, 210), ("slotArmor", 46, 350), ("slotAmulet", 358, 210), ("slotRing", 358, 350)]
 for name, x, y in SLOT_POS:
     CharacterUI.comp(name, ItemRender, x, y, 72, 72)
     CharacterUI.text(name + "Label", x - 14, y + 76, 100, 20, SLOT_LABEL[name], size=12, color=DIM, align="center", letterSpacing=2)

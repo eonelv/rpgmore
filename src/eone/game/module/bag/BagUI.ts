@@ -18,7 +18,7 @@ import { LONG_PRESS_TIME, tooltipPos } from "../../../../ui/panels/Widgets";
  * BagUI - 背包（Bag/BagUI）：装备、素材两个页签。
  *
  * - 装备页：部位、品质筛选（品质按"这一档及以上"），60 格（ItemRender，虚拟列表），右侧详情（装备属性 + 和身上的对比）、
- *   装备按钮（饰品两个按钮"装到饰品 1/2"）。电脑上悬停格子弹出对比提示框，手机上长按弹出。
+ *   一个"装备"按钮。电脑上悬停格子弹出对比提示框，手机上长按弹出。
  * - 素材页：素材袋（MaterialRender），按素材表顺序，只列数量 > 0 的。
  * - 读档修正（Inventory.loadWarnings）只提示一次，显示在页签右边。
  *
@@ -27,7 +27,7 @@ import { LONG_PRESS_TIME, tooltipPos } from "../../../../ui/panels/Widgets";
 export class BagUI extends CoreUI {
     /** 部位筛选按钮 → 部位（null = 全部） */
     private static readonly SLOT_CHIPS: readonly [string, ItemSlot | null][] = [
-        ["chipAll", null], ["chipBow", "bow"], ["chipArmor", "armor"], ["chipTrinket", "trinket"],
+        ["chipAll", null], ["chipBow", "bow"], ["chipArmor", "armor"], ["chipAmulet", "amulet"], ["chipRing", "ring"],
     ];
     /** 品质筛选按钮 → 最低品质（null = 全部） */
     private static readonly QUALITY_CHIPS: readonly [string, Quality | null][] = [

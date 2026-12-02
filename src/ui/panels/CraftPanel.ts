@@ -1,7 +1,7 @@
 /**
  * 制作面板（任务 4.6，设计 10 §4）：页签 = 制作台（工坊、营火、药炉，data/Recipes 的 CRAFT_STATIONS）。
  * 每个配方一行：产物格子（装备带品质框）、名字和品质、产物说明、消耗（素材 现有/需要、金币）、制作按钮。
- * 条件不满足时按钮灰掉，消耗行用警告色写原因（制作台不够时写缺哪个制作台）。配方多于一页时翻页。
+ * 条件不满足时按钮灰掉，消耗行用警告色写原因（制作台不够时写缺哪个制作台；5.20 没学会的配方写从哪学，按钮写"未学会"）。配方多于一页时翻页。
  *
  * 用法（组装根，见 docs/进度/4.6.md"集成说明"）：
  *   const cp = new CraftPanel({ assets, craft: crafting, gold: wallet });
@@ -17,7 +17,7 @@ import { Slot, SlotView } from "../kit/Slot";
 import { TEXT_COLOR, equipIcon } from "../kit/Skins";
 import { ITEM_TEMPLATES, QUALITIES } from "../../data/Items";
 import {
-    CRAFT_STATIONS, CRAFT_TABS, CraftResult, CraftStation, RecipeDef, consumableDef, consumableIcon, craftTabFor, craftText,
+    CRAFT_STATIONS, CRAFT_TABS, CraftResult, CraftStation, RECIPE_LOCKED_BUTTON, RecipeDef, consumableDef, consumableIcon, craftTabFor, craftText,
     recipe, recipeMatName, recipeName, recipeQualityName, recipesAt,
 } from "../../data/Recipes";
 import { PANEL_COLOR } from "./PanelData";
@@ -91,7 +91,10 @@ export function craftRowText(def: RecipeDef, r: CraftResult, view: Pick<CraftVie
     if (def.gold > 0) parts.push(`金币 ${Math.floor(gold > 0 ? gold : 0)}/${def.gold}`);
     let cost = parts.join("　");
     if (r === "station" || r === "bagFull" || r === "stackFull" || r === "unknown") cost = craftText(r, def);
-    return { title, desc, cost, warn: r !== "ok", button: "制作", enabled: r === "ok", color };
+    // 5.20：没学会的配方照常列出，消耗行写从哪学，按钮写"未学会"且不可点
+    if (r === "locked") cost = def.learnFrom || craftText(r, def);
+    const button = r === "locked" ? RECIPE_LOCKED_BUTTON : "制作";
+    return { title, desc, cost, warn: r !== "ok", button, enabled: r === "ok", color };
 }
 
 /** 配方行的排法（纯函数）：行高、每页行数、图标边长、文字宽、按钮位置 */

@@ -44,14 +44,16 @@ export interface PanelItem {
     readonly rerolls: number;
 }
 
-/** 装备栏的槽（和 game/items/Inventory 的 EquipSlot 相同） */
-export type EquipSlotId = "bow" | "armor" | "trinket1" | "trinket2";
+/** 装备栏的槽（和 game/items/Inventory 的 EquipSlot 相同：每个部位一个槽，槽 id 就是部位 id） */
+export type EquipSlotId = ItemSlot;
 /** 装备栏的显示顺序 */
-export const EQUIP_SLOT_IDS: readonly EquipSlotId[] = ["bow", "armor", "trinket1", "trinket2"];
-/** 装备栏的名字 */
-export const EQUIP_SLOT_NAMES: Readonly<Record<EquipSlotId, string>> = { bow: "弓", armor: "衣服", trinket1: "饰品 1", trinket2: "饰品 2" };
+export const EQUIP_SLOT_IDS: readonly EquipSlotId[] = SLOT_IDS;
+/** 装备栏的名字（和部位名相同） */
+export const EQUIP_SLOT_NAMES: Readonly<Record<EquipSlotId, string>> = {
+    bow: SLOTS.bow.name, armor: SLOTS.armor.name, amulet: SLOTS.amulet.name, ring: SLOTS.ring.name,
+};
 /** 每个槽能装的部位 */
-export const EQUIP_SLOT_PART: Readonly<Record<EquipSlotId, ItemSlot>> = { bow: "bow", armor: "armor", trinket1: "trinket", trinket2: "trinket" };
+export const EQUIP_SLOT_PART: Readonly<Record<EquipSlotId, ItemSlot>> = { bow: "bow", armor: "armor", amulet: "amulet", ring: "ring" };
 
 /** 读装备栏 */
 export interface EquipView {
@@ -73,7 +75,7 @@ export interface InventoryView extends EquipView, MaterialView {
     readonly capacity: number;
     /** 上一次读档的修正说明（#90） */
     readonly loadWarnings: readonly string[];
-    /** 装上（交换）。饰品要给槽。失败返回 false */
+    /** 装上（交换）。失败返回 false */
     equip(uid: number, slot?: EquipSlotId): boolean;
     /** 卸下到背包；空槽、背包满返回 false */
     unequip(slot: EquipSlotId): boolean;
@@ -235,7 +237,7 @@ export function qualityFilterLabel(f: QualityFilter): string {
 
 /**
  * 按部位、品质筛选，再排序（返回新数组，不改传入的）。
- * 排序：品质高 → 低，等级高 → 低，强化高 → 低，部位（弓、衣服、饰品），最后按 uid（获得先后）。
+ * 排序：品质高 → 低，等级高 → 低，强化高 → 低，部位（武器、衣服、护身符、戒指），最后按 uid（获得先后）。
  */
 export function filterSort(items: readonly PanelItem[], slot: SlotFilter, quality: QualityFilter): PanelItem[] {
     const out = items.filter(it => (slot === "all" || it.slot === slot) && (quality === "all" || it.quality === quality));
@@ -307,7 +309,7 @@ export function itemLines(item: PanelItem, rules: Pick<ItemRules, "mainStat" | "
     return out;
 }
 
-/** 这件装备能装到哪些槽（弓 → 弓槽；衣服 → 衣服槽；饰品 → 两个饰品槽） */
+/** 这件装备能装到哪些槽（每个部位只有自己那一个槽） */
 export function slotsFor(part: ItemSlot): EquipSlotId[] {
     return EQUIP_SLOT_IDS.filter(s => EQUIP_SLOT_PART[s] === part);
 }
@@ -320,24 +322,16 @@ export interface DetailAction {
     slot: EquipSlotId;
 }
 
-/**
- * 详情框的按钮：背包里的装备 → "装备"（饰品两个按钮"装到饰品 1""装到饰品 2"，交互方式见 2.7b 日志设计决定）；
- * 装备栏里的 → "卸下"
- */
+/** 详情框的按钮：背包里的装备 → 一个"装备"；装备栏里的 → "卸下" */
 export function detailActions(item: PanelItem, equippedSlot: EquipSlotId | null): DetailAction[] {
     if (equippedSlot) return [{ label: "卸下", kind: "unequip", slot: equippedSlot }];
-    const slots = slotsFor(item.slot);
-    if (slots.length === 1) return [{ label: "装备", kind: "equip", slot: slots[0] }];
-    return slots.map(s => ({ label: "装到" + EQUIP_SLOT_NAMES[s], kind: "equip" as const, slot: s }));
+    return [{ label: "装备", kind: "equip", slot: item.slot }];
 }
 
-/**
- * 执行详情框的按钮（通过结构接口调用 Inventory）。返回失败时给玩家看的话，成功返回 null。
- * 弓、衣服不传槽（Inventory.equip 的约定）；饰品传槽
- */
+/** 执行详情框的按钮（通过结构接口调用 Inventory）。返回失败时给玩家看的话，成功返回 null */
 export function runAction(inv: Pick<InventoryView, "equip" | "unequip">, item: PanelItem, a: DetailAction): string | null {
     if (a.kind === "unequip") return inv.unequip(a.slot) ? null : "背包已满，不能卸下";
-    const ok = item.slot === "trinket" ? inv.equip(item.uid, a.slot) : inv.equip(item.uid);
+    const ok = inv.equip(item.uid);
     return ok ? null : "不能装备";
 }
 

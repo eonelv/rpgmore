@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="300,92" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="state" pages="0,normal,1,locked" selected="0"/>
+  <displayList>
+    <graph id="n1_t1a0" name="bg" xy="0,0" size="300,92" type="rect" lineSize="1" lineColor="#ff3a4650" fillColor="#ff1b2228" corner="6">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <text id="n2_t1a0" name="talentName" xy="10,8" size="210,22" fontSize="15" color="#ece4d0" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+    <text id="n3_t1a0" name="points" xy="224,8" size="66,22" fontSize="15" color="#f1cd5a" align="right" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="0/3"/>
+    <richtext id="n4_t1a0" name="desc" xy="10,32" size="280,52" fontSize="12" color="#a59f8e" leading="2" align="left" vAlign="top" autoSize="none" text=""/>
+  </displayList>
+</component>

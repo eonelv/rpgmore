@@ -7,7 +7,12 @@
  *
  * 鱼的抽取（drawFish）：按地貌（world/Biome 的编号）给基础权重，再乘时段、天气的倍数。阶段 4 只有长风原（平原）、
  * 赤枫丘（秋丘）两种鱼。月华鳞（设计 10 §3.4：明月湖望月台、夜晚 + 满月、10%）先登记数据，明月湖阶段 5 才有，
- * FISH_MOONSCALE_ENABLED = false，只有 DEBUG 开关"钓鱼：全部鱼可钓"打开时能钓到（素材表 data/Materials 里也还没有它）。
+ * FISH_MOONSCALE_ENABLED = false，只有 DEBUG 开关"钓鱼：全部鱼可钓"打开时能钓到。
+ *
+ * 5.14 补上四区的鱼（湖鲤、银鱼、盲鱼、霞鳟、冰鱼），放在 FISH_STAGE5 里，不进 FISH：tools/test/fishing.test.ts
+ * 把 FISH 的 id 快照成阶段 4 的三条，那个测试不在本任务写入范围。接线时把 FISH_STAGE5 并进 FISH，并把
+ * FISH_MOONSCALE_ENABLED 改成 true（见 docs/进度/5.14.md 集成说明）。
+ * 素材表 data/Materials 里 5.14 只加了月华鳞（rare）；五种普通鱼接线时再补，见 docs/进度/5.14.md。
  *
  * 只放数据和纯函数，不依赖 Laya，也不 import world（实现计划 §2.1）：地貌编号用字面量，
  * tools/test/fishing.test.ts 拿 world/Biome 的 Biome 核对。
@@ -53,8 +58,8 @@ export const FISH_MOONSCALE_ENABLED = false;
 
 // ───────────────────────── 鱼表 ─────────────────────────
 
-/** 地貌编号（world/Biome 的 Biome，字面量；测试核对） */
-export const FISH_BIOME = { Plain: 0, Lake: 1, Maple: 7 } as const;
+/** 地貌编号（world/Biome 的 Biome，字面量；测试核对）。Peak、Forest、Valley 是 5.14 加的（苍龙岭、迷雾林、栖霞谷） */
+export const FISH_BIOME = { Plain: 0, Lake: 1, Peak: 2, Forest: 3, Valley: 4, Maple: 7 } as const;
 
 export interface FishDef {
     /** 鱼的 id = 素材 id（data/Materials），进背包按它计数 */
@@ -66,6 +71,8 @@ export interface FishDef {
     readonly phaseMul?: Readonly<Record<string, number>>;
     /** 天气（data/Weather 的 WeatherId）→ 权重倍数；不在表里 = 1 */
     readonly weatherMul?: Readonly<Record<string, number>>;
+    /** 只在这些天气能钓（不写 = 不限）。5.14 加：霞鳟要晴、冰鱼要雪（设计 10 §3.4 的条件列） */
+    readonly weathers?: readonly string[];
     /** 只在这些时段能钓（不写 = 不限） */
     readonly phases?: readonly string[];
     /** 要求满月 */
@@ -108,6 +115,38 @@ export const FISH: readonly FishDef[] = [
     },
 ];
 
+/**
+ * 阶段 5 四个区域的鱼（5.14，设计 10 §3.4）。不在 FISH 里，见文件头的说明。
+ * 条件列照设计原文；设计没给的（地貌权重、拉力条、小地名）按鲫鱼、溪鱼、月华鳞的量级取，见 docs/进度/5.14.md。
+ * - 湖鲤：明月湖，常见，条件"—"。
+ * - 银鱼：明月湖，清晨，少见。
+ * - 盲鱼：迷雾林地下河，常见，条件"—"。小地名取 world/Areas 的"古木林"（设计 08 §7 的"古木林地下河"锁点）。
+ * - 霞鳟：栖霞谷，晴，少见。
+ * - 冰鱼：苍龙岭雪线以上，雪，少见。小地名取 world/Areas 的"雪松坳"（设计 08 §9"雪线以上的松林"）。
+ */
+export const FISH_STAGE5: readonly FishDef[] = [
+    {
+        id: "lakeCarp", name: "湖鲤", biomes: { [FISH_BIOME.Lake]: 100 },
+        enabled: true, zone: 0.3, strength: 0.35, turnMin: 0.8, turnMax: 1.6,
+    },
+    {
+        id: "silverfish", name: "银鱼", biomes: { [FISH_BIOME.Lake]: 40 }, phases: ["dawn"],
+        enabled: true, zone: 0.24, strength: 0.45, turnMin: 0.5, turnMax: 1.2,
+    },
+    {
+        id: "blindFish", name: "盲鱼", biomes: { [FISH_BIOME.Forest]: 100 }, place: "古木林",
+        enabled: true, zone: 0.3, strength: 0.35, turnMin: 0.8, turnMax: 1.6,
+    },
+    {
+        id: "glowTrout", name: "霞鳟", biomes: { [FISH_BIOME.Valley]: 40 }, weathers: ["clear"],
+        enabled: true, zone: 0.24, strength: 0.45, turnMin: 0.5, turnMax: 1.2,
+    },
+    {
+        id: "iceFish", name: "冰鱼", biomes: { [FISH_BIOME.Peak]: 40 }, place: "雪松坳", weathers: ["snow"],
+        enabled: true, zone: 0.2, strength: 0.5, turnMin: 0.45, turnMax: 1.0,
+    },
+];
+
 /** 按 id 查鱼；没有返回 undefined */
 export function fishDef(id: string): FishDef | undefined {
     for (const f of FISH) if (f.id === id) return f;
@@ -128,6 +167,7 @@ export function fishAllowed(f: FishDef, env: FishEnv, all = false): boolean {
     if (!f.enabled && !all) return false;
     if ((f.biomes[env.biome] || 0) <= 0) return false;
     if (f.phases && f.phases.indexOf(env.phase) < 0) return false;
+    if (f.weathers && f.weathers.indexOf(env.weather) < 0) return false;
     if (f.fullMoon && !env.fullMoon) return false;
     if (f.place && f.place !== env.place) return false;
     return true;

@@ -32,7 +32,7 @@ export class CharacterUI extends CoreUI {
         { key: "windDmg", color: "#9fe8d8" }, { key: "fireDmg", color: "#ffb84a" },
         { key: "iceDmg", color: "#bfe8ff" }, { key: "thunderDmg", color: "#e6d24a" },
     ];
-    private static readonly SLOT_NAMES: readonly string[] = ["slotBow", "slotArmor", "slotTrinket1", "slotTrinket2"];
+    private static readonly SLOT_NAMES: readonly string[] = ["slotBow", "slotArmor", "slotAmulet", "slotRing"];
     private static readonly STATUS_OK = "#5CCB5F";
 
     private _tab: fgui.Controller;

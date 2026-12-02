@@ -286,7 +286,7 @@ test("平行光：5:00–19:00 太阳从东到西，光线 x 分量单调增加�
     assert.ok(st.b > st.r, "月光冷色");
 });
 
-test("DayNight 驱动灯光：平行光节点欧拉角和颜色随时间变；夜晚高画质建 12 米点光源跟随主角，白天关；中档不建", () => withFakeLaya(() => {
+test("DayNight 驱动灯光：平行光节点欧拉角和颜色随时间变；夜晚高、中画质建 12 米点光源跟随主角，白天关；低档不建", () => withFakeLaya(() => {
     const clock = new GameClock();
     clock.deserialize({ seconds: 12 * REAL_SECONDS_PER_HOUR });
     const dn = new DayNight(clock);
@@ -317,8 +317,16 @@ test("DayNight 驱动灯光：平行光节点欧拉角和颜色随时间变；�
         clock.skipToNext("noon");
         dn.update(0, 0, 0);
         assert.equal(glow.active, false, "白天关掉");
-        // 中档：夜晚不开柔光，环境光用 0.45
+        // 中档（手机默认）：夜晚也开柔光
         quality.set("mid");
+        clock.skipToNext("midnight");
+        dn.update(0, 0, 0);
+        assert.ok(glow.active && pl.intensity > 0, "中档也开柔光");
+        near(dn.lighting.ambientMul, 0.35, 1e-9);
+        clock.skipToNext("noon");
+        dn.update(0, 0, 0);
+        // 低档：夜晚不开柔光，环境光用 0.45
+        quality.set("low");
         clock.skipToNext("midnight");
         dn.update(0, 0, 0);
         assert.equal(glow.active, false);
@@ -326,7 +334,7 @@ test("DayNight 驱动灯光：平行光节点欧拉角和颜色随时间变；�
         const dn2 = new DayNight(clock), s2 = fakeScene();
         dn2.attachGlow(s2 as any);
         dn2.update(0, 0, 0);
-        assert.equal(s2.children.length, 0, "中档从不建点光源");
+        assert.equal(s2.children.length, 0, "低档从不建点光源");
     } finally { quality.reset(); dn.destroy(); }
 }));
 

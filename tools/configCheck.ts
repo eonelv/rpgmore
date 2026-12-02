@@ -100,7 +100,8 @@ register("掉落表 DROP_TABLES", () => {
 });
 
 // 物品表（data/Items.ts，任务 2.1）：品质系数和词条数随品质不减、主属性系数严格递增；模板 id 和键一致、部位存在、
-// 图标按 icon_<部位>_<两位序号> 命名且不重复；每个部位至少 2 个模板；主属性组合存在、基础值为正；开局模板存在
+// 图标按 icon_<部位>_<两位序号> 命名且不重复（计划修订 #116：沿用旧前缀的 trinket_* 图标也放行）；
+// 每个部位至少 1 个模板（计划修订 #116：原"至少 2 个"放宽，护身符、戒指各 1 个）；主属性组合存在、基础值为正；开局模板存在
 register("物品表 ITEMS", () => {
   const errs: string[] = [];
   let prev: (typeof QUALITIES)[keyof typeof QUALITIES] | undefined;
@@ -127,7 +128,7 @@ register("物品表 ITEMS", () => {
     if (sd.mainOptions.length === 0) errs.push(`部位 ${slot} 没有主属性组合`);
     for (const o of sd.mainOptions) if (!MAIN_OPTIONS[o]) errs.push(`部位 ${slot}：主属性组合 ${o} 不存在`);
     const n = Object.values(ITEM_TEMPLATES).filter((t) => t.slot === slot).length;
-    if (n < 2) errs.push(`部位 ${slot} 只有 ${n} 个模板，阶段 2 至少 2 个`);
+    if (n < 1) errs.push(`部位 ${slot} 没有模板`);
   }
   for (const [id, parts] of Object.entries(MAIN_OPTIONS))
     for (const p of parts) if (!(isFinite(p.base) && p.base > 0)) errs.push(`主属性组合 ${id}.${p.stat} 的基础值应为正数`);
@@ -136,7 +137,9 @@ register("物品表 ITEMS", () => {
     if (t.id !== id) errs.push(`模板 ${id}：id 字段是 "${t.id}"`);
     if (!t.name) errs.push(`模板 ${id}：缺少 name`);
     if (!SLOTS[t.slot]) errs.push(`模板 ${id}：部位 ${t.slot} 不存在`);
-    if (!(t.icon.indexOf(`icon_${t.slot}_`) === 0 && /^icon_[a-z]+_\d{2}$/.test(t.icon))) errs.push(`模板 ${id}：图标 ${t.icon} 不符合 icon_${t.slot}_<两位序号>`);
+    // 计划修订 #116：饰品拆分后铜戒、护身符沿用旧图标 icon_trinket_01/02（模板 id 也沿用，存档里用它），放行
+    const iconOk = t.icon.indexOf(`icon_${t.slot}_`) === 0 || (t.icon.indexOf("icon_trinket_") === 0 && (t.slot === "ring" || t.slot === "amulet"));
+    if (!(iconOk && /^icon_[a-z]+_\d{2}$/.test(t.icon))) errs.push(`模板 ${id}：图标 ${t.icon} 不符合 icon_${t.slot}_<两位序号>`);
     if (icons.has(t.icon)) errs.push(`模板 ${id}：图标 ${t.icon} 重复`);
     icons.add(t.icon);
   }

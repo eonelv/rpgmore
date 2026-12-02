@@ -11,7 +11,7 @@ import type { InputAction, InputBindings } from "../core/InputMap";
 
 /** 触屏按钮 id：右下角操作区（TOUCH_BUTTONS）和右上角小地图下方（TOP_RIGHT_BUTTONS）两组（位置和外观在 ui/TouchControls） */
 export type TouchButtonId = "attack" | "chop" | "dodge" | "potion" | "bag" | "character"
-    | "skill1" | "skill2" | "skill3" | "mount";
+    | "skill1" | "skill2" | "skill3" | "mount" | "element";
 
 /** 一个触屏按钮：按下触发的动作、按钮 id、按钮上的文字 */
 export interface TouchButtonDef {
@@ -31,23 +31,22 @@ export interface TouchButtonDef {
  * 触屏按钮表。顺序就是 TouchControls 创建按钮的顺序（决定叠放和点击检测的先后），和 0.6 之前一致
  */
 export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
-    // 攻击键接 charge（1.2，设计 19 §2.2）：点按 = 普攻，按住 0.3 秒以上 = 蓄力，松开发射。和 K 键的规则相同，见 game/actors/PlayerInput
+    // 攻击键接 charge（1.2，设计 19 §2.2）：点按 = 普攻，按住 0.3 秒以上 = 蓄力，松开发射。和 K 键的规则相同，见 game/actors/PlayerInput。
+    // 攻击键中心离右边、下边各 ATTACK_INSET（ui/TouchControls），和左边摇杆的静止位置左右对称
     { action: "charge", id: "attack", label: "攻击", dx: 0, dy: 0, r: 1 },
-    { action: "interact", id: "chop", label: "砍树", dx: -2.1, dy: 0.3, r: 0.62 },
-    // 坐骑（4.7）：召唤 / 下马。占原来 DEBUG"去山顶"键的位置（DEBUG 的去山顶、去远方两个触屏键已去掉，电脑上 H / G 键照旧）；
-    // 半径从 0.62R 缩到 0.55R，和翻滚键的命中圆之间从约 1 像素拉开到约 4 像素（tools/test/touchlayout.test.ts 按新按钮检查）
-    { action: "mount", id: "mount", label: "坐骑", dx: -1.75, dy: -1.6, r: 0.55 },
-    // 翻滚（1.2，批次 B 接线加入）：设计 19 §2.2 的草图放在攻击键下方，但攻击键离屏幕下边只有 1.5R、放不下，改放在砍树键和坐骑键左侧（计划修订 #61）
-    { action: "dodge", id: "dodge", label: "翻滚", dx: -2.9, dy: -0.85, r: 0.55 },
-    // 喝药（1.7）：放在坐骑键上方（1.7 时这里是去山顶、去远方两个 DEBUG 键）。和所有按钮的间隔 ≥ 0.31R，
-    // 向上离攻击键中心 3.55R，竖屏和横屏都在屏幕内（攻击键中心离下边 1.5R，屏幕短边 = 10R）
-    { action: "potion", id: "potion", label: "药", dx: -1.2, dy: -3.0, r: 0.55 },
-    // 技能键（3.5，设计 19 §2.2 草图：技1 在上、技2 居中、技3 在左下）。攻击键周围已经排满，三个键放在现有按钮外圈的空位，半径 0.45R。
-    // 用 tools/test/touchlayout.test.ts 的同一套检查逐格搜过：三种屏幕、DEBUG 底部 0 / 54 像素下，命中圆（1.15r）和所有按钮至少隔 4 像素，
-    // 不压小地图和状态区，都在屏幕内，而且在摇杆区（屏幕左 45%）之外。冷却遮罩由 FGUI 主界面（eone/game/module/mainhud/MainHudUI）画在这三个键上
-    { action: "skill1", id: "skill1", label: "技1", dx: -2.5, dy: -3.1, r: 0.45 },
-    { action: "skill2", id: "skill2", label: "技2", dx: -3.1, dy: -2.1, r: 0.45 },
-    { action: "skill3", id: "skill3", label: "技3", dx: -3.3, dy: 0.9, r: 0.45 },
+    // 攻击键左上方一圈弧（半径 2R，从左下到右上每隔 36.25°：190°、153.75°、117.5°、81.25°、45°）：翻滚、技1、技2、技3、喝药。
+    // 半径和角度按 tools/test/touchlayout.test.ts 的检查搜过：三种屏幕、DEBUG 底部 0 / 54 像素下，命中圆（1.15r）和所有按钮（含右上的背包、角色）至少隔 5 像素；
+    // 竖屏 DEBUG 底部 54 时任务栏和弧之间还放得下操作提示（tools/test/hint.test.ts）。弧再大或攻击键再往上，竖屏就放不下了
+    { action: "dodge", id: "dodge", label: "翻滚", dx: -1.97, dy: 0.35, r: 0.5 },
+    { action: "skill1", id: "skill1", label: "技1", dx: -1.79, dy: -0.88, r: 0.45 },
+    { action: "skill2", id: "skill2", label: "技2", dx: -0.92, dy: -1.77, r: 0.45 },
+    { action: "skill3", id: "skill3", label: "技3", dx: 0.3, dy: -1.98, r: 0.45 },
+    { action: "potion", id: "potion", label: "药", dx: 1.41, dy: -1.41, r: 0.5 },
+    // 坐骑（4.7）、砍树：屏幕底部一排（中心离下边 0.5R），在弧的左下方（元素键在同一排、攻击键右边）。竖屏（屏宽 = 10R）时坐骑键仍在摇杆区（左 45%）之外
+    { action: "mount", id: "mount", label: "坐骑", dx: -2.4, dy: 1.5, r: 0.4 },
+    { action: "interact", id: "chop", label: "砍树", dx: -1.3, dy: 1.5, r: 0.4 },
+    // 切换元素（Q 键，3.4）：无 → 风 → 火 → 无。和坐骑、砍树同一排，在攻击键右下角；按钮上显示当前元素的图标和名字（FGUI 主界面）
+    { action: "element", id: "element", label: "元素", dx: 1.1, dy: 1.5, r: 0.4 },
 ];
 
 /**
@@ -90,6 +89,7 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "map", keys: ["M"] },
         { action: "bag", keys: ["I"] },               // 背包面板（2.7a，设计 19 §2.1）
         { action: "character", keys: ["C"] },         // 角色面板（2.7a）
+        { action: "talent", keys: ["T"] },            // 天赋面板（5.5）
         { action: "menu", keys: ["ESCAPE"] },         // 菜单（设计 19 §2.1）。阶段 2 没有菜单：先关最上层的面板（2.7b，计划修订 #92 ②）
         { action: "debugFar", keys: ["G"] },          // DEBUG：去远方 / 去山顶，只有键盘（4.7 去掉了触屏键，位置给坐骑键）
         { action: "debugPeak", keys: ["H"] },

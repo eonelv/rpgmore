@@ -35,6 +35,7 @@ export const ACTION_HELP: readonly { action: InputAction; text: string }[] = [
     { action: "map", text: "切换小地图 / 大地图" },
     { action: "bag", text: "背包" },
     { action: "character", text: "角色（属性、装备、能力）" },
+    { action: "talent", text: "天赋（10 级起每级 1 点）" },
     { action: "menu", text: "关闭最上层的面板" },
 ];
 
@@ -88,6 +89,7 @@ export function touchKeyLines(): HelpLine[] {
         { text: `${label("dodge")}　翻滚` },
         { text: `${label("potion")}　喝药` },
         { text: `${label("mount")}　召唤坐骑 / 下马` },
+        { text: `${label("element")}　切换元素：无 → 风 → 火 → 无（按钮上显示当前元素）` },
         { text: `${label("skill1")} ${label("skill2")} ${label("skill3")}　技能` },
         { text: `${label("bag")}、${label("character")}（小地图下面）　背包、角色` },
     ];

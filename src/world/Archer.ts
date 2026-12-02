@@ -63,6 +63,10 @@ export const ARROW_LEN = 0.9;
 const ROLL_LEAN = 1.1, ROLL_CROUCH = 0.4, ROLL_THIGH = 1.0, ROLL_KNEE = 1.7;
 /** 满蓄时弓弦颤动的幅度（米）和频率（弧度/秒）（1.2） */
 const CHARGE_TREMBLE = 0.008, CHARGE_TREMBLE_FREQ = 60;
+/** 游泳姿势（5.1 占位）：身体沉进水里，胯高压到原来的这个比例 */
+const SWIM_CROUCH = 0.55;
+/** 攀爬姿势（5.1 占位）：躯干朝坡面前倾的角度（弧度） */
+const CLIMB_LEAN = 0.5;
 
 // ---------------- 建模工具 ----------------
 
@@ -805,6 +809,35 @@ export class ArcherModel {
         setSwing(this.qKneeL, lean * ROLL_KNEE, 0);
         this.shinL.transform.localRotation = this.qKneeL;
         this.shinR.transform.localRotation = this.qKneeL;
+    }
+
+    /**
+     * 游泳姿势（5.1）：占位。身体放低、随水波起伏，手臂像划水一样摆动，不举弓。
+     * moving = 这一帧在游动（有划水动作）。现在复用 pose 的走路动作把身体压低，等专门的游泳动画再细化。
+     */
+    poseSwim(dt: number, moving: boolean) {
+        this.pose(dt, moving, 0, 0, false);
+        this.vBody.y = HIP * SWIM_CROUCH;   // 身体沉进水里
+        this.body.transform.localPosition = this.vBody;
+    }
+
+    /**
+     * 攀爬姿势（5.1）：占位。身体贴向坡面（略前倾），四肢交替攀附，不举弓。
+     * climbing = 这一帧在往上爬（有攀附动作）。
+     */
+    poseClimb(dt: number, climbing: boolean) {
+        this.pose(dt, climbing, 0, 0, false);
+        setSwing(this.qRoll, CLIMB_LEAN, 0);   // 躯干朝坡面前倾
+        this.body.transform.localRotation = this.qRoll;
+        this.leaning = true;
+    }
+
+    /**
+     * 滑翔姿势（5.1）：占位。身体舒展，双臂张开（抓滑翔伞/御风），不举弓。
+     * 没有专门的滑翔伞模型，暂时借翻滚结束后的直立姿势，等美术资源再补。
+     */
+    poseGlide(dt: number) {
+        this.pose(dt, false, 0, 0, false);
     }
 
     /** 箭离弦的位置（模型自己的坐标系：x 向左右、y 向上、z 向前） */

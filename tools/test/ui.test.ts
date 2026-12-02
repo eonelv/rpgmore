@@ -288,7 +288,7 @@ test("InputMap.blocked：按住的动作、移动、轻点、转镜头都不穿�
 });
 
 test("PANEL_ACTIONS 只有开关面板和地图的动作", () => {
-    assert.deepEqual([...PANEL_ACTIONS].sort(), ["bag", "character", "map", "menu"]);
+    assert.deepEqual([...PANEL_ACTIONS].sort(), ["bag", "character", "map", "menu", "talent"]);
 });
 
 // ───────── 2.7b：InputMap 补测（计划修订 #92 ② ④ ⑦） ─────────

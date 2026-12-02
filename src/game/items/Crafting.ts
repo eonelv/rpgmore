@@ -11,7 +11,9 @@
  *   等级 = min(主角等级, 配方的 maxLevel)，至少 1。装备先生成（uid 由背包分配），再扣东西、放进背包。
  * - 消耗品（料理、药水）：存在这里自己的袋子里（每种上限 999），不进素材袋：素材袋的界面只列 data/Materials 的素材。
  *   效果（回血、增益）阶段 4 还没有，见 docs/进度/4.6.md。
- * - 存档（Persistent，saveKey "crafting"）：消耗品数量、装备制作序号。读档不调回调。
+ * - 配方解锁（5.20，计划修订 #115）：带 locked 的配方要先 learn(id) 才能做，没学会时 check 返回 "locked"
+ *   （在"配方存在"之后、"制作台等级"之前查）。不带 locked 的配方 known 永远为 true，行为不变。第一次学会时调 onLearned。
+ * - 存档（Persistent，saveKey "crafting"）：消耗品数量、装备制作序号、已学配方。读档不调回调。版本 1 的旧档读入后已学配方为空。
  *
  * 纯逻辑，不依赖 Laya；不发事件（onCrafted 由组装根转成事件）。只 import core、data、world/WorldConfig（种子）和同目录的 Item、ItemGen。
  */
@@ -59,9 +61,13 @@ export interface CraftingSave {
     items: Record<string, number>;
     /** 已经制作过的装备件数（下一次装备的随机流编号） */
     equipCrafts: number;
+    /** 5.20：已学会的配方 id（只有带 locked 的配方，排序后存）。v1 的存档没有这个字段 */
+    learned?: string[];
 }
 
-const FORMAT = 1;
+/** 版本 2（5.20）：加 learned。版本 1 读入时迁移为"一个都没学" */
+const FORMAT = 2;
+const FORMAT_V1 = 1;
 /** 装备制作序号的上限（读档截断；随机流编号用整数） */
 const EQUIP_CRAFTS_MAX = 2147483647;
 
@@ -77,8 +83,13 @@ export class Crafting implements Persistent<CraftingSave> {
     /** 制作成功之后（东西已扣、已产出）。item = 做出的装备（消耗品为 null）。组装根出提示、请求保存 */
     onCrafted: ((recipeId: string, item: ItemInstance | null) => void) | null = null;
 
+    /** 第一次学会一个配方之后（5.20）。组装根出提示"学会配方：…"、请求保存 */
+    onLearned: ((recipeId: string) => void) | null = null;
+
     private items: Record<string, number> = {};
     private _equipCrafts = 0;
+    /** 已学会的配方 id（只放带 locked 的配方） */
+    private learned = new Set<string>();
     private readonly seed: number;
 
     constructor(private readonly opts: CraftingOptions) {
@@ -112,6 +123,7 @@ export class Crafting implements Persistent<CraftingSave> {
     check(id: string): CraftResult {
         const def = recipe(id);
         if (!def) return "unknown";
+        if (def.locked && !this.learned.has(def.id)) return "locked";
         if (this.stationLevel(def.station) < def.stationLevel) return "station";
         for (const m of def.mats) if (this.have(m.id) < m.count) return "noMats";
         if (this.opts.wallet.gold < def.gold) return "noGold";
@@ -120,6 +132,25 @@ export class Crafting implements Persistent<CraftingSave> {
         else if (!consumableDef(o.id)) return "unknown";
         else if (this.consumableCount(o.id) + o.count > MATERIAL_STACK_MAX) return "stackFull";
         return "ok";
+    }
+
+    /** 会不会这个配方（5.20）：不带 locked 的配方永远 true；带 locked 的要先 learn；不存在的配方 false */
+    known(id: string): boolean {
+        const def = recipe(id);
+        if (!def) return false;
+        return !def.locked || this.learned.has(def.id);
+    }
+
+    /**
+     * 学会一个配方（5.20，任务奖励 QuestDef.recipe 接这里）。第一次学会返回 true 并调 onLearned；
+     * 已经学会、配方不存在、或配方本来不用学（不带 locked）返回 false，不调回调
+     */
+    learn(id: string): boolean {
+        const def = recipe(id);
+        if (!def || !def.locked || this.learned.has(def.id)) return false;
+        this.learned.add(def.id);
+        if (this.onLearned) this.onLearned(def.id);
+        return true;
     }
 
     /** 产出的装备等级：min(主角等级, 配方上限)，至少 1 */
@@ -190,14 +221,20 @@ export class Crafting implements Persistent<CraftingSave> {
     serialize(): CraftingSave {
         const items: Record<string, number> = {};
         for (const k of Object.keys(this.items).sort()) items[k] = this.items[k];
-        return { v: FORMAT, items, equipCrafts: this._equipCrafts };
+        const learned = Array.from(this.learned).sort();
+        return { v: FORMAT, items, equipCrafts: this._equipCrafts, learned };
     }
 
-    /** 读档。undefined 或格式不对：空袋子、序号 0。数量截到 999，坏项丢弃（不认识的消耗品 id 保留，以后的表可能有） */
+    /**
+     * 读档。undefined 或格式不对：空袋子、序号 0、一个配方都没学。数量截到 999，坏项丢弃（不认识的消耗品 id 保留，以后的表可能有）。
+     * 版本 1（5.20 之前）：消耗品和序号照旧读，已学配方为空。
+     * 已学配方：不是数组时当空；不是字符串、不认识的配方 id、不带 locked 的配方 id 丢掉（不用学的配方不存）
+     */
     deserialize(data: CraftingSave | undefined): void {
         this.items = {};
         this._equipCrafts = 0;
-        if (!data || typeof data !== "object" || data.v !== FORMAT) return;
+        this.learned = new Set<string>();
+        if (!data || typeof data !== "object" || (data.v !== FORMAT && data.v !== FORMAT_V1)) return;
         const m = data.items;
         if (m && typeof m === "object" && !Array.isArray(m)) {
             for (const id of Object.keys(m)) {
@@ -206,11 +243,19 @@ export class Crafting implements Persistent<CraftingSave> {
             }
         }
         this._equipCrafts = Math.min(EQUIP_CRAFTS_MAX, posInt(data.equipCrafts));
+        const l = data.v === FORMAT ? data.learned : undefined;
+        if (Array.isArray(l)) {
+            for (const id of l) {
+                if (typeof id !== "string") continue;
+                const def = recipe(id);
+                if (def && def.locked) this.learned.add(def.id);
+            }
+        }
     }
 
     /** DEBUG 读数 */
     describe(): string {
         const kinds = Object.keys(this.items).length;
-        return `装备已制作 ${this._equipCrafts} 件 消耗品 ${kinds} 种`;
+        return `装备已制作 ${this._equipCrafts} 件 消耗品 ${kinds} 种 已学配方 ${this.learned.size} 个`;
     }
 }

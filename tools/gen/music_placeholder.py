@@ -1,7 +1,7 @@
-"""音乐占位：程序合成 S4 需求单 M1–M5 的 5 首循环曲，输出 MP3。
+"""音乐占位：程序合成 S4 需求单 M1–M5 的 5 首、S5 需求单 M1–M4 的 4 首（任务 5.19）循环曲，输出 MP3。
 
 用法（在任意目录都可以）：
-    C:/Python312/python tools/gen/music_placeholder.py            # 全部 5 首
+    C:/Python312/python tools/gen/music_placeholder.py            # 全部 9 首
     C:/Python312/python tools/gen/music_placeholder.py bgm_home   # 只出一首
 
 依赖：numpy、lameenc（pip install numpy lameenc）。不需要 ffmpeg。
@@ -9,7 +9,7 @@
 输出：assets/resources/audio/music/<名>.mp3（立体声，44.1 kHz，192 kbps CBR），和 src/data/Audio.ts 的 MUSIC_LIST 一一对应。
 
 这些是占位，不是最终音乐：加法合成的拨弦、笛子、胡琴、唢呐和鼓，五声音阶随机旋律（固定种子）。
-配器、BPM、情绪按 docs/素材需求/S4-世界会变.md §8 的 M1–M5。正式音乐覆盖同名文件以后不要再运行本脚本。
+配器、BPM、情绪按 docs/素材需求/S4-世界会变.md §8 的 M1–M5 和 S5-素材S5.md §3 的 M1–M4（S5 加了编钟音色 bell）。正式音乐覆盖同名文件以后不要再运行本脚本。
 
 无缝循环：每首是整小节，音符超出结尾的尾音加回开头，混响用循环卷积，所以 PCM 首尾相接没有缝。
 MP3 编码器会在开头补几十毫秒的空白，循环时可能听到一个很小的缝（S3 §6 第 6 条）。
@@ -429,12 +429,132 @@ def m5_home() -> np.ndarray:
     return master(tr.render(0.14))
 
 
+# ───────────────────────── S5 第二批区域曲（任务 5.19，docs/素材需求/S5-素材S5.md §3 M1–M4） ─────────────────────────
+# 只新增函数，上面 5 首的参数和种子不变（重跑输出逐字节相同）。
+# 新乐器用现有音色近似：古琴 = 低亮度长衰减的 pluck；箫、埙 = 气声更重的 flute（埙再降八度）；
+# 编钟用下面的 bell（非谐泛音的金属钟声）。
+
+def bell(freq: float, dur: float) -> np.ndarray:
+    """编钟：非谐泛音（钟的 1、2.76、5.4、8.93 倍），长衰减，高泛音衰减更快"""
+    length = min(TAIL, max(dur, 0.5) + 2.5)
+    t = _t(length)
+    y = np.zeros_like(t)
+    for ratio, amp, dec in ((1.0, 1.0, 1.6), (2.76, 0.5, 0.9), (5.4, 0.25, 0.45), (8.93, 0.12, 0.25)):
+        f = freq * ratio
+        if f > SR / 2.2:
+            break
+        y += amp * np.sin(2 * np.pi * f * t) * np.exp(-t / dec)
+    return y * np.minimum(1, t / 0.002) * 0.4
+
+
+def s5m1_mingyue() -> np.ndarray:
+    """S5 M1 明月湖：72 BPM，古琴主奏，箫轻和，古筝泛音；空灵宁静"""
+    tr = Track(72, 36, seed=611)
+    root = 67  # G 宫
+    mel = scale_notes(root, GONG, 55, 79)      # 古琴在中低音区
+    hi = scale_notes(root, GONG, 74, 98)
+    progs = {"A": [67, 64, 60, 62], "B": [60, 62, 64, 67], "C": [64, 60, 62, 67]}
+    form = ["A", "B", "A", "C", "B", "A", "C", "A", "B"]
+    for i, sec in enumerate(form):
+        bar = i * 4
+        roots = progs[sec]
+        lead = phrase(tr.rng, mel, roots, 5, 67 if sec != "B" else 62, density=0.5)
+        place(tr, lead, bar * 4, lambda f, d: pluck(f, d, 0.6, 2.2), "guqin", -0.1, 0.8)
+        if i % 2 == 1:
+            line = phrase(tr.rng, hi, roots, 3, 79, density=0.5)
+            place(tr, [(p, d, m) for p, d, m in line if d >= 1], bar * 4,
+                  lambda f, d: flute(f, d, tr.rng, breath=0.2), "xiao", 0.3, 0.4, transpose=-12)
+        for b, r in enumerate(roots):  # 水滴般的高音泛音：每小节两下
+            pos = (bar + b) * 4
+            tones = [m for m in hi if (m - r) % 12 in (0, 7)]
+            for k, beat in enumerate((1.5, 3.0)):
+                tr.add("harm", 0.45 if k else -0.45, pos + beat, pluck(mtof(tones[(i + b + k) % len(tones)]), 0.3, 0.3, 1.4), 0.18)
+        progression_bass(tr, [r - 24 for r in roots], bar, "bass", 0.0, 0.35, pattern="whole")
+    return master(tr.render(0.12))
+
+
+def s5m2_miwu() -> np.ndarray:
+    """S5 M2 迷雾林：84 BPM，埙主奏，低音阮持续音，零星木鱼；神秘幽深"""
+    tr = Track(84, 40, seed=622)
+    root = 57  # A 羽
+    mel = scale_notes(root, YU, 69, 88)        # 写在高八度，演奏降八度（埙）
+    progs = {"A": [57, 57, 55, 52], "B": [53, 55, 57, 57], "C": [52, 53, 55, 57]}
+    form = ["A", "A", "B", "C", "A", "B", "C", "B", "A", "A"]
+    for i, sec in enumerate(form):
+        bar = i * 4
+        roots = progs[sec]
+        if i not in (0, 5):  # 两句只有持续音，留出雾气感
+            lead = phrase(tr.rng, mel, roots, 4, 69 if sec != "B" else 64, density=0.5)
+            place(tr, lead, bar * 4, lambda f, d: flute(f, d, tr.rng, breath=0.28), "xun", 0.05, 0.85, transpose=-12)
+        for b, r in enumerate(roots):
+            pos = (bar + b) * 4
+            tr.add("drone", -0.2, pos, pluck(mtof(r - 12), 4 * tr.beat, 0.4, 2.0), 0.4)
+            tr.add("drone5", 0.2, pos + 2, pluck(mtof(r - 5), 2 * tr.beat, 0.35, 1.5), 0.2)
+            for k, (beat, g) in enumerate(((0.0, 0.3), (2.5, 0.2))):
+                if (bar + b + k) % 3 != 2:  # 零星：跳掉一部分
+                    tr.add("block", 0.35, pos + beat, drum("block", tr.rng), g)
+    return master(tr.render(0.14))
+
+
+def s5m3_qixia() -> np.ndarray:
+    """S5 M3 栖霞谷：76 BPM，箫主奏，古筝拨弦，远处风铃；悠远祥和"""
+    tr = Track(76, 38, seed=633)
+    root = 65  # F 宫
+    mel = scale_notes(root, GONG, 72, 93)      # 箫：写高八度，演奏降八度
+    acc = scale_notes(root, GONG, 53, 84)
+    chime = scale_notes(root, GONG, 89, 101)
+    progs = {"A": [65, 62, 70, 72], "B": [70, 72, 65, 69], "C": [62, 70, 72, 65]}
+    form = ["A", "B", "A", "C", "B", "C", "A", "B", "A"]
+    for i, sec in enumerate(form):
+        bar = i * 4
+        roots = progs[sec]
+        lead = phrase(tr.rng, mel, roots, 5, 77 if sec != "B" else 72, density=0.5)
+        place(tr, lead, bar * 4, lambda f, d: flute(f, d, tr.rng, breath=0.18), "xiao", 0.1, 0.85, transpose=-12)
+        arpeggio(tr, roots, bar, acc, "guzheng", -0.35, 0.22, step=1.0, bright=0.85, decay=1.4)
+        progression_bass(tr, [r - 24 for r in roots], bar, "bass", 0.0, 0.35, pattern="whole")
+        for b in range(4):  # 远处风铃：每两小节两三下高音
+            if (bar + b) % 2 == 0:
+                pos = (bar + b) * 4
+                for k in range(3):
+                    tr.add("chime", 0.5 - 0.3 * k, pos + 0.5 + k * 0.75, bell(mtof(chime[(i + b + k) % len(chime)]), 0.3), 0.08)
+    return master(tr.render(0.13))
+
+
+def s5m4_canglong() -> np.ndarray:
+    """S5 M4 苍龙岭：88 BPM，编钟主奏，低音弦乐，大鼓轻衬；雄浑肃穆"""
+    tr = Track(88, 44, seed=644)
+    root = 62  # D 宫（编钟主奏用宫调，雄浑）
+    mel = scale_notes(root, GONG, 62, 86)
+    progs = {"A": [62, 57, 55, 62], "B": [55, 57, 59, 62], "C": [59, 55, 57, 62]}
+    form = ["A", "A", "B", "C", "A", "B", "A", "C", "B", "C", "A"]
+    for i, sec in enumerate(form):
+        bar = i * 4
+        roots = progs[sec]
+        lead = phrase(tr.rng, mel, roots, 5, 74 if sec != "B" else 69, density=0.5)
+        place(tr, lead, bar * 4, bell, "bianzhong", 0.0, 0.7)
+        for b, r in enumerate(roots):
+            pos = (bar + b) * 4
+            for m in (r - 24, r - 17, r - 12):  # 低音弦乐铺底
+                tr.add("lowstr", -0.25, pos, pad(mtof(m), 4 * tr.beat), 1.0)
+            tr.add("drum", 0.15, pos, drum("big", tr.rng), 0.55)
+            if b % 2 == 1:
+                tr.add("drum", 0.15, pos + 2.5, drum("big", tr.rng), 0.35)
+        if i % 4 == 0:
+            tr.add("cym", 0.1, bar * 4, drum("cym", tr.rng), 0.25)
+    return master(tr.render(0.12))
+
+
 TRACKS = {
     "bgm_changfeng": m1_changfeng,
     "bgm_chifeng": m2_chifeng,
     "bgm_combat_layer": m3_combat_layer,
     "bgm_boss_region": m4_boss_region,
     "bgm_home": m5_home,
+    # S5（任务 5.19）
+    "bgm_mingyue": s5m1_mingyue,
+    "bgm_miwu": s5m2_miwu,
+    "bgm_qixia": s5m3_qixia,
+    "bgm_canglong": s5m4_canglong,
 }
 
 

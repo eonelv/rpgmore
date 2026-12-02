@@ -7,7 +7,7 @@ import { SeededRng } from "../../src/core/Rng.ts";
 import { baseAtk, baseDef, baseHp } from "../../src/data/Balance.ts";
 import {
     ENHANCE_AFFIX_BOOST, ENHANCE_MAIN_PER_LEVEL, ENHANCE_MAX, ITEM_TEMPLATES, MAIN_OPTIONS, QUALITIES, QUALITY_ORDER,
-    Quality, SLOTS, STARTER_TEMPLATES, enhanceBoostCount,
+    Quality, SLOTS, SLOT_IDS, STARTER_TEMPLATES, enhanceBoostCount,
 } from "../../src/data/Items.ts";
 import {
     PLAY_AFFIXES, STAT_AFFIXES, affixLevelMul, affixRange, playAffixPool, statAffixPool,
@@ -34,17 +34,19 @@ test("品质表：系数、词条数、颜色（设计 03 §3、设计 22 §2.4�
     assert.deepEqual(QUALITY_ORDER.map((q) => QUALITIES[q].color), ["#E6E6E6", "#5CCB5F", "#4AA3FF", "#B36BFF", "#FF9A2E"]);
 });
 
-test("部位：饰品 2 个槽、主属性三选一；强化 4%/级、上限 +15、+5/+10/+15 提升 50%（设计 03 §2、§5）", () => {
-    assert.equal(SLOTS.trinket.equipSlots, 2);
-    assert.equal(SLOTS.bow.equipSlots, 1);
-    assert.deepEqual([...SLOTS.trinket.mainOptions].sort(), ["critDmg", "critRate", "mastery"]);
+test("部位：武器、衣服、护身符、戒指各 1 个槽，护身符和戒指主属性三选一；强化 4%/级、上限 +15、+5/+10/+15 提升 50%（设计 03 §2、§5）", () => {
+    assert.deepEqual([...SLOT_IDS], ["bow", "armor", "amulet", "ring"]);
+    assert.deepEqual(SLOT_IDS.map((s) => SLOTS[s].name), ["武器", "衣服", "护身符", "戒指"]);
+    for (const s of SLOT_IDS) assert.equal(SLOTS[s].equipSlots, 1, s);
+    assert.deepEqual([...SLOTS.amulet.mainOptions].sort(), ["critDmg", "critRate", "mastery"]);
+    assert.deepEqual([...SLOTS.ring.mainOptions].sort(), ["critDmg", "critRate", "mastery"]);
     assert.equal(ENHANCE_MAIN_PER_LEVEL, 0.04);
     assert.equal(ENHANCE_MAX, 15);
     assert.equal(ENHANCE_AFFIX_BOOST, 0.5);
     assert.deepEqual([0, 4, 5, 9, 10, 14, 15].map(enhanceBoostCount), [0, 0, 1, 1, 2, 2, 3]);
-    for (const s of ["bow", "armor", "trinket"]) {
+    for (const s of SLOT_IDS) {
         const n = Object.values(ITEM_TEMPLATES).filter((t) => t.slot === s).length;
-        assert.ok(n >= 2, `${s} 只有 ${n} 个模板`);
+        assert.ok(n >= (s === "amulet" || s === "ring" ? 1 : 2), `${s} 只有 ${n} 个模板`);
     }
     assert.equal(ITEM_TEMPLATES.bow_hunter.icon, "icon_bow_01");
     assert.deepEqual([...STARTER_TEMPLATES].map((id) => ITEM_TEMPLATES[id].slot), ["bow", "armor"]);
@@ -78,15 +80,18 @@ test("词条等级缩放 k(L) = 0.25 + 0.75 × (L−1)/59，截断到 [0.25, 1]"
     assert.deepEqual(affixRange(STAT_AFFIXES.mastery, 1), [8, 20]);
 });
 
-test("词条池：主属性已有的属性不出；攻速只在弓和饰品，移速只在衣服和饰品", () => {
+test("词条池：主属性已有的属性不出；攻速只在武器和护身符、戒指，移速只在衣服和护身符、戒指", () => {
     const bow = statAffixPool("bow", ["atk"]);
     assert.ok(bow.indexOf("atkPct") < 0);
     assert.ok(bow.indexOf("attackSpeed") >= 0 && bow.indexOf("moveSpeed") < 0);
     const armor = statAffixPool("armor", ["hp", "def"]);
     assert.ok(armor.indexOf("hpPct") < 0 && armor.indexOf("defPct") < 0 && armor.indexOf("atkPct") >= 0);
     assert.ok(armor.indexOf("moveSpeed") >= 0 && armor.indexOf("attackSpeed") < 0);
-    const crit = statAffixPool("trinket", ["critRate"]);
-    assert.ok(crit.indexOf("critRate") < 0 && crit.indexOf("critDmg") >= 0);
+    for (const s of ["amulet", "ring"] as const) {
+        const crit = statAffixPool(s, ["critRate"]);
+        assert.ok(crit.indexOf("critRate") < 0 && crit.indexOf("critDmg") >= 0, s);
+        assert.ok(crit.indexOf("attackSpeed") >= 0 && crit.indexOf("moveSpeed") >= 0, s);
+    }
     assert.ok(playAffixPool("bow").indexOf("triShot") >= 0 && playAffixPool("armor").indexOf("triShot") < 0);
 });
 
@@ -117,7 +122,7 @@ test("主属性（取整）：衣服生命 64 × g(L)，防御 0.65 × 18 × L�
 
 test("主属性：饰品三选一 4% / 10% / 40，不随等级（2.1 定），乘品质和强化", () => {
     const t = (o: "critRate" | "critDmg" | "mastery", p: Partial<ItemInstance> = {}) =>
-        itemMainStat(mk({ templateId: "trinket_ring", slot: "trinket", mainOption: o, ...p }));
+        itemMainStat(mk({ templateId: "trinket_ring", slot: "ring", mainOption: o, ...p }));
     near(t("critRate").critRate, 0.04, 1e-12);
     near(t("critDmg").critDmg, 0.10, 1e-12);
     near(t("mastery").mastery, 40, 1e-12);
@@ -158,7 +163,7 @@ test("itemAffixTotals：按属性键相加，含强化提升 50%（提升后取�
     const items = [
         mk({ quality: "blue", affixes: [{ id: "critRate", value: 0.03, boosts: 1 }, { id: "fireDmg", value: 0.1, boosts: 0 }], enhance: 5 }),
         mk({ uid: 2, templateId: "armor_cloth", slot: "armor", mainOption: "hpDef", quality: "green", affixes: [{ id: "atkPct", value: 0.08, boosts: 0 }] }),
-        mk({ uid: 3, templateId: "trinket_ring", slot: "trinket", mainOption: "critDmg", quality: "green", affixes: [{ id: "critRate", value: 0.02, boosts: 0 }] }),
+        mk({ uid: 3, templateId: "trinket_ring", slot: "ring", mainOption: "critDmg", quality: "green", affixes: [{ id: "critRate", value: 0.02, boosts: 0 }] }),
     ];
     const t = itemAffixTotals(items);
     near(t.critRate, 0.05 + 0.02, 1e-12);   // 3% × 1.5 = 4.5% → 5%，再加 2%
@@ -187,7 +192,7 @@ test("生成：词条数按品质（数值 0/1/2/2/2，玩法 0/0/0/1/1）", () 
     }
 });
 
-test("生成 1 万次：词条在范围内、不重复、在部位词条池里；部位和模板一致；三个部位和三种饰品主属性都出现", () => {
+test("生成 1 万次：词条在范围内、不重复、在部位词条池里；部位和模板一致；四个部位和三种饰品主属性都出现", () => {
     const rng = new SeededRng(2026, 7);
     const slots = new Set<string>(), opts = new Set<string>(), seen = new Set<string>();
     for (let i = 0; i < 10000; i++) {
@@ -196,7 +201,7 @@ test("生成 1 万次：词条在范围内、不重复、在部位词条池里�
         assert.equal(ITEM_TEMPLATES[it.templateId].slot, it.slot);
         assert.ok(SLOTS[it.slot].mainOptions.indexOf(it.mainOption) >= 0);
         slots.add(it.slot);
-        if (it.slot === "trinket") opts.add(it.mainOption);
+        if (it.slot === "amulet" || it.slot === "ring") opts.add(it.mainOption);
         const pool = statAffixPool(it.slot, MAIN_OPTIONS[it.mainOption].map((p) => p.stat));
         const ids = new Set<string>();
         for (const a of it.affixes) {
@@ -213,7 +218,7 @@ test("生成 1 万次：词条在范围内、不重复、在部位词条池里�
         // 60 级以上的范围和 60 级相同
         if (level >= 60) for (const a of it.affixes) assert.ok(a.value <= STAT_AFFIXES[a.id].max + 1e-12);
     }
-    assert.equal(slots.size, 3);
+    assert.equal(slots.size, 4);
     assert.equal(opts.size, 3);
     assert.equal(seen.size, Object.keys(STAT_AFFIXES).length, "每种数值词条都应能出现");
 });

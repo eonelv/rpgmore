@@ -148,8 +148,9 @@ export const TUTORIALS: readonly TutorialDef[] = [
         touch: "首领战：血条上的刻度是换阶段的地方，看到红圈就翻滚", button: null, action: null },
     // 35:00 风箭 → 回访（文字由 revisitText 按锁点数量和名字生成，pc / touch 是没有可去的锁点时的兜底）
     { id: "revisit", trigger: "revisit", level: "major", pc: "有新的地方可以去了", touch: "有新的地方可以去了", button: null, action: null },
-    // 35:00 元素切换（手机上阶段 3 没有切换元素的按钮，不出）
-    { id: "element", trigger: "revisit", level: "op", pc: "按 Q 切换到风箭，射风车能放下吊篮", touch: null, button: null, action: "element", skipIfKnown: true },
+    // 35:00 元素切换（手机高亮右下角的元素键）
+    { id: "element", trigger: "revisit", level: "op", pc: "按 Q 切换到风箭，射风车能放下吊篮", touch: "点元素键切换到风箭，射风车能放下吊篮",
+        button: "element", action: "element", skipIfKnown: true },
     // §4 死亡
     { id: "death", trigger: "death", level: "event", pc: "掉落的金币留在倒下的地方，10 分钟内回去就能拾回",
         touch: "掉落的金币留在倒下的地方，10 分钟内回去就能拾回", button: null, action: null },

@@ -10,9 +10,11 @@
  *   金币 4.6 定（设计没给）：白 200、绿 600、蓝 1500。
  * - 料理（营火）：烤鱼、草药汤照设计 10 §4.2。设计 10 §3.4 把料理算作"药水的一种"，料理和药水都是消耗品（CONSUMABLES）。
  * - 药水（药炉）：解毒药、解暑茶、灵息药、雷系增伤药照设计 10 §4.2；药炉阶段 4 没有，面板里显示为锁定。
- *   它们的素材大多还不在 data/Materials（其他区域的素材由后续任务补），先用 PENDING_MATERIALS 给名字；
- *   补素材表时用这里的 id（芦根、霞草、雪莲、银矿沿用 tools/gen/ui_placeholder.py 已提议的 id）。
- * - 毒箭药（四域素材，"毒腺 ×2 或 蝎毒 ×2"）、御寒裘、鞍具、避瘴香囊、沙漠头巾（能力和坐骑装备）、小船、橙装不在本表，见 docs/进度/4.6.md。
+ *   素材还没进 data/Materials 的用 PENDING_MATERIALS 给名字；补进素材表后从那里删掉。
+ *   5.14 把芦根、霞草、萤芝、雪莲、银矿补进了素材表，已从 PENDING_MATERIALS 删掉。
+ * - 5.14 加了御寒裘（设计 10 §4.2，做出授予 coldResist）。四区鱼的料理等普通鱼进素材表后再加。
+ *   御寒裘·极、毒箭药、鞍具、避瘴香囊、沙漠头巾、小船、橙装不在本表，见 docs/进度/4.6.md、docs/进度/5.14.md。
+ * - 5.20：配方可以标 locked（要先学会，Crafting.learn），learnFrom 写从哪学。阶段 5 只有御寒裘带 locked。
  * - 结果码和提示文字也放在这里，ui 不 import game 也能显示。
  *
  * 纯数据 + 纯函数，不依赖 Laya；只 import data/。
@@ -67,13 +69,7 @@ export const ANY_FISH_NAME = "任意鱼";
  */
 export const PENDING_MATERIALS: Readonly<Record<string, string>> = {
     poisonHerb: "毒草",
-    reedRoot: "芦根",
     seabuckthorn: "沙棘",
-    glowGrass: "霞草",
-    glowcap: "萤芝",
-    snowLotus: "雪莲",
-    thunderCrystal: "雷晶",
-    silver: "银矿",
 };
 
 /** 一项素材消耗：素材 id 或 ANY_FISH */
@@ -114,6 +110,10 @@ export const CONSUMABLES: Readonly<Record<string, ConsumableDef>> = {
     potion_coolTea: { id: "potion_coolTea", name: "解暑茶", desc: "免疫酷热 10 分钟" },
     potion_spirit: { id: "potion_spirit", name: "灵息药", desc: "灵息上限 +50，10 分钟" },
     potion_thunderDmg: { id: "potion_thunderDmg", name: "雷系增伤药", desc: "雷伤 +20%，10 分钟" },
+    // 5.14：御寒裘（设计 10 §4.2）。做出后授予 coldResist（配方的 grants 字段），这里的消耗品只是产出的占位。
+    // 四区鱼的料理（鱼汤、夜视汤、霞光汤、寒冰汤）不在本任务：它们的素材是普通鱼，现在只登记在 data/Fish，
+    // 还没进 MATERIALS（见 Materials.ts 的说明），接线把普通鱼补进素材表后再加这些料理配方，见 docs/进度/5.14.md
+    coldCoat: { id: "coldCoat", name: "御寒裘", desc: "御寒 1 级" },
 };
 
 /** 按 id 取消耗品；不存在返回 null */
@@ -143,6 +143,18 @@ export interface RecipeDef {
     /** 金币（设计没给的为 0） */
     readonly gold: number;
     readonly output: RecipeOutput;
+    /**
+     * 做出后授予的能力 id（data/Abilities 的 ABILITY_BITS 的键）。不写 = 不授予。
+     * 5.14 加：御寒裘授予 coldResist。谁来调用见 docs/进度/5.14.md 集成说明
+     */
+    readonly grants?: string;
+    /**
+     * 5.20（计划修订 #115）：true = 要先学会才能做（Crafting.learn）。不写 = 一开始就会，行为和以前一样。
+     * 阶段 5 只有御寒裘带它（任务 cross6 完成时教会）
+     */
+    readonly locked?: boolean;
+    /** 5.20：锁定时面板上写从哪学（不写时显示 craftText("locked")） */
+    readonly learnFrom?: string;
 }
 
 /** 装备配方的金币（4.6 定，设计 10、16 没给）：按品质 */
@@ -184,6 +196,12 @@ export const RECIPES: readonly RecipeDef[] = [
     brew("coolTea", "furnace", "potion_coolTea", [{ id: "seabuckthorn", count: 2 }, { id: "glowGrass", count: 1 }]),
     brew("spiritPotion", "furnace", "potion_spirit", [{ id: "glowcap", count: 1 }, { id: "snowLotus", count: 2 }]),
     brew("thunderPotion", "furnace", "potion_thunderDmg", [{ id: "thunderCrystal", count: 1 }, { id: "silver", count: 2 }]),
+    // 5.14：御寒裘（设计 10 §4.2）。产出是消耗品占位（没有装备模板），做出后按 grants 授予御寒 1 级
+    // 5.20：要先学会（任务"御寒的方子" cross6 教会，计划修订 #115）
+    { id: "coldCoat", station: "workshop", stationLevel: 1, gold: 0, grants: "coldResist",
+        locked: true, learnFrom: "龙脊驿老裁缝传授",
+        mats: [{ id: "snowWolfHide", count: 6 }, { id: "wolfHide", count: 10 }, { id: "silver", count: 5 }],
+        output: { kind: "consumable", id: "coldCoat", count: 1 } },
 ];
 
 /** 按 id 取配方；不存在返回 null */
@@ -222,9 +240,12 @@ export const CRAFT_SALT = 460101;
 
 /**
  * 制作的结果：ok；unknown 没有这个配方；station 制作台没有或等级不够；noMats 素材不够；noGold 金币不够；
- * bagFull 背包装备格满了（装备）；stackFull 这种消耗品已经放满 999 个
+ * bagFull 背包装备格满了（装备）；stackFull 这种消耗品已经放满 999 个；locked 配方要先学会（5.20）
  */
-export type CraftResult = "ok" | "unknown" | "station" | "noMats" | "noGold" | "bagFull" | "stackFull";
+export type CraftResult = "ok" | "unknown" | "station" | "noMats" | "noGold" | "bagFull" | "stackFull" | "locked";
+
+/** 5.20：没学会的配方在制作面板上的按钮文字 */
+export const RECIPE_LOCKED_BUTTON = "未学会";
 
 /** 结果提示。r = station 时用 def 说明缺哪个制作台 */
 export function craftText(r: CraftResult, def: RecipeDef | null = null): string {
@@ -244,5 +265,6 @@ export function craftText(r: CraftResult, def: RecipeDef | null = null): string 
         case "noGold": return "金币不够";
         case "bagFull": return "背包满了";
         case "stackFull": return "这种东西已经放满了（上限 999）";
+        case "locked": return "还没学会这个配方";
     }
 }

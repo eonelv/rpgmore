@@ -65,6 +65,13 @@ import { Stats, monsterStats, playerStats } from "../combat/Stats";
 import type { MonsterTier } from "../../data/Balance";
 import { MonsterModel, createMonsterModel, makeMat } from "../../world/MonsterModels";
 import { Monster } from "./Monster";
+import {
+    EliteController, absorbShield, applyStatic, blinkTarget, elementPassesImmunity, pickAffixes,
+} from "./EliteAffixes";
+import {
+    MIRROR_COUNT, MIRROR_HP, MIRROR_SPAWN_RADIUS, POISON_DURATION, POISON_RADIUS,
+    POISON_TICK_DMG_MUL, POISON_TICK_INTERVAL, SUMMON_MAX_ALIVE, SUMMON_SPAWN_RADIUS,
+} from "../../data/EliteAffixes";
 import { ChunkSpawnGate } from "./MonsterBrain";
 import { ChaseDirector, MonsterPlayerState } from "./MonsterControl";
 import { SpawnTimers } from "./SpawnTimers";
@@ -121,6 +128,18 @@ interface PlannedSpawn {
     elite: boolean;
 }
 
+/** 毒云（5.4）：毒云词缀的精英死后留下的区域，没有场景特效，只按区域结算伤害（见集成说明） */
+interface PoisonCloud {
+    x: number;
+    z: number;
+    /** 每跳伤害（点） */
+    tickDmg: number;
+    /** 离下一次跳伤还有多久（秒） */
+    tickLeft: number;
+    /** 还剩多久（秒） */
+    left: number;
+}
+
 /**
  * 怪物随块生成/回收：
  * - 场景里摆放的刷怪点（SpawnPoint 组件）：中心所在的块加载时生成
@@ -167,6 +186,11 @@ export class MonsterManager implements TargetSource {
     /** 扑咬咬中主角时调用，dmg 是 Damage.calc 算好的伤害（组装根接到 Player.hurt）。from 是怪物位置的活引用，接收方要保存时先复制 */
     hurtPlayer: ((dmg: number, from: Vec2) => void) | null = null;
     /**
+     * 这只怪身上有没有燃烧（5.4，再生词缀被燃烧阻止，设计 09 §4）。组装根接到 game/combat/Status 的查询（见集成说明）。
+     * 不设时按"没有燃烧"处理（再生照常回血）
+     */
+    burning: ((id: number) => boolean) | null = null;
+    /**
      * 怪物开始攻击前摇时调用，timeToHit 是距离命中的秒数：扑咬 = 前摇；投石 = 前摇 + 按当前距离估算的石头飞行时间（计划修订 #62，1.10a）。
      * 组装根接到主角的 incomingHit（极限闪避，设计 01 §5；批次 B 接线）
      */
@@ -198,6 +222,18 @@ export class MonsterManager implements TargetSource {
      */
     private generations = new Map<string, number>();
     private tmpTarget: Vec2 = { x: 0, z: 0 };
+    /** 精英词缀（5.4）：按怪物 id 记它的周期效果（狂暴、护盾、再生、闪现、召唤）。只有精英才有，普通怪不进这个表 */
+    private elites_ = new Map<number, EliteController>();
+    /** 召唤物（5.4）：召唤词缀召出来的普通怪和镜像。不进复活计时，所在块卸载时随块回收 */
+    private summons = new Set<Monster>();
+    /** 每只精英当前存活的召唤物（不含镜像；5.4 复核退回 13，上限 SUMMON_MAX_ALIVE）。精英回收时一起丢掉 */
+    private summonByOwner = new Map<number, Monster[]>();
+    /** 镜像的本体 id（5.4 复核退回建议：本体死亡时镜像一起消失）。镜像回收时一起丢掉 */
+    private mirrorOwner = new Map<Monster, number>();
+    /** 毒云（5.4）：毒云词缀的精英死后留下的区域。没有场景特效，只按区域结算伤害（见集成说明） */
+    private clouds: PoisonCloud[] = [];
+    /** 召唤物用的编号（负数，和怪物、首领、矿脉的正数编号错开） */
+    private nextSummonId = -1;
 
     /**
      * @param timers 刷怪点复活计时（2.6）。组装根要把它注册进 SaveManager、每帧调用 tick(dt)（真实 dt）；
@@ -251,10 +287,147 @@ export class MonsterManager implements TargetSource {
         // 精英：生命 ×4、攻击 ×1.5（设计 02 §3.1）；等级仍是区域等级
         const stats = monsterStats(def, this.levelAt(p.home.x, p.home.z), p.elite ? "elite" : "normal");
         const model = this.modelPool(kind).get();
-        this.monsters.push(new Monster(model, p.pos, this.nav, kind, def, m.idle, m.chase, p.home, p.wander, originKey,
-            this.nextId++, stats, this.telegraphs, p.spawnId, p.slot, p.elite));
-        if (p.elite) this.elites++;
+        const monster = new Monster(model, p.pos, this.nav, kind, def, m.idle, m.chase, p.home, p.wander, originKey,
+            this.nextId++, stats, this.telegraphs, p.spawnId, p.slot, p.elite);
+        this.monsters.push(monster);
+        if (p.elite) {
+            this.elites++;
+            // 词缀（5.4，设计 09 §4）：按刷怪点 id + 序号 + 刷出次数确定性抽 1~2 个。
+            // 野外随机怪不会是精英，所以 spawnId 一定有值；generation 和精英替换用的是同一个，块卸载再加载词缀不变
+            const affixes = pickAffixes(p.spawnId ?? "", p.slot, this.generation(p.spawnId ?? "", p.slot));
+            applyStatic(affixes, monster.mods);
+            const ctrl = new EliteController(affixes);
+            this.elites_.set(monster.id, ctrl);
+            if (ctrl.hasMirror) this.spawnMirrors(monster);
+        }
     }
+
+    /**
+     * 镜像词缀（5.4，设计 09 §4）：生成 MIRROR_COUNT 个 1 血的同种镜像。
+     * 镜像本体区分留给 5.2：镜像设 mods.hidden = false，并在实例上标 mirror = true
+     * （5.2 灵视要读这个字段判断"看穿镜像"，见集成说明；不改 Monster.ts，标记是这里动态加的属性）。
+     * 镜像是召唤物：不进复活计时，所在块卸载时随块回收；被杀不发 monsterKilled（summons 里的怪跳过，见 damage）。
+     * 本体死亡时镜像一起消失（5.4 复核退回建议，见 dismissMirrors）
+     */
+    private spawnMirrors(owner: Monster) {
+        for (let i = 0; i < MIRROR_COUNT; i++) {
+            const ang = (i / MIRROR_COUNT) * Math.PI * 2;
+            const mirror = this.spawnSummon(owner, MIRROR_SPAWN_RADIUS, ang, MIRROR_HP);
+            if (!mirror) continue;
+            mirror.mods.hidden = false;
+            (mirror as Monster & { mirror?: boolean }).mirror = true;
+            this.mirrorOwner.set(mirror, owner.id);
+        }
+    }
+
+    /**
+     * 召唤一只同种普通怪（5.4，召唤词缀和镜像共用）。落点不可走就落到最近的可走格子；
+     * 周围都不可走就不召（返回 null）。召唤物记进 summons：块卸载随块回收，被杀不进复活计时。
+     * 计入活跃怪物上限（5.4 复核退回 13，设计 23 §3）：已经到上限就不再召，不能绕过 ChunkSpawnGate。
+     * angle 是相对本体的方位（弧度）。
+     */
+    private spawnSummon(owner: Monster, radius: number, angle: number, maxHp?: number): Monster | null {
+        // 活跃上限：和 ChunkSpawnGate.admit 同一口径（场上已有怪时，加上这只超过上限就不召）
+        if (!this.gate.admit(this.monsters.length, 1)) return null;
+        let x = owner.pos.x + Math.sin(angle) * radius;
+        let z = owner.pos.z + Math.cos(angle) * radius;
+        if (!this.nav.walkableWorld(x, z)) {
+            const near = this.nav.nearestWalkable(Math.floor(x / CELL), Math.floor(z / CELL), 3);
+            if (!near) return null;
+            x = (near.gx + 0.5) * CELL; z = (near.gz + 0.5) * CELL;
+        }
+        const kind = owner.kind;
+        const def = unitDef(kind);
+        const mats = this.matsFor(kind);
+        // 召唤物是普通怪（设计 09 §4"召唤 2 只普通怪"）：tier normal，不带词缀。
+        // maxHp 给了就覆盖（镜像 1 血，设计 09 §4）：Monster.stats 是只读引用，这里先造一份改过的再传进去
+        const base = monsterStats(def, owner.stats.level, "normal");
+        const stats = maxHp === undefined ? base : { ...base, maxHp };
+        const model = this.modelPool(kind).get();
+        const pos: Vec2 = { x, z };
+        const home: Vec2 = { x, z };
+        const summon = new Monster(model, pos, this.nav, kind, def, mats.idle, mats.chase, home, 0, owner.originKey,
+            this.nextSummonId--, stats, this.telegraphs, null, -1, false);
+        this.monsters.push(summon);
+        this.summons.add(summon);
+        return summon;
+    }
+
+    /** 词缀周期效果（5.4）：狂暴、护盾、再生、闪现、召唤。普通怪不进 elites_，调用前已判断 elite */
+    private tickAffixes(m: Monster, dt: number, player: Vec2) {
+        const ctrl = this.elites_.get(m.id);
+        if (!ctrl) return;
+        // 闪现和召唤只在战斗中累计和触发（5.4 复核退回 12、13）：追击中、主角没倒地。
+        // 其余词缀（狂暴、护盾、再生）照常。不在战斗中时这一帧不推进闪现和召唤的计时（传 0）
+        const fighting = m.state === "chase" && !(this.playerState && this.playerState.dead);
+        const burning = this.burning ? this.burning(m.id) : false;
+        const eff = ctrl.update(m, dt, burning, fighting ? dt : 0);
+        if (eff.blink) this.blink(m, player);
+        if (eff.summon > 0) this.summonWave(m, eff.summon);
+    }
+
+    /**
+     * 召唤一波（5.4 复核退回 13）：每只精英的召唤物同时存活不超过 SUMMON_MAX_ALIVE，
+     * 满了这一波就不召（被杀后空出名额才继续）。还要过活跃怪物上限，见 spawnSummon
+     */
+    private summonWave(m: Monster, count: number) {
+        const alive = this.summonByOwner.get(m.id);
+        const have = alive ? alive.length : 0;
+        const room = SUMMON_MAX_ALIVE - have;
+        if (room <= 0) return;
+        const n = Math.min(count, room);
+        const list = alive ?? [];
+        for (let i = 0; i < n; i++) {
+            // 召唤物均匀分布在本体周围一圈
+            const s = this.spawnSummon(m, SUMMON_SPAWN_RADIUS, (i / n) * Math.PI * 2);
+            if (s) list.push(s);
+        }
+        if (!alive && list.length > 0) this.summonByOwner.set(m.id, list);
+    }
+
+    /**
+     * 闪现（5.4，设计 09 §4"闪到玩家身后 2 米，身后不可走就闪到身前"）。
+     * 落点判断用 blinkTarget（纯逻辑）；两个方向都不可走这一帧就不闪。闪现是瞬移，不走寻路。
+     * 瞬移后丢掉旧路径（5.4 复核退回 12）：否则会沿着闪现前的路径走回去
+     */
+    private blink(m: Monster, player: Vec2) {
+        const to = blinkTarget(m.pos, player, (x, z) => this.nav.walkableWorld(x, z));
+        if (!to) return;
+        m.pos.x = to.x;
+        m.pos.z = to.z;
+        m.dropPath();
+    }
+
+    /**
+     * 毒云（5.4）：主角站在还没散的毒云里就每跳受伤（伤害按留下它的精英的一次攻击 × POISON_TICK_DMG_MUL）。
+     * 没有场景特效（见集成说明），只结算伤害
+     */
+    private tickClouds(dt: number, player: Vec2) {
+        for (let i = this.clouds.length - 1; i >= 0; i--) {
+            const c = this.clouds[i];
+            c.left -= dt;
+            if (c.left <= 0) { this.clouds.splice(i, 1); continue; }
+            c.tickLeft -= dt;
+            if (c.tickLeft > 0) continue;
+            c.tickLeft += POISON_TICK_INTERVAL;
+            const dx = player.x - c.x, dz = player.z - c.z;
+            if (dx * dx + dz * dz <= POISON_RADIUS * POISON_RADIUS && this.hurtPlayer) this.hurtPlayer(c.tickDmg, { x: c.x, z: c.z });
+        }
+    }
+
+    /**
+     * 毒云词缀（5.4）：这只精英死后留下一个毒云。只有带毒云词缀的精英才留（elites_ 里查得到且 hasPoison）。
+     * 每跳伤害按它一次攻击 × POISON_TICK_DMG_MUL（attackDamage 含狂暴等词缀倍数）
+     */
+    private leaveCloud(m: Monster) {
+        const ctrl = this.elites_.get(m.id);
+        if (!ctrl || !ctrl.hasPoison) return;
+        this.clouds.push({
+            x: m.pos.x, z: m.pos.z, tickDmg: this.attackDamage(m) * POISON_TICK_DMG_MUL,
+            tickLeft: POISON_TICK_INTERVAL, left: POISON_DURATION,
+        });
+    }
+
 
     /** 刷怪点序号的刷出次数键 */
     private genKey(spawnId: string, slot: number): string { return spawnId + "#" + slot; }
@@ -276,6 +449,25 @@ export class MonsterManager implements TargetSource {
     private recycle(m: Monster) {
         m.recycle();
         this.modelPool(m.kind).release(m.model);
+        // 词缀（5.4）：精英回收时丢掉它的周期效果和召唤物名册；召唤物、镜像离开各自的集合
+        this.elites_.delete(m.id);
+        this.summonByOwner.delete(m.id);
+        this.summons.delete(m);
+        this.mirrorOwner.delete(m);
+    }
+
+    /**
+     * 精英本体死亡：它的镜像一起消失（5.4 复核退回建议）。直接回收，不进死亡动画、不发事件、不算击杀
+     * （镜像被杀本来就不发 monsterKilled，见 damage）。调用时本体已经不在 monsters 里
+     */
+    private dismissMirrors(ownerId: number) {
+        for (let i = this.monsters.length - 1; i >= 0; i--) {
+            const m = this.monsters[i];
+            if (this.mirrorOwner.get(m) !== ownerId) continue;
+            this.director.remove(m.id);
+            this.recycle(m);
+            this.monsters.splice(i, 1);
+        }
     }
 
     /**
@@ -339,6 +531,7 @@ export class MonsterManager implements TargetSource {
             const m = this.monsters[i];
             if (m.originKey === key) {
                 this.director.remove(m.id);
+                this.forgetSummon(m);
                 this.recycle(m);
                 this.monsters.splice(i, 1);
             }
@@ -346,6 +539,7 @@ export class MonsterManager implements TargetSource {
         for (let i = this.dying.length - 1; i >= 0; i--) {
             const m = this.dying[i];
             if (m.originKey === key) {
+                this.forgetSummon(m);
                 this.recycle(m);
                 this.dying.splice(i, 1);
             }
@@ -380,6 +574,7 @@ export class MonsterManager implements TargetSource {
             const m = this.monsters[i];
             if (!this.timers.blocked(m.spawnId, m.spawnSlot)) continue;
             this.director.remove(m.id);
+            this.forgetSummon(m);
             this.recycle(m);
             this.monsters.splice(i, 1);
             this.purged++;
@@ -396,8 +591,12 @@ export class MonsterManager implements TargetSource {
             if (act === "biteHit") this.bite(m);
             else if (act === "throw") this.throwRock(m, player);
             else if (act === "chargeHit") this.chargeHit(m);
-            else if (act === "explode") { this.selfDestruct(m, player); i--; }   // 从 monsters 里移走了
+            else if (act === "explode") { this.selfDestruct(m, player); i--; continue; }   // 从 monsters 里移走了
+            // 词缀周期效果（5.4）：单独判断，不挂在攻击的 else 上，否则精英出手那一帧少计一帧（5.A 第二次复核建议）。
+            // 普通怪不在 elites_ 里，直接跳过，行为和以前完全一样。被打死的怪 damage 已经移出 monsters，这里不会碰到
+            if (m.elite && !m.dead) this.tickAffixes(m, dt, player);
         }
+        this.tickClouds(dt, player);
         for (let i = this.dying.length - 1; i >= 0; i--) {
             const m = this.dying[i];
             if (m.updateDeath(dt)) {
@@ -422,9 +621,28 @@ export class MonsterManager implements TargetSource {
 
     /** 怪物打主角的伤害（设计 02 §4，怪打玩家）。随机数用于暴击和 ±5% 浮动（实现计划 §3.1 第 1 条允许） */
     attackDamage(m: Monster): number {
-        const mul = this.monsterAtkMul ? this.monsterAtkMul(m.stats.tier) : 1;
-        if (mul === 1) return calc({ attacker: m.stats, defender: this.defender, side: "monsterHitsPlayer", rand: Math.random }).amount;
-        return calc({ attacker: m.stats, defender: this.defender, side: "monsterHitsPlayer", rand: Math.random, skillMul: mul }).amount;
+        // 词缀攻击倍数（5.4，狂暴）：普通怪 mods.atkMul 是默认 1，行为和以前完全一样。
+        // mods 缺省时按 1（兼容只传 stats 的调用方）
+        const affixMul = m.mods ? m.mods.atkMul : 1;
+        const mul = (this.monsterAtkMul ? this.monsterAtkMul(m.stats.tier) : 1) * affixMul;
+        if (mul === 1) return calc({ attacker: m.stats, defender: this.defender, side: "monsterHitsPlayer", rand: this.attackRand }).amount;
+        return calc({ attacker: m.stats, defender: this.defender, side: "monsterHitsPlayer", rand: this.attackRand, skillMul: mul }).amount;
+    }
+    /**
+     * 怪物打主角时暴击和 ±5% 浮动用的随机数源（实现计划 §3.1 第 1 条允许伤害浮动用 Math.random）。
+     * 测试可以换成固定值，断言具体伤害
+     */
+    attackRand: () => number = Math.random;
+
+    /**
+     * 这只怪攻击携带的元素（5.4，设计 09 §4"元素护体：攻击带该元素"）：有元素护体词缀时是 mods.elementImmune，否则 undefined。
+     * 扑咬、冲锋、自爆、投石都经过这里。只报告元素，不改伤害数值：
+     * 元素系数（元素精通、抗性）在 Damage.calc 里，要生效得改主角受击路径（CombatRules.takeHit 只收数值，写入范围外），
+     * 见 docs/进度/5.4.md 的已知问题
+     */
+    attackElement(m: Monster): string | undefined {
+        const el = m.mods ? m.mods.elementImmune : "";
+        return el !== "" ? el : undefined;
     }
 
     private bite(m: Monster) {
@@ -453,7 +671,12 @@ export class MonsterManager implements TargetSource {
         this.director.remove(m.id);
         m.die(null);
         this.dying.push(m);
+        // 和被打死的路径一致（5.A 第二次复核新问题 2）：召唤物自爆释放召唤名额，不进复活计时；
+        // 本体自爆时它的镜像一起消失。自爆不留毒云：毒云是"被击杀后"的词缀（设计 09 §4 应对"击杀后后退"），
+        // 自爆是怪物主动攻击，伤害已在爆炸里结算
+        if (this.summons.has(m)) { this.forgetSummon(m); return; }
         this.markKilled(m);
+        this.dismissMirrors(m.id);
     }
 
     private throwRock(m: Monster, player: Vec2) {
@@ -488,8 +711,20 @@ export class MonsterManager implements TargetSource {
         const dir = hit && hit.dir ? { x: hit.dir.x, z: hit.dir.z } : undefined;
         // 元素字段（3.4，批次 A 接线）：HitInfo 原样转进事件，给命中反馈的风击退和伤害数字颜色
         const element = hit ? hit.element : undefined, elementStacks = hit ? hit.elementStacks : undefined;
-        if (!m.hurt(amount)) {
-            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: amount, crit, heavy, charged, id: m.id, dir, element, elementStacks, elite: m.elite });
+        // 元素护体（5.4，设计 09 §4"免疫该元素"）：这一下的元素被免疫就整下打空，不扣血、不发事件。
+        // 普通怪 elementImmune 是空串，elementPassesImmunity 恒为 true，行为和以前完全一样。
+        // 被免疫的命中也不叠元素层：Status.wrap 在调 onHit 前读 elementImmune（5.4 复核退回 16，见下面的方法）
+        if (!elementPassesImmunity(m.mods, element)) return;
+        // 护盾（5.4，设计 09 §4）：先扣护盾，雷伤对护盾 ×2。普通怪 shield 是 0，absorbShield 原样返回
+        const dealt = absorbShield(m.mods, amount, element);
+        // 0 伤害的命中不算"被护盾全挡"（5.4 复核退回建议）：只有本来有伤害、被护盾减到 0 才发 dmg 记 0 的 monsterHit
+        if (amount > 0 && dealt <= 0) {
+            // 全被护盾挡住：算命中（发 monsterHit，dmg 记 0），不扣生命
+            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: 0, crit, heavy, charged, id: m.id, dir, element, elementStacks, elite: m.elite });
+            return;
+        }
+        if (!m.hurt(dealt)) {
+            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: dealt, crit, heavy, charged, id: m.id, dir, element, elementStacks, elite: m.elite });
             return;
         }
         const i = this.monsters.indexOf(m);
@@ -497,12 +732,40 @@ export class MonsterManager implements TargetSource {
         this.director.remove(m.id);
         m.die(dir);
         this.dying.push(m);
+        // 召唤物和镜像（5.4 复核退回 14）：死亡照常进死亡动画并回收，但不发 monsterKilled
+        // （没有经验、掉落、任务计数），也不进复活计时、不算 kills；死了就从本体的名册里去掉，腾出名额（退回 13）。
+        // 普通怪的致命一击只发 monsterKilled（命中反馈、伤害数字也听它），召唤物不发，
+        // 所以这里补发一次 monsterHit，让致命一击照样有闪白、击退和伤害数字
+        if (this.summons.has(m)) {
+            events.emit("monsterHit", { kind: m.kind, pos: { x: m.pos.x, z: m.pos.z }, dmg: dealt, crit, heavy, charged, id: m.id, dir, element, elementStacks, elite: m.elite });
+            this.forgetSummon(m);
+            return;
+        }
         this.kills++;
         this.markKilled(m);
+        // 毒云（5.4，设计 09 §4"死后留下 8 秒毒云"）：按这只精英一次攻击的伤害留一个区域，没有场景特效（见集成说明）
+        this.leaveCloud(m);
+        // 本体死亡时它的镜像一起消失（5.4 复核退回建议）：直接回收，不发事件
+        this.dismissMirrors(m.id);
         events.emit("monsterKilled", {
             kind: m.kind, spawnId: m.spawnId, pos: { x: m.pos.x, z: m.pos.z },
             level: m.stats.level, elite: m.elite, dmg: amount, crit, heavy, charged, id: m.id, dir, element, elementStacks,
         });
+    }
+
+    /** 召唤物离开场上（被杀、块卸载）：从本体的存活名册里去掉，腾出 SUMMON_MAX_ALIVE 的名额 */
+    private forgetSummon(m: Monster) {
+        this.summonByOwner.forEach(list => {
+            const i = list.indexOf(m);
+            if (i >= 0) list.splice(i, 1);
+        });
+    }
+    /**
+     * 这只怪免疫的元素 id（5.4 复核退回 16）：给 Status.wrap 用，被免疫的命中不叠元素层、不点燃。
+     * 没有免疫时返回空串。Game.ts 把 monsters 交给 status.wrap 时读这个方法（见 docs/进度/5.4.md 集成说明）
+     */
+    elementImmune(m: Monster): string {
+        return m.mods ? m.mods.elementImmune : "";
     }
 
     /** 1.3 的 HitFeedback.findReactor：按事件的 id 找活着的怪物；没有 id、找不到或已死时返回 null */
@@ -615,6 +878,11 @@ export class MonsterManager implements TargetSource {
         for (const m of this.dying) this.recycle(m);
         this.monsters.length = 0;
         this.dying.length = 0;
+        this.elites_.clear();
+        this.summons.clear();
+        this.summonByOwner.clear();
+        this.mirrorOwner.clear();
+        this.clouds.length = 0;
         this.director.clear();
         this.gate.clear();
         this.models.forEach(pool => {

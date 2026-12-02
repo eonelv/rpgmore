@@ -30,9 +30,9 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets"
 SPECS = [ROOT / "docs" / "素材需求" / "S2-UI与图标.md", ROOT / "docs" / "素材需求" / "S3-第一章.md",
-         ROOT / "docs" / "素材需求" / "S4-世界会变.md"]
-# 有音乐表的需求单（4.12 起 S4 也有；两张单子里同一个文件只登记一次）
-MUSIC_SPECS = [SPECS[1], SPECS[2]]
+         ROOT / "docs" / "素材需求" / "S4-世界会变.md", ROOT / "docs" / "素材需求" / "S5-素材S5.md"]
+# 有音乐表的需求单（4.12 起 S4 也有，5.19 起 S5 也有；几张单子里同一个文件只登记一次）
+MUSIC_SPECS = [SPECS[1], SPECS[2], SPECS[3]]
 MUSIC_DIR = ASSETS / "resources" / "audio" / "music"
 LICENSES = ASSETS / "LICENSES.md"
 
@@ -51,7 +51,8 @@ def parse_spec(errors: list[str]) -> dict[str, tuple[int, int]]:
             m = ROW_RE.match(line)
             if m:
                 n += 1
-                if m.group(1) in out:
+                # 5.19：后面的单子可以显式覆盖前面单子的同一行（行里写"覆盖 S2"之类，例如图集变大），其余重复报错
+                if m.group(1) in out and "覆盖" not in line:
                     errors.append(f"{spec.name}：{m.group(1)} 和前面的行重复")
                 out[m.group(1)] = (int(m.group(2)), int(m.group(3)))
         if n == 0:

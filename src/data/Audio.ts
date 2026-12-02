@@ -14,13 +14,21 @@
  */
 import type { SfxDef } from "../core/Audio";
 import type { MusicDef } from "../core/Music";
+import {
+    sfxIceHit, sfxThunderHit, sfxReactMelt, sfxReactFirestorm, sfxReactOverload,
+    sfxReactShatter, sfxReactFrostwind, sfxReactThundercloud,
+} from "../core/SynthSfx";
 
 /** 第一批音效的 ID */
 export type SfxId =
     | "bowDraw" | "arrowRelease" | "chargeFull" | "perfectShot"
     | "hit" | "hitCrit" | "hitPierce"
     | "monsterHurt" | "monsterDeath" | "playerHurt"
-    | "levelUp" | "coinPickup";
+    | "levelUp" | "coinPickup"
+    // 元素命中与反应（任务 5.19，设计 22 §4.2 命中类的 4 种元素命中、6 种反应；音色在 core/SynthSfx）
+    | "hitIce" | "hitThunder"
+    | "reactMelt" | "reactFirestorm" | "reactOverload"
+    | "reactShatter" | "reactFrostwind" | "reactThundercloud";
 
 /** 一行清单，id 限定为 SfxId */
 export interface SfxEntry extends SfxDef {
@@ -198,7 +206,25 @@ export const SFX_LIST: readonly SfxEntry[] = [
             },
         },
     },
+    // ───────── 元素命中与反应（任务 5.19；音色定义在 core/SynthSfx，只在这里登记 id） ─────────
+    // 设计 22 §4.2 命中类列了"4 种元素命中"和"6 种反应"。风、火命中随阶段 3 的元素已在用，
+    // 但它们复用普通命中音（hit），没有单独 id；本批按设计补冰、雷两种元素命中和全部 6 种反应。
+    // 参数未试听，素材到位后在 IDE 里听过再调。
+    { id: "hitIce", group: "sfx", volume: 0.55, pitchVar: 2, source: { kind: "synth", params: sfxIceHit } },
+    { id: "hitThunder", group: "sfx", volume: 0.6, pitchVar: 1, priority: 1, source: { kind: "synth", params: sfxThunderHit } },
+    { id: "reactMelt", group: "sfx", volume: 0.6, pitchVar: 1, priority: 1, source: { kind: "synth", params: sfxReactMelt } },
+    { id: "reactFirestorm", group: "sfx", volume: 0.6, pitchVar: 1, priority: 1, source: { kind: "synth", params: sfxReactFirestorm } },
+    { id: "reactOverload", group: "sfx", volume: 0.7, pitchVar: 0, priority: 2, source: { kind: "synth", params: sfxReactOverload } },
+    { id: "reactShatter", group: "sfx", volume: 0.6, pitchVar: 1, priority: 1, source: { kind: "synth", params: sfxReactShatter } },
+    { id: "reactFrostwind", group: "sfx", volume: 0.55, pitchVar: 1, priority: 1, source: { kind: "synth", params: sfxReactFrostwind } },
+    { id: "reactThundercloud", group: "sfx", volume: 0.65, pitchVar: 0, priority: 2, source: { kind: "synth", params: sfxReactThundercloud } },
 ];
+
+/**
+ * 合成音效预先导出的 MP3 目录（相对资源根 assets/）：没有 WebAudio 的环境（LayaNative 打的 Android APK）用 audio 元素播放这些文件。
+ * 文件由 tools/gen/sfx_mp3.py 按 SFX_LIST 生成，文件名是音效 ID（<ID>.mp3）；合成参数改了要重新生成
+ */
+export const SFX_FILE_DIR = "resources/audio/sfx/";
 
 // ═════════════════════════ 音乐（任务 4.10，设计 22 §4.1，素材需求 S4 §8 的 M1–M5） ═════════════════════════
 //
@@ -208,7 +234,10 @@ export const SFX_LIST: readonly SfxEntry[] = [
 // 所有曲目都是整首无缝循环（S4 §8：0:00.000 到文件末尾），所以没有循环起点、终点字段；以后有前奏的曲子再加。
 
 /** 第一批音乐的 ID（S4 §10 第 4 条的建议 ID） */
-export type MusicId = "bgmChangfeng" | "bgmChifeng" | "bgmCombatLayer" | "bgmBossRegion" | "bgmHome";
+export type MusicId =
+    | "bgmChangfeng" | "bgmChifeng" | "bgmCombatLayer" | "bgmBossRegion" | "bgmHome"
+    // 第二批区域曲（任务 5.19，素材 S5 §3，计划修订 #112 按地貌共用）
+    | "bgmMingyue" | "bgmMiwu" | "bgmQixia" | "bgmCanglong";
 
 /** 一行音乐清单，id 限定为 MusicId */
 export interface MusicEntry extends MusicDef {
@@ -230,9 +259,14 @@ function music(id: MusicId, base: string, volume: number): MusicEntry {
 export const MUSIC_LIST: readonly MusicEntry[] = [
     music("bgmChangfeng", "bgm_changfeng", 0.7),     // M1 长风原（平原地貌）探索
     music("bgmChifeng", "bgm_chifeng", 0.7),         // M2 赤枫丘（秋丘地貌）探索
-    music("bgmCombatLayer", "bgm_combat_layer", 0.6), // M3 战斗层：只有打击乐，叠加在探索曲上
+    music("bgmCombatLayer", "bgm_combat_layer", 0.6), // M3 战斗曲：进入战斗时和探索曲交叉淡入淡出（不再叠加）
     music("bgmBossRegion", "bgm_boss_region", 0.75), // M4 区域首领战：替换探索曲
     music("bgmHome", "bgm_home", 0.7),               // M5 家园
+    // 第二批区域曲（任务 5.19，S5 §3 的 M1–M4；现在是 tools/gen/music_placeholder.py 合成的占位）
+    music("bgmMingyue", "bgm_mingyue", 0.7),         // S5 M1 明月湖（湖泊地貌）探索
+    music("bgmMiwu", "bgm_miwu", 0.7),               // S5 M2 迷雾林（密林地貌）探索
+    music("bgmQixia", "bgm_qixia", 0.7),             // S5 M3 栖霞谷（山谷地貌）探索
+    music("bgmCanglong", "bgm_canglong", 0.7),       // S5 M4 苍龙岭（高山地貌）探索
 ];
 
 /**
@@ -244,10 +278,10 @@ export const MUSIC_LIST: readonly MusicEntry[] = [
  */
 export const REGION_MUSIC_BY_BIOME: readonly MusicId[] = [
     "bgmChangfeng", // 0 平原（长风原）
-    "bgmChangfeng", // 1 湖泊（明月湖）：回退
-    "bgmChangfeng", // 2 高山（苍龙岭）：回退
-    "bgmChangfeng", // 3 密林（迷雾林）：回退
-    "bgmChangfeng", // 4 山谷（栖霞谷）：回退
+    "bgmMingyue",   // 1 湖泊（明月湖）：S5 M1
+    "bgmCanglong",  // 2 高山（苍龙岭）：S5 M4
+    "bgmMiwu",      // 3 密林（迷雾林）：S5 M2
+    "bgmQixia",     // 4 山谷（栖霞谷）：S5 M3
     "bgmChangfeng", // 5 荒原（落日原）：回退
     "bgmChangfeng", // 6 石林（乱石林）：回退
     "bgmChifeng",   // 7 秋色丘陵（赤枫丘）
@@ -265,8 +299,8 @@ export const DEFAULT_REGION_MUSIC: MusicId = "bgmChangfeng";
 export const BOSS_MUSIC: MusicId = "bgmBossRegion";
 /** 家园曲（家园 4.5 才有，MusicRouter 留了注入点） */
 export const HOME_MUSIC: MusicId = "bgmHome";
-/** 战斗层：叠加在探索曲上 */
-export const COMBAT_LAYER_MUSIC: MusicId = "bgmCombatLayer";
+/** 战斗曲：战斗中和探索曲交叉淡入淡出切换（game/MusicRouter）。文件名沿用 bgm_combat_layer */
+export const COMBAT_MUSIC: MusicId = "bgmCombatLayer";
 
 /** 雨天音乐音量倍数（设计 22 §4.1"降低音乐音量 20%"） */
 export const MUSIC_RAIN_MUL = 0.8;

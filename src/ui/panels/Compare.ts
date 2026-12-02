@@ -24,9 +24,7 @@ export interface StatDelta {
 
 /**
  * 要和哪个槽比较（= 换上以后替换哪个槽）：
- * - 弓、衣服：唯一的那个槽；
- * - 饰品：prefer 给了就用它；否则先找空槽（装到空槽不替换任何东西）；两个都有装备时是饰品 1。
- * tooltip 用 compareTargets：饰品两个槽都满时两个槽都比（compareLines 分两段），只有一个空槽时只和空槽比（直接装上）。
+ * 每个部位只有一个槽，就是那个槽（prefer 是这个部位的槽时用它）。
  */
 export function compareTarget(item: Pick<PanelItem, "slot">, eq: Pick<EquipView, "equippedIn">, prefer?: EquipSlotId): EquipSlotId {
     const slots = slotsFor(item.slot);
@@ -36,11 +34,7 @@ export function compareTarget(item: Pick<PanelItem, "slot">, eq: Pick<EquipView,
 }
 
 /**
- * tooltip 要比较的槽（按 EQUIP_SLOT_IDS 顺序）：
- * - 弓、衣服：唯一的那个槽；
- * - 饰品已经装在某个槽：只有那个槽（tooltip 写"已装备"）；
- * - 饰品有空槽：第一个空槽（装上就是装到那里，不替换任何东西）；
- * - 两个饰品槽都满：两个槽都比，玩家选"装到饰品 1 / 饰品 2"之前能看到两种结果。
+ * tooltip 要比较的槽：这个部位的那个槽（每个部位一个槽，结果只有一项）。
  */
 export function compareTargets(item: Pick<PanelItem, "slot" | "uid">, eq: Pick<EquipView, "equippedIn">): EquipSlotId[] {
     const slots = slotsFor(item.slot);
@@ -51,7 +45,7 @@ export function compareTargets(item: Pick<PanelItem, "slot" | "uid">, eq: Pick<E
 
 /**
  * 换上 item 到 slot 以后身上的装备（按 EQUIP_SLOT_IDS 顺序，不含空槽，返回新数组）。
- * item 已经装在另一个饰品槽时，两个槽互换（和 Inventory.equip 一样），身上的装备集合不变
+ * item 已经装在这个槽时，身上的装备集合不变
  */
 export function equippedAfter(eq: Pick<EquipView, "equippedIn">, item: PanelItem, slot: EquipSlotId): PanelItem[] {
     const out: PanelItem[] = [];
@@ -106,10 +100,10 @@ export function deltaLine(d: StatDelta): TextLine {
 
 /**
  * 和一个槽比较的一段：对比对象一行 + 每项变化一行（没有变化写"属性没有变化"）。
- * head 不给时对比对象写"对比 弓：猎弓"（空槽"对比 饰品 1：空"，tooltip 用）
+ * head 不给时对比对象写"对比 猎弓"（空槽"对比：空"，tooltip 用）。不写部位名：每个部位一个槽，比的就是同部位的那件
  */
 function sectionLines(r: CompareResult, out: TextLine[], head?: string) {
-    out.push({ text: head || `对比 ${EQUIP_SLOT_NAMES[r.slot]}：${r.current ? itemName(r.current) : "空"}`, color: PANEL_COLOR.dim });
+    out.push({ text: head || (r.current ? `对比 ${itemName(r.current)}` : "对比：空"), color: PANEL_COLOR.dim });
     if (r.deltas.length === 0) out.push({ text: "属性没有变化", color: PANEL_COLOR.dim });
     for (const d of r.deltas) out.push(deltaLine(d));
 }
@@ -117,9 +111,8 @@ function sectionLines(r: CompareResult, out: TextLine[], head?: string) {
 /**
  * tooltip 的全部文字：
  *   第一行：这件装备的名字（品质色）；
- *   已经穿着的：第二行"已装备（饰品 1）"，到此为止；
- *   否则每个比较槽（compareTargets）一段："对比 饰品 1：铜戒 +3"（空槽"饰品 1：空"）+ 每项属性变化一行。
- *   两个饰品槽都满时有两段（饰品 1 在前）。
+ *   已经穿着的：第二行"已装备（戒指）"，到此为止；
+ *   否则和这个部位的槽（compareTargets）比一段："对比 铜戒 +3"（空槽"对比：空"）+ 每项属性变化一行。
  * prefer 给了时只比那一个槽（测试和以后详情框里按按钮比较用）
  */
 export function compareLines(item: PanelItem, eq: EquipView, rules: Pick<ItemRules, "stats">, prefer?: EquipSlotId): TextLine[] {
@@ -142,11 +135,11 @@ export const DETAIL_COMPARE_HEAD = "—— 和身上的对比 ——";
 /**
  * 背包详情框里接在 itemLines 后面的对比段（选中装备就显示，不用悬停）：
  *   标题行"—— 和身上的对比 ——"（灰）；
- *   比较的槽和 tooltip 一样按 compareTargets：弓、衣服一段；饰品有空槽时只比空槽，两个槽都满时饰品 1、饰品 2 各一段；
- *   每段：有装备时"对比 弓：猎弓"，空槽时"饰品 2：该部位没有装备"（下面的变化就是装上后增加的属性，全是绿色）；
+ *   比较的槽和 tooltip 一样按 compareTargets（这个部位的那个槽），一段：
+ *   有装备时"对比 猎弓"，空槽时"该部位没有装备"（下面的变化就是装上后增加的属性，全是绿色）；
  *   （宽屏详情框宽 240，一行最多约 14 个字，标题行都控制在这个长度内）
  *   然后每项属性的差值一行（变好绿、变差红、未生效灰，见 deltaLine），没有变化写"属性没有变化"。
- *   已经穿着的（背包里不会出现，防御用）写"已装备（饰品 1）"。
+ *   已经穿着的（背包里不会出现，防御用）写"已装备（戒指）"。
  */
 export function detailCompareLines(item: PanelItem, eq: EquipView, rules: Pick<ItemRules, "stats">): TextLine[] {
     const out: TextLine[] = [{ text: DETAIL_COMPARE_HEAD, color: PANEL_COLOR.dim }];
@@ -160,7 +153,7 @@ export function detailCompareLines(item: PanelItem, eq: EquipView, rules: Pick<I
     }
     for (const slot of targets) {
         const r = compareItem(item, eq, rules, slot);
-        sectionLines(r, out, r.current ? undefined : `${EQUIP_SLOT_NAMES[slot]}：该部位没有装备`);
+        sectionLines(r, out, r.current ? undefined : "该部位没有装备");
     }
     return out;
 }

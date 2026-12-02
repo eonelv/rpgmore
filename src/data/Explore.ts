@@ -74,7 +74,7 @@ export const WINDMILL_BASKET_HIGH = 6;
 export const WINDMILL_CHEST_RANGE = 2.5;
 /** 用别的箭射风车时提示"要用风箭"，两次提示至少隔这么久（秒） */
 export const WINDMILL_HINT_INTERVAL = 4;
-/** 宝箱里的饰品：品质和部位（设计 08 §4"教学奖励：蓝色饰品"），等级取主角等级 */
-export const WINDMILL_REWARD = { quality: "blue", slot: "trinket" } as const;
+/** 宝箱里的饰品：品质和部位（设计 08 §4"教学奖励：蓝色饰品"；饰品拆分后给护身符），等级取主角等级 */
+export const WINDMILL_REWARD = { quality: "blue", slot: "amulet" } as const;
 /** 饰品的随机种子偏移（SEED + 这个值） */
 export const WINDMILL_REWARD_SALT = 0x77d1;

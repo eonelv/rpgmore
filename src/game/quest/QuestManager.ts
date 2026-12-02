@@ -38,6 +38,10 @@ export interface QuestRewards {
     xp(amount: number): void;
     /** 加物品：素材 id 或 "gold" */
     item(id: string, count: number): void;
+    /** 5.15：完成授予世界能力（QuestDef.ability，如游泳、滑翔）。不设时不授予 */
+    ability?(id: string): void;
+    /** 5.15：完成给出配方（QuestDef.recipe，如御寒裘）。不设时不给 */
+    recipe?(id: string): void;
 }
 
 export interface QuestManagerOptions {
@@ -316,6 +320,9 @@ export class QuestManager implements Persistent<QuestsSave> {
         this.ev.emit("questUpdated", { questId: def.id, step: def.steps.length, done: true });
         if (def.xp > 0) this.rewards.xp(def.xp);
         for (const it of def.items) if (it.count > 0) this.rewards.item(it.id, it.count);
+        // 5.15：完成授予能力（游泳、滑翔）和配方（御寒裘）。谁来执行由组装根注入，测试可不接
+        if (def.ability && this.rewards.ability) this.rewards.ability(def.ability);
+        if (def.recipe && this.rewards.recipe) this.rewards.recipe(def.recipe);
     }
 
     // ── 存档 ──

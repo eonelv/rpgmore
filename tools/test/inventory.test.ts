@@ -25,7 +25,8 @@ function mk(p: Partial<ItemInstance> = {}): ItemInstance {
 }
 const bow = (uid: number, p: Partial<ItemInstance> = {}) => mk({ uid, ...p });
 const armor = (uid: number, p: Partial<ItemInstance> = {}) => mk({ uid, templateId: "armor_cloth", slot: "armor", mainOption: "hpDef", ...p });
-const trinket = (uid: number, p: Partial<ItemInstance> = {}) => mk({ uid, templateId: "trinket_ring", slot: "trinket", mainOption: "critRate", ...p });
+const ring = (uid: number, p: Partial<ItemInstance> = {}) => mk({ uid, templateId: "trinket_ring", slot: "ring", mainOption: "critRate", ...p });
+const amulet = (uid: number, p: Partial<ItemInstance> = {}) => mk({ uid, templateId: "trinket_charm", slot: "amulet", mainOption: "critRate", ...p });
 
 /** 新开局的背包（已送白装），并记录 onEquipChanged */
 function fresh() {
@@ -39,7 +40,7 @@ function fresh() {
 /** 空背包（不送白装：读一个已经送过、什么都没有的存档） */
 function empty() {
     const inv = new Inventory();
-    inv.deserialize({ nextUid: 1, items: [], equipped: { bow: null, armor: null, trinket1: null, trinket2: null }, mats: {}, starterGiven: true });
+    inv.deserialize({ nextUid: 1, items: [], equipped: { bow: null, armor: null, amulet: null, ring: null }, mats: {}, starterGiven: true });
     const changed: EquipSlot[] = [];
     inv.onEquipChanged = s => changed.push(s);
     return { inv, changed };
@@ -67,8 +68,8 @@ test("新开局：送 1 级白装猎弓和布衣并装上，背包空，nextUid 
     assert.deepEqual([b.templateId, b.quality, b.level, b.uid], ["bow_hunter", "white", 1, 1]);
     assert.deepEqual([a.templateId, a.quality, a.level, a.uid], ["armor_cloth", "white", 1, 2]);
     assert.equal(b.affixes.length, 0);
-    assert.equal(inv.equippedIn("trinket1"), null);
-    assert.equal(inv.equippedIn("trinket2"), null);
+    assert.equal(inv.equippedIn("amulet"), null);
+    assert.equal(inv.equippedIn("ring"), null);
     assert.equal(inv.count, 0);
     assert.equal(inv.nextUid, 3);
     assert.deepEqual(changed, []);
@@ -154,7 +155,7 @@ test("卸下：放到背包末尾；空槽返回 false", () => {
     assert.equal(inv.equippedIn("bow"), null);
     assert.deepEqual(inv.items.map(i => i.uid), [1]);
     assert.equal(inv.unequip("bow"), false);
-    assert.equal(inv.unequip("trinket2"), false);
+    assert.equal(inv.unequip("ring"), false);
     assert.deepEqual(changed, ["bow"]);
     // 卸光以后属性等于基础值 ×1
     inv.unequip("armor");
@@ -163,29 +164,41 @@ test("卸下：放到背包末尾；空槽返回 false", () => {
     assert.equal(s.maxHp, 200);
 });
 
-test("饰品双槽：必须指定槽；两槽各装一件；第三件替换 trinket1；两槽互换", () => {
+test("护身符、戒指各一个槽：不给槽就装到自己部位的槽；同部位的替换；给错槽拒绝", () => {
     const { inv, changed } = fresh();
-    inv.addItem(trinket(10));
-    inv.addItem(trinket(11, { templateId: "trinket_charm", mainOption: "mastery" }));
-    inv.addItem(trinket(12, { mainOption: "critDmg" }));
-    assert.equal(inv.equip(10), false, "饰品不给槽");
-    assert.equal(inv.equip(10, "bow"), false, "饰品不能装进弓槽");
-    assert.equal(inv.equip(1, "trinket1"), false, "弓不能装进饰品槽");
-    assert.equal(inv.equip(10, "trinket1"), true);
-    assert.equal(inv.equip(11, "trinket2"), true);
-    assert.deepEqual([inv.equippedIn("trinket1").uid, inv.equippedIn("trinket2").uid], [10, 11]);
+    inv.addItem(ring(10));
+    inv.addItem(amulet(11, { mainOption: "mastery" }));
+    inv.addItem(ring(12, { mainOption: "critDmg" }));
+    assert.equal(inv.equip(10, "bow"), false, "戒指不能装进武器槽");
+    assert.equal(inv.equip(10, "amulet"), false, "戒指不能装进护身符槽");
+    assert.equal(inv.equip(1, "ring"), false, "武器不能装进戒指槽");
+    assert.equal(inv.equip(10), true);
+    assert.equal(inv.equip(11), true);
+    assert.deepEqual([inv.equippedIn("amulet").uid, inv.equippedIn("ring").uid], [11, 10]);
     assert.deepEqual(inv.items.map(i => i.uid), [12]);
-    assert.equal(inv.equip(12, "trinket1"), true);
-    assert.equal(inv.equippedIn("trinket1").uid, 12);
+    assert.equal(inv.equip(12, "ring"), true);
+    assert.equal(inv.equippedIn("ring").uid, 12);
     assert.deepEqual(inv.items.map(i => i.uid), [10]);
-    // 已装在 trinket2 的换到 trinket1：两槽互换，背包不变
-    assert.equal(inv.equip(11, "trinket1"), true);
-    assert.deepEqual([inv.equippedIn("trinket1").uid, inv.equippedIn("trinket2").uid], [11, 12]);
-    assert.deepEqual(inv.items.map(i => i.uid), [10]);
-    assert.deepEqual(changed, ["trinket1", "trinket2", "trinket1", "trinket2", "trinket1"]);
+    assert.equal(inv.equip(12), true, "已经装着：不变");
+    assert.deepEqual(changed, ["ring", "amulet", "ring"]);
     assert.equal(inv.equippedItems().length, 4);
     assert.equal(inv.equip(999), false, "不存在");
     assert.equal(inv.equip(10, "trinket3" as EquipSlot), false, "不存在的槽");
+});
+
+test("旧存档（饰品拆分前）：trinket1、trinket2 的装备按部位放进护身符、戒指槽，槽已占用的放回背包；部位 trinket 按模板改，不警告", () => {
+    const old = (uid: number, templateId: string) => ({ ...mk({ uid, templateId, mainOption: "critRate" }), slot: "trinket" });
+    const inv = load({
+        nextUid: 20, items: [old(5, "trinket_charm")],
+        equipped: { bow: bow(1), armor: armor(2), trinket1: old(3, "trinket_ring"), trinket2: old(4, "trinket_ring") },
+        mats: {}, starterGiven: true,
+    });
+    assert.equal(inv.equippedIn("ring").uid, 3);
+    assert.equal(inv.equippedIn("amulet"), null);
+    assert.deepEqual(inv.items.map(i => [i.uid, i.slot]), [[4, "ring"], [5, "amulet"]]);
+    assert.deepEqual(inv.loadWarnings, []);
+    const eq = inv.serialize().equipped as Record<string, unknown>;
+    assert.deepEqual(Object.keys(eq).sort(), ["amulet", "armor", "bow", "ring"]);
 });
 
 test("弓、衣服可以显式给槽；给错槽拒绝", () => {
@@ -263,7 +276,7 @@ test("读档 uid：nextUid = max(存档值, 最大 uid + 1)；重复的 uid 给�
     const d = {
         nextUid: 3,
         items: [bow(7), armor(7), bow(9)],
-        equipped: { bow: bow(9), armor: armor(2), trinket1: null, trinket2: null },
+        equipped: { bow: bow(9), armor: armor(2), amulet: null, ring: null },
         mats: {}, starterGiven: true,
     };
     const inv = load(d);
@@ -275,7 +288,7 @@ test("读档 uid：nextUid = max(存档值, 最大 uid + 1)；重复的 uid 给�
     assert.ok(inv.loadWarnings.some(w => w.indexOf("重复") >= 0));
     assert.ok(inv.loadWarnings.some(w => w.indexOf("nextUid") >= 0));
     // 存档值更大时用存档值
-    const inv2 = load({ ...d, nextUid: 100, items: [], equipped: { bow: bow(9), armor: null, trinket1: null, trinket2: null } });
+    const inv2 = load({ ...d, nextUid: 100, items: [], equipped: { bow: bow(9), armor: null, amulet: null, ring: null } });
     assert.equal(inv2.nextUid, 100);
     assert.deepEqual(inv2.loadWarnings, []);
 });
@@ -285,14 +298,14 @@ test("读档 uid：nextUid = max(存档值, 最大 uid + 1)；重复的 uid 给�
 test("存档往返（经过 JSON）：背包顺序、装备栏、素材、nextUid；serialize 是副本", () => {
     const { inv } = fresh();
     inv.addItem(bow(inv.allocUid(), { quality: "blue", enhance: 5, affixes: [{ id: "critRate", value: 0.01, boosts: 1 }] }));
-    inv.addItem(trinket(inv.allocUid()));
-    inv.equip(4, "trinket2");
+    inv.addItem(ring(inv.allocUid()));
+    inv.equip(4, "ring");
     inv.addMaterial("oak", 12);
     const d = JSON.parse(JSON.stringify(inv.serialize()));
     const inv2 = load(d);
     assert.deepEqual(inv2.serialize(), inv.serialize());
     assert.deepEqual(inv2.loadWarnings, []);
-    assert.equal(inv2.equippedIn("trinket2").uid, 4);
+    assert.equal(inv2.equippedIn("ring").uid, 4);
     assert.equal(inv2.items[0].affixes[0].boosts, 1);
     const s = inv2.serialize();
     s.mats.oak = 1;
@@ -313,7 +326,7 @@ test("坏存档：各种结构错误退回合法值，不丢正常的部分", ()
     const inv = load({
         nextUid: "x",
         items: [bow(5), null, { uid: 6, templateId: "nope" }, armor(7, { level: 9999 })],
-        equipped: { bow: armor(8), armor: "y", trinket1: trinket(9), trinket2: null },
+        equipped: { bow: armor(8), armor: "y", ring: ring(9), amulet: null },
         mats: { oak: 3, copper: -1, plantain: "2", wolfHide: NaN, stone: 5000, "": 4 },
         starterGiven: true,
     });
@@ -321,7 +334,7 @@ test("坏存档：各种结构错误退回合法值，不丢正常的部分", ()
     assert.equal(inv.items[2].level, 300, "等级截断（parseItem）");
     assert.equal(inv.equippedIn("bow"), null);
     assert.equal(inv.equippedIn("armor"), null);
-    assert.equal(inv.equippedIn("trinket1").uid, 9);
+    assert.equal(inv.equippedIn("ring").uid, 9);
     assert.equal(inv.nextUid, 10);
     assert.equal(inv.materialCount("oak"), 3);
     assert.equal(inv.materialCount("stone"), 999);
@@ -338,7 +351,7 @@ test("坏存档：各种结构错误退回合法值，不丢正常的部分", ()
 test("坏存档：背包超过 60 件全部保留（不丢东西），full 为 true，不能再加", () => {
     const items: ItemInstance[] = [];
     for (let i = 1; i <= 65; i++) items.push(bow(i));
-    const inv = load({ nextUid: 66, items, equipped: { bow: null, armor: null, trinket1: null, trinket2: null }, mats: {}, starterGiven: true });
+    const inv = load({ nextUid: 66, items, equipped: { bow: null, armor: null, amulet: null, ring: null }, mats: {}, starterGiven: true });
     assert.equal(inv.count, 65);
     assert.equal(inv.full, true);
     assert.equal(inv.addItem(bow(100)), false);
@@ -351,7 +364,7 @@ test("读档会清掉旧状态（同一个实例读两次）", () => {
     inv.addMaterial("oak", 3);
     const w = console.warn;
     console.warn = () => { };
-    try { inv.deserialize({ nextUid: 1, items: [], equipped: { bow: null, armor: null, trinket1: null, trinket2: null }, mats: {}, starterGiven: true }); } finally { console.warn = w; }
+    try { inv.deserialize({ nextUid: 1, items: [], equipped: { bow: null, armor: null, amulet: null, ring: null }, mats: {}, starterGiven: true }); } finally { console.warn = w; }
     assert.equal(inv.count, 0);
     assert.equal(inv.equippedItems().length, 0);
     assert.equal(inv.materialCount("oak"), 0);
@@ -471,8 +484,8 @@ test("recalc：攻击%、生命% 乘在（基础 + 主属性）上；饰品主�
     const items = [
         bow(1),                                                                                 // 攻击 7.7 → 8
         armor(2, { quality: "green", affixes: [{ id: "atkPct", value: 0.02, boosts: 0 }] }),   // 生命 64 × 1.15 = 73.6 → 74，防御 11.7 × 1.15 = 13.455 → 13
-        trinket(3, { quality: "green", affixes: [{ id: "hpPct", value: 0.02, boosts: 0 }] }),  // 暴击率 0.04 × 1.15 = 4.6% → 5%
-        trinket(4, { mainOption: "critDmg", quality: "green", affixes: [{ id: "fireDmg", value: 0.03, boosts: 0 }] }), // 暴击伤害 0.1 × 1.15 = 11.5% → 12%
+        ring(3, { quality: "green", affixes: [{ id: "hpPct", value: 0.02, boosts: 0 }] }),  // 暴击率 0.04 × 1.15 = 4.6% → 5%
+        amulet(4, { mainOption: "critDmg", quality: "green", affixes: [{ id: "fireDmg", value: 0.03, boosts: 0 }] }), // 暴击伤害 0.1 × 1.15 = 11.5% → 12%
     ];
     const s = recalc(1, items);
     assert.equal(s.atk, 29);                        // 28 × 1.02 = 28.56 → 29（乘在 28 上，不是 20 上：20 × 1.02 只有 20）
@@ -490,8 +503,8 @@ test("recalc：其余词条（防御%、暴击、精通、攻速、移速、冷�
     const items = [
         bow(1, { quality: "blue", enhance: 5, affixes: [{ id: "attackSpeed", value: 0.02, boosts: 1 }, { id: "eliteDmg", value: 0.04, boosts: 0 }] }),
         armor(2, { quality: "blue", affixes: [{ id: "defPct", value: 0.1, boosts: 0 }, { id: "moveSpeed", value: 0.01, boosts: 0 }] }),
-        trinket(3, { mainOption: "mastery", quality: "blue", affixes: [{ id: "critRate", value: 0.01, boosts: 0 }, { id: "maxStamina", value: 5, boosts: 0 }] }),
-        trinket(4, { quality: "green", affixes: [{ id: "cdr", value: 0.02, boosts: 0 }] }),
+        ring(3, { mainOption: "mastery", quality: "blue", affixes: [{ id: "critRate", value: 0.01, boosts: 0 }, { id: "maxStamina", value: 5, boosts: 0 }] }),
+        amulet(4, { quality: "green", affixes: [{ id: "cdr", value: 0.02, boosts: 0 }] }),
     ];
     const s = recalc(1, items);
     near(s.attackSpeed, 0.03, 1e-12);               // 0.02 × 1.5
@@ -506,7 +519,7 @@ test("recalc：其余词条（防御%、暴击、精通、攻速、移速、冷�
 });
 
 test("recalc：按设计 02 §2 上限截断（暴击率 75%、攻速 +50%）", () => {
-    const t = (uid: number, v: number) => trinket(uid, { quality: "blue", affixes: [{ id: "critRate", value: v, boosts: 0 }, { id: "attackSpeed", value: 0.4, boosts: 0 }] });
+    const t = (uid: number, v: number) => ring(uid, { quality: "blue", affixes: [{ id: "critRate", value: v, boosts: 0 }, { id: "attackSpeed", value: 0.4, boosts: 0 }] });
     const s = recalc(1, [t(1, 0.5), t(2, 0.5)]);
     assert.equal(s.critRate, 0.75);
     assert.equal(s.attackSpeed, 0.5);

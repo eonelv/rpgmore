@@ -40,6 +40,12 @@ export interface TownDef {
 export const TOWNS: Readonly<Record<string, TownDef>> = {
     shili: { id: "shili", name: "十里亭驿", area: "长风原", wall: [0.86, 0.80, 0.66], roof: [0.30, 0.42, 0.50] },
     fenglin: { id: "fenglin", name: "枫林村", area: "赤枫丘", wall: [0.72, 0.56, 0.40], roof: [0.62, 0.22, 0.16] },
+    // 5.15 追加（设计 08 §6–§9）：明月湖、迷雾林、栖霞谷、苍龙岭各一个聚落。
+    // 位置和半径由场景里的 TownArea 节点决定（5.18 摆放），这里只放名字和配色
+    yuge: { id: "yuge", name: "渔歌渡", area: "明月湖", wall: [0.80, 0.74, 0.60], roof: [0.20, 0.38, 0.50] },
+    shoulin: { id: "shoulin", name: "守林人小屋", area: "迷雾林", wall: [0.46, 0.36, 0.24], roof: [0.28, 0.38, 0.24] },
+    xiayin: { id: "xiayin", name: "霞隐观", area: "栖霞谷", wall: [0.82, 0.70, 0.62], roof: [0.55, 0.30, 0.36] },
+    longji: { id: "longji", name: "龙脊驿", area: "苍龙岭", wall: [0.62, 0.58, 0.54], roof: [0.36, 0.40, 0.46] },
 };
 
 /** TownArea 的下拉选项 */
@@ -127,6 +133,75 @@ export const NPCS: Readonly<Record<string, NpcDef>> = {
     ranger: {
         id: "ranger", name: "巡山人", town: "fenglin", portrait: "npc_ranger", dialog: "ranger_greet",
         role: "story", color: [0.89, 0.66, 0.24], size: 0.95, shop: { goods: [] },
+    },
+    // ── 5.15 追加：明月湖 · 渔歌渡（设计 08 §6、11 §5、16 §6 的渡海委托） ──
+    // 坐标由 5.18 在场景里摆放，这里不放坐标
+    fisherman: {
+        id: "fisherman", name: "渔夫", town: "yuge", portrait: "npc_fisherman", dialog: "fisherman_greet",
+        role: "story", color: [0.30, 0.50, 0.62], size: 1, shop: { goods: [] },
+    },
+    boatman: {
+        id: "boatman", name: "船工", town: "yuge", portrait: "npc_boatman", dialog: "boatman_greet",
+        role: "story", color: [0.34, 0.42, 0.50], size: 1, shop: { goods: [] },
+    },
+    grocerYuge: {
+        id: "grocerYuge", name: "渔铺掌柜", town: "yuge", portrait: "npc_grocerYuge", dialog: "grocerYuge_greet",
+        role: "merchant", color: [0.52, 0.66, 0.72], size: 0.95, shop: { goods: [] },
+    },
+    netmender: {
+        id: "netmender", name: "补网的", town: "yuge", portrait: "npc_netmender", dialog: "netmender_greet",
+        role: "story", color: [0.62, 0.66, 0.58], size: 0.95, shop: { goods: [] },
+    },
+    // ── 5.15 追加：迷雾林 · 守林人小屋（设计 08 §7、11 §5；药炉入住家园的药师，设计 10 的阶段 5 配方） ──
+    warden: {
+        id: "warden", name: "守林人", town: "shoulin", portrait: "npc_warden", dialog: "warden_greet",
+        role: "story", color: [0.34, 0.46, 0.30], size: 1, shop: { goods: [] },
+    },
+    herbalistMist: {
+        id: "herbalistMist", name: "林中药师", town: "shoulin", portrait: "npc_herbalistMist", dialog: "herbalistMist_greet",
+        role: "herbalist", color: [0.60, 0.72, 0.46], size: 0.95, shop: { goods: [] },
+    },
+    tracker: {
+        id: "tracker", name: "寻鹿人", town: "shoulin", portrait: "npc_tracker", dialog: "tracker_greet",
+        role: "story", color: [0.50, 0.42, 0.28], size: 0.95, shop: { goods: [] },
+    },
+    woodcutter: {
+        id: "woodcutter", name: "樵夫", town: "shoulin", portrait: "npc_woodcutter", dialog: "woodcutter_greet",
+        role: "story", color: [0.42, 0.30, 0.20], size: 1.05, shop: { goods: [] },
+    },
+    // ── 5.15 追加：栖霞谷 · 霞隐观（设计 08 §8、11 §5；驿丞之女，3.8 日志"她在栖霞谷，不在本批"） ──
+    taoist: {
+        id: "taoist", name: "观里道士", town: "xiayin", portrait: "npc_taoist", dialog: "taoist_greet",
+        role: "story", color: [0.78, 0.78, 0.74], size: 1, shop: { goods: [] },
+    },
+    postmasterDaughter: {
+        id: "postmasterDaughter", name: "驿丞之女", town: "xiayin", portrait: "npc_postmasterDaughter", dialog: "postmasterDaughter_greet",
+        role: "story", color: [0.86, 0.66, 0.62], size: 0.9, shop: { goods: [] },
+    },
+    grocerXiayin: {
+        id: "grocerXiayin", name: "观里执事", town: "xiayin", portrait: "npc_grocerXiayin", dialog: "grocerXiayin_greet",
+        role: "merchant", color: [0.66, 0.58, 0.52], size: 0.95, shop: { goods: [] },
+    },
+    gardener: {
+        id: "gardener", name: "种花的", town: "xiayin", portrait: "npc_gardener", dialog: "gardener_greet",
+        role: "story", color: [0.72, 0.52, 0.56], size: 0.95, shop: { goods: [] },
+    },
+    // ── 5.15 追加：苍龙岭 · 龙脊驿（设计 08 §9、11 §5、11 §6 的银鱼委托） ──
+    peakElder: {
+        id: "peakElder", name: "摘星峰老人", town: "longji", portrait: "npc_peakElder", dialog: "peakElder_greet",
+        role: "story", color: [0.74, 0.74, 0.78], size: 0.9, shop: { goods: [] },
+    },
+    tailor: {
+        id: "tailor", name: "老裁缝", town: "longji", portrait: "npc_tailor", dialog: "tailor_greet",
+        role: "story", color: [0.56, 0.50, 0.60], size: 0.95, shop: { goods: [] },
+    },
+    cookLongji: {
+        id: "cookLongji", name: "驿站厨子", town: "longji", portrait: "npc_cookLongji", dialog: "cookLongji_greet",
+        role: "story", color: [0.66, 0.46, 0.30], size: 1, shop: { goods: [] },
+    },
+    smithLongji: {
+        id: "smithLongji", name: "驿站铁匠", town: "longji", portrait: "npc_smithLongji", dialog: "smithLongji_greet",
+        role: "smith", color: [0.44, 0.44, 0.48], size: 1.05, shop: { goods: [] },
     },
 };
 

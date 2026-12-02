@@ -9,6 +9,7 @@ export class UIConst {
     public static readonly PKG_CHARACTER = "Character";
     public static readonly PKG_MAIN_HUD = "MainHud";
     public static readonly PKG_DIALOG = "Dialog";
+    public static readonly PKG_TALENT = "Talent";
 
     public static readonly ITEM_RENDER = "ui://Common/ItemRender";
     public static readonly MATERIAL_RENDER = "ui://Bag/MaterialRender";
@@ -16,6 +17,7 @@ export class UIConst {
     public static readonly ABILITY_RENDER = "ui://Character/AbilityRender";
     public static readonly CHOICE_RENDER = "ui://Dialog/ChoiceRender";
     public static readonly QUEST_RENDER = "ui://MainHud/QuestRender";
+    public static readonly TALENT_RENDER = "ui://Talent/TalentRender";
 
     /** 公共包的加载路径（各界面 getExtPkgPath 带上） */
     public static readonly PATH_COMMON = "resources/ui/Common";

@@ -18,9 +18,13 @@ import { Mover } from "../../world/Mover";
 import { NavGrid } from "../../world/NavGrid";
 import { Vec2 } from "../../world/PathFinder";
 import { groundY } from "../../world/WorldGen";
+import { CELL, Cell } from "../../world/WorldConfig";
+import { FALL_LEDGE_DROP, SHORE_FAR } from "../../data/Locomotion";
+import { ABILITY_BITS } from "../../data/Abilities";
 import { playerStats } from "../combat/Stats";
 import { ChargeTimer, PlayerShot, shotFromCharge } from "./Charge";
 import { DodgeControl, DodgeStart } from "./Dodge";
+import { LocoContext, LocoStep, Locomotion } from "./Locomotion";
 import { Stamina } from "./Stamina";
 
 // 移动速度、射箭节奏是玩法数值，0.4 移到 data/Player.ts
@@ -51,6 +55,8 @@ export class Player extends Mover {
     readonly stamina = new Stamina();
     /** 翻滚、翻滚缓冲、极限闪避 */
     private dodge = new DodgeControl(this.stamina);
+    /** 移动状态机（5.1）：游泳、攀爬、滑翔、下落、骑乘。纯逻辑，Player 每帧喂它输入 */
+    private loco = new Locomotion();
     /** 蓄力计时 */
     private charge = new ChargeTimer();
     /** 这一箭的蓄力时间（秒，0 = 普攻）。放箭时由 PlayerCombat 通过 shotCharge 读取 */
@@ -78,10 +84,14 @@ export class Player extends Mover {
         this.model = model;
         this.lastX = pos.x;
         this.lastZ = pos.z;
+        // 滑翔、下落时节点放在空中的绝对高度（Mover 的通用入口，5.1）；不在空中时为 -Infinity，和原来一样贴地
+        this.airY = () => this.loco.airY;
     }
 
-    /** 现在能不能开始射下一箭（普攻动作、蓄力、翻滚中、死亡后都不能） */
-    get canAttack() { return !this._dead && this.atkT < 0 && !this.charge.active && !this.dodge.motion.active; }
+    /** 现在能不能开始射下一箭（普攻动作、蓄力、翻滚中、死亡后都不能；游泳和攀爬中也不能，设计 05 §4.1、§4.2） */
+    get canAttack() {
+        return !this._dead && this.atkT < 0 && !this.charge.active && !this.dodge.motion.active && this.loco.canAttack;
+    }
 
     /** 已死亡（1.7；HUD 读，计划修订 #64 的 HudPlayerView.dead） */
     get dead() { return this._dead; }
@@ -104,18 +114,118 @@ export class Player extends Mover {
     /** 记录中的即将命中主角的敌方攻击数（DEBUG 读数用） */
     get incomingCount() { return this.dodge.incoming.count; }
 
-    // ---------------- 5.0 接口先行：移动状态（5.1 实现状态机后返回真实值） ----------------
+    // ---------------- 5.1：移动状态（5.0 的占位换成状态机的真实值） ----------------
 
-    /** 当前移动状态（5.0 先固定为 "walk"；骑乘由 Mount 管，5.1 把它并进状态机） */
-    get locomotion(): LocomotionState { return "walk"; }
-    /** 在水里（游泳或涉水；5.0 先固定 false。怪物的"湿"环境元素、雷导电读它） */
-    get inWater(): boolean { return false; }
-    /** 离地高度（米；滑翔、下落中 > 0，5.0 先固定 0） */
-    get airHeight(): number { return 0; }
-    /** 被定身 t 秒（藤蔓怪、古藤之母抓人；翻滚可以挣脱）。5.0 是空实现，5.1 接到状态机 */
-    root(t: number): void { void t; }
-    /** 被拖动 (dx, dz) 米（水鬼把主角拖进水里）。5.0 是空实现，5.1 接到状态机 */
-    pull(dx: number, dz: number): void { void dx; void dz; }
+    /** 当前移动状态（walk/swim/climb/glide/ride；自由下落对外仍报 walk，用 falling 区分） */
+    get locomotion(): LocomotionState { return this.loco.state; }
+    /** 在水里（游泳，或站在水格子上涉水。怪物的"湿"环境元素、雷导电读它，涉水也算湿） */
+    get inWater(): boolean { return this.loco.inWater; }
+    /** 离地高度（米；滑翔、下落中 > 0） */
+    get airHeight(): number { return this.loco.airHeight; }
+    /** 正在自由下落（没展开滑翔） */
+    get falling(): boolean { return this.loco.falling; }
+    /** 被定身中（藤蔓怪、古藤之母抓人） */
+    get rooted(): boolean { return this.loco.rootedNow; }
+    /** 现在能不能召唤坐骑（游泳、攀爬中不能，设计 06 §4） */
+    get canSummonMount(): boolean { return this.loco.canSummonMount; }
+    /**
+     * 是否雨天（攀爬消耗 ×1.5）。组装根注入 WeatherState 的判断，每帧现读；不设时按不下雨。
+     * 状态机不读天气系统（设计 05 §4.2 的雨天由调用方传入）
+     */
+    raining: () => boolean = () => false;
+    /** 是否在骑乘（4.7）。组装根注入 () => mount.riding；不设时不骑 */
+    riding: () => boolean = () => false;
+
+    /** 被定身 t 秒（取剩余时间和 t 的较大值；翻滚成功时挣脱） */
+    root(t: number): void { this.loco.root(t); }
+    /**
+     * 被拖动 (dx, dz) 米（水鬼把主角拖进水里）。无阻挡应用：拖进水里不受"没有游泳能力会被挡住"的限制。
+     * 不改变面向（被拖不是主动移动）
+     */
+    pull(dx: number, dz: number): void {
+        if (this._dead) return;
+        const d = this.loco.pull(dx, dz);
+        this.pos.x += d.dx;
+        this.pos.z += d.dz;
+        this.syncNode();
+    }
+
+    /**
+     * 地面高度（米）。默认就是 WorldGen.groundY；状态机的坡度、空中高度和 moveFree 的走下坎检测都读它。
+     * 留成字段只是为了测试能换成可控的地形（真实地形是程序生成的），游戏里不改
+     */
+    groundAt: (x: number, z: number) => number = groundY;
+
+    /** 复用的状态机输入（每帧现填，不 new） */
+    private locoCtx: LocoContext = {
+        x: 0, z: 0, cellKind: 0, shoreCells: 0, dirX: 0, dirZ: 0,
+        jumpPressed: false, dt: 0, abilities: 0, raining: false, maxHp: 100,
+        waterKind: Cell.Water, mountainKind: Cell.Mountain, riding: false,
+        groundAt: (x, z) => this.groundAt(x, z), canStand: (x, z) => this.canStand(x, z),
+        canFly: (x, z) => this.canStand(x, z, ABILITY_BITS.swim),
+    };
+
+    /**
+     * 推进移动状态机一帧（5.1，PlayerMovement 在移动分支里调用）。
+     * 返回这一帧的位移建议：takeover 为 true 时 PlayerMovement 按 dx/dz 移动（不再走步行 moveFree），
+     * flying 为 true 时位移不检查阻挡（滑翔、下落、溺水回岸）。
+     * 状态切换、溺水、着地的事件在这里 emit。
+     */
+    stepLocomotion(dt: number, dirX: number, dirZ: number, jumpPressed: boolean): LocoStep {
+        const c = this.locoCtx;
+        c.x = this.pos.x; c.z = this.pos.z;
+        const gx = Math.floor(this.pos.x / CELL), gz = Math.floor(this.pos.z / CELL);
+        c.cellKind = this.nav.kind(gx, gz);
+        c.shoreCells = this.shoreCells(gx, gz, c.cellKind);
+        c.dirX = dirX; c.dirZ = dirZ;
+        c.jumpPressed = jumpPressed;
+        c.dt = dt;
+        c.abilities = this.abilities ? this.abilities() : 0;
+        c.raining = this.raining();
+        c.maxHp = this.maxHp;
+        c.riding = this.riding();
+        const step = this.loco.step(c, this.stamina);
+        this.emitLoco(step);
+        return step;
+    }
+
+    /**
+     * 状态机事件转成 GameEvents（事件对象每次新建：状态切换和溺水每秒最多一次，不进热路径）。
+     * 溺水、摔伤扣血走 hurt（复核退回第 8 条）：发 playerHurt、扣到 0 时死亡。
+     * 溺水的顺序：先发 drowned、再扣血，位移（回岸）由 PlayerMovement 在这之后应用——
+     * 扣血致死时 moveFlying 在死亡中不动，主角倒在溺水处，复活由 PlayerLife 放到复活点（不先拉回岸再倒下）
+     */
+    private emitLoco(step: LocoStep) {
+        for (const e of step.events) {
+            if (e.kind === "locomotionChanged") events.emit("locomotionChanged", { state: e.state, prev: e.prev });
+            else if (e.kind === "drowned") {
+                events.emit("drowned", { pos: { x: e.pos.x, z: e.pos.z }, hpLost: e.hpLost });
+                this.hurt(e.hpLost);
+            } else {
+                events.emit("glideLanded", { pos: { x: e.pos.x, z: e.pos.z }, fallHeight: e.fallHeight, damage: e.damage });
+                if (e.damage > 0) this.hurt(e.damage);
+            }
+        }
+    }
+
+    /** 离最近岸边多少格（不在水里返回 0）。八邻域里有非水格子就是 1 格内（涉水按步行） */
+    private shoreCells(gx: number, gz: number, kind: number): number {
+        if (kind !== Cell.Water) return 0;
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dz === 0) continue;
+            if (this.nav.kind(gx + dx, gz + dz) !== Cell.Water) return 1;
+        }
+        return SHORE_FAR;   // 更远的距离不影响判定（涉水只看 ≤ 1 格），不用再搜
+    }
+
+    /**
+     * 从高处掉下（5.1）：fromY 是走下坎之前的地面高度，groundNow 是现在脚下的。
+     * moveFree 发现地面骤降超过 FALL_LEDGE_DROP 时调用；在地上走时才生效（游泳、攀爬、滑翔、下落中不重复触发）
+     */
+    dropOff(fromY: number, groundNow: number): void { this.loco.dropOff(fromY, groundNow); }
+
+    /** 翻滚成功时挣脱定身（设计：翻滚可以挣脱） */
+    private breakRoot(): void { this.loco.breakRoot(); }
 
     /**
      * 被打中：扣 damage 点血（怪物按 Damage.calc 算好的伤害，任务 1.4）。扣到 0 时死亡（1.7）：打断蓄力、普攻、翻滚，放弃寻路路径。
@@ -148,6 +258,8 @@ export class Player extends Mover {
         this.pos.z = z;
         this.lastX = x;
         this.lastZ = z;
+        // 移动状态机回到地面（滑翔中死亡后复活不会浮在空中，5.A 第二次复核新问题 1）
+        this.loco.reset(x, z);
         this.model.root.transform.localRotationEulerX = 0;
         this.syncNode();
     }
@@ -165,6 +277,8 @@ export class Player extends Mover {
         this.pos.z = z;
         this.lastX = x;
         this.lastZ = z;
+        // 移动状态机回到地面（下落中传送不会按原来的落差摔伤，5.A 第二次复核新问题 1）
+        this.loco.reset(x, z);
         this.syncNode();
     }
 
@@ -182,10 +296,29 @@ export class Player extends Mover {
         }
     }
 
-    /** 死亡中不能自由移动（WASD、摇杆、翻滚位移都走这里） */
+    /**
+     * 自由移动，并检测从高处掉下（5.1）：这一步地面高度骤降超过 FALL_LEDGE_DROP 时进入下落。
+     * 滑翔、下落、溺水回岸的无阻挡位移走 moveFlying，不经过这里，不会重复触发。
+     */
     moveFree(dx: number, dz: number) {
         if (this._dead) return;
+        const y0 = this.groundAt(this.pos.x, this.pos.z);
         super.moveFree(dx, dz);
+        const g1 = this.groundAt(this.pos.x, this.pos.z);
+        if (y0 - g1 > FALL_LEDGE_DROP) this.loco.dropOff(y0, g1);
+    }
+
+    /**
+     * 不再检查阻挡的位移（5.1）：滑翔、下落、着地、溺水回岸用。空中的撞墙和落点状态机已经用 canStand 检查过
+     * （复核退回第 9 条），这里直接应用；也不走 moveFree 的落差检测（下落本身就是掉落，不能再触发一次）。
+     * 有位移时面向跟着转（和 moveFree 一样）
+     */
+    moveFlying(dx: number, dz: number) {
+        if (this._dead) return;
+        if (dx !== 0 || dz !== 0) this.heading = Math.atan2(dx, dz);
+        this.pos.x += dx;
+        this.pos.z += dz;
+        this.syncNode();
     }
 
     /** 死亡中不沿路径走（返回 false = 没走到终点，PlayerMovement 不会续接分段寻路） */
@@ -267,6 +400,8 @@ export class Player extends Mover {
      */
     requestDodge(): DodgeStart {
         if (this._dead) return "busy";
+        // 5.1：游泳、攀爬、滑翔、下落中空格是"跳"（PlayerMovement 交给状态机），不翻滚
+        if (!this.loco.canDodge) return "busy";
         let dx = this.moveDirX, dz = this.moveDirZ;
         if (!dx && !dz) { dx = Math.sin(this.heading); dz = Math.cos(this.heading); }
         const r = this.dodge.tryStart(dx, dz, this.drawing);
@@ -276,6 +411,7 @@ export class Player extends Mover {
             this.fireNow = false;
             this.heading = Math.atan2(this.dodge.motion.dirX, this.dodge.motion.dirZ);
             this.syncNode();
+            this.breakRoot();   // 5.1：翻滚成功挣脱定身
             this.onDodgeStart();
             if (r === "perfect") {
                 this.nextCrit = true;
@@ -347,8 +483,8 @@ export class Player extends Mover {
             return false;
         }
 
-        // 1.2：灵息恢复、翻滚缓冲、即将命中的攻击（组装根没接敌人时间时用 gdt）
-        this.stamina.update(dt);
+        // 1.2：灵息恢复（水里和攀爬中不恢复，设计 05 §3）、翻滚缓冲、即将命中的攻击（组装根没接敌人时间时用 gdt）
+        if (this.loco.canRegen) this.stamina.update(dt);
         this.dodge.update(dt);
         if (!this.enemyClock) this.dodge.incoming.update(dt);
         // 拉弓时按的翻滚：箭射出去之后（上一帧已放箭）马上翻
@@ -360,6 +496,11 @@ export class Player extends Mover {
             else this.model.poseRoll(dt, this.dodge.motion.progress);
             return false;
         }
+        // 5.1：游泳、攀爬、滑翔的姿势（占位，world/Archer 的入口）。不举弓，覆盖后面的射箭姿势
+        const loco = this.loco.state;
+        if (loco === "swim") { this.model.poseSwim(dt, moving); return false; }
+        if (loco === "climb") { this.model.poseClimb(dt, moving); return false; }
+        if (loco === "glide" || this.loco.falling) { this.model.poseGlide(dt); return false; }
         if (this.charge.active) {
             if (this.charge.update(dt)) this.onChargeFull();
             const t = this.charge.t;

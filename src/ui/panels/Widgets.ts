@@ -20,7 +20,7 @@ export const TOOLTIP_W = 240;
 const TOOLTIP_PAD = 10;
 const TOOLTIP_FONT = 15;
 const TOOLTIP_LINE_H = 20;
-/** tooltip 最多显示的行数：名字 1 + 两段（饰品两个槽都满时）×（对比对象 1 + 10 项属性） */
+/** tooltip 最多显示的行数：名字 1 + 两段 ×（对比对象 1 + 10 项属性）（饰品拆分前的上限，留着当余量） */
 export const TOOLTIP_MAX_LINES = 23;
 /** tooltip 背景透明度 */
 const TOOLTIP_ALPHA = 0.94;
@@ -205,7 +205,7 @@ const DETAIL_FONT = 15;
 const DETAIL_LINE_H = 19;
 export const DETAIL_BUTTON_H = 32;
 const DETAIL_BUTTON_GAP = 8;
-/** 详情框最多几个按钮（饰品：装到饰品 1 / 饰品 2） */
+/** 详情框最多几个按钮（现在只用一个"装备"或"卸下"，留一个余量） */
 const DETAIL_MAX_BUTTONS = 2;
 /** 详情框需要的最小高度：全部行 + 状态行 + 按钮 */
 export const DETAIL_MIN_H = DETAIL_MAX_LINES * DETAIL_LINE_H + DETAIL_LINE_H + DETAIL_BUTTON_H;

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="rpgtal01">
+  <resources>
+    <component id="t1a0001" name="TalentRender.xml" path="/" exported="true"/>
+    <component id="t1a0002" name="TalentUI.xml" path="/" exported="true"/>
+  </resources>
+  <publish/>
+</packageDescription>

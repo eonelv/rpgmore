@@ -191,15 +191,22 @@ export class ElementStatus {
     /**
      * 包一层箭的目标集合（组装根在创建 ArrowManager 时调用一次，不在帧循环里调用）：
      * targets 原样转发，damage 先交给 source 扣血、再按命中信息叠层或触发反应。
-     * 这样不用改 MonsterManager；燃烧跳伤和反应伤害直接走 host.damage，不经过这里
+     * 这样不用改 MonsterManager；燃烧跳伤和反应伤害直接走 host.damage，不经过这里。
+     * 5.4 复核退回 16：被免疫的命中不叠层、不点燃。source 可以提供 elementImmune(target)，
+     * 返回这只怪免疫的元素 id（MonsterManager 读 mods.elementImmune）；命中元素和它相同就跳过 onHit。
+     * 不提供时和以前完全一样。改动只在 wrap 这一处（5.3 接手时注意：判断靠 source.elementImmune，不在 onHit 里）
      */
-    wrap<T extends StatusTarget>(source: { readonly targets: readonly T[]; damage(target: T, amount: number, hit?: HitInfo): void }):
+    wrap<T extends StatusTarget>(source: { readonly targets: readonly T[]; damage(target: T, amount: number, hit?: HitInfo): void;
+        elementImmune?(target: T): string }):
         { readonly targets: readonly T[]; damage(target: T, amount: number, hit?: HitInfo): void } {
         const self = this;
         return {
             get targets() { return source.targets; },
             damage(target: T, amount: number, hit?: HitInfo) {
                 source.damage(target, amount, hit);
+                // 免疫的命中不叠层（5.4 复核退回 16）：元素护体整下打空时，不点燃、不叠层
+                const immune = source.elementImmune ? source.elementImmune(target) : "";
+                if (immune !== "" && hit && hit.element === immune) return;
                 self.onHit(target, hit);
             },
         };

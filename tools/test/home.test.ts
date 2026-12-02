@@ -39,7 +39,7 @@ function mk(uid: number, p: Partial<ItemInstance> = {}): ItemInstance {
 
 function emptyInv(): Inventory {
     const inv = new Inventory();
-    inv.deserialize({ nextUid: 1, items: [], equipped: { bow: null, armor: null, trinket1: null, trinket2: null }, mats: {}, starterGiven: true });
+    inv.deserialize({ nextUid: 1, items: [], equipped: { bow: null, armor: null, amulet: null, ring: null }, mats: {}, starterGiven: true });
     return inv;
 }
 

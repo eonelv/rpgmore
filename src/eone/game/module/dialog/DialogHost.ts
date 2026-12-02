@@ -43,6 +43,8 @@ export class DialogHost {
     public onAction: (id: string) => void = () => { };
     /** 进入一段对话时调用（存档标记"看过"） */
     public onSeen: (id: string) => void = () => { };
+    /** 手机上点了靠近提示框（组装根让它和按一下交互键一样） */
+    public onPromptTap: () => void = () => { };
 
     private _npc: NpcDef | null = null;
     private readonly _prompt = new Laya.Sprite();
@@ -58,7 +60,11 @@ export class DialogHost {
         d.onAction = id => this.onAction(id);
         d.onEnd = () => UIMgr.ins.closeUI(FunID.DIALOG);
 
-        this._prompt.mouseEnabled = false;
+        // 手机上提示框可以点（点它 = 按交互键）；电脑上不接收鼠标
+        this._prompt.mouseEnabled = this.touch;
+        if (this.touch) {
+            this._prompt.on(Laya.Event.CLICK, this, () => this.onPromptTap());
+        }
         this._prompt.visible = false;
         styleText(this._promptText, 16, TEXT_COLOR.body);
         this._promptText.align = "center";
@@ -113,10 +119,17 @@ export class DialogHost {
         }
     }
 
+    /** 舞台坐标 (x, y) 落在显示着的提示框上（手机：点提示框时不当成点地面） */
+    public promptHit(x: number, y: number): boolean {
+        const p = this._prompt;
+        return p.visible && x >= p.x && x < p.x + p.width && y >= p.y && y < p.y + p.height;
+    }
+
     public destroy(): void {
         Laya.stage.off(Laya.Event.RESIZE, this, this.placePrompt);
         this._prompt.destroy(true);
         this.dialog.onEnd = () => { };
+        this.onPromptTap = () => { };
         if (DialogHost.active === this) {
             DialogHost.active = null;
         }

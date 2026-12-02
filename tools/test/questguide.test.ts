@@ -233,7 +233,7 @@ test("placeCenter：出生单元小地名格子中心（字面量，四舍五入
 // ───────── 真实任务表 + 场景 ─────────
 
 test("真实任务表 + 场景（3.11 的 Scene.ls）：除了 use、collect，每一步都能找到位置；没有位置的步骤是 main2#1 use、town2#3 collect", () => {
-    assert.deepEqual(unlocatedSteps(QUESTS), ["main2#1 use", "town2#3 collect"]);
+    assert.deepEqual(unlocatedSteps(QUESTS), ["main2#1 use", "town2#3 collect", "main4#1 use", "cross6b#1 collect"]);
     const lv = parseLevel(readFileSync(SCENE_FILE, "utf8"));
     const world = {
         npcs: lv.npcs, lairs: lv.lairs, spawns: lv.spawns,

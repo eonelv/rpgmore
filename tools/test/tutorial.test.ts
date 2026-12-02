@@ -432,15 +432,15 @@ test("回访：首杀狼王后出重大横幅，指向最近的、还没到过�
     assert.deepEqual(ids(n), []);
 });
 
-test("回访：能力已授予（掩码里已有风）时照样按风箭算；到过的锁点不算；手机上不出元素切换", () => {
+test("回访：能力已授予（掩码里已有风）时照样按风箭算；到过的锁点不算；手机上也出元素切换（高亮元素键）", () => {
     const r = started({}, true);
     r.st.mask = 1;
     r.reached.add("changfeng_windmillTop");
     r.t.onBossKilled("galeWolfKing", true);
     r.run(0.3);
-    assert.deepEqual(ids(r), ["revisit"]);
+    assert.deepEqual(ids(r), ["revisit", "element"]);
     assert.equal(r.shown[0].text, "有 1 处地方现在可以去了：地图上的金色问号");
-    assert.ok(r.t.has("element"), "手机上没有切换元素的按钮：记为已触发");
+    assert.equal(r.shown[1].text, "点元素键切换到风箭，射风车能放下吊篮");
 });
 
 test("回访：没有能去的锁点时不出横幅（照样记为已触发）", () => {

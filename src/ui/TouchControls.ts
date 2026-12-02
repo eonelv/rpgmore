@@ -7,8 +7,8 @@ export type TouchButton = TouchButtonId;
 
 /** 攻击键半径占屏幕短边的比例：其他按钮的 dx、dy、r 都以它为单位 */
 export const BUTTON_R_FRAC = 0.1;
-/** 攻击键中心离屏幕右边、下边的距离（攻击键半径的倍数） */
-const ATTACK_INSET = 1.5;
+/** 攻击键中心离屏幕右边、下边的距离（攻击键半径的倍数）；摇杆静止时中心离左边、下边也是这么远，两边对称 */
+export const ATTACK_INSET = 2;
 
 /** 一个按钮在舞台上的位置（像素） */
 export interface ButtonPlace {
@@ -23,7 +23,7 @@ export interface ButtonPlace {
 /**
  * 全部触屏按钮的位置（纯函数，不碰 Laya；tools/test/touchlayout.test.ts 用它检查重叠）。
  * @param W 舞台宽 @param H 舞台高 @param bottomInset 底部留给 DEBUG 面板的高度（右下组整体上移）
- * 右下组：R = 屏幕短边 × BUTTON_R_FRAC，攻击键中心 (W − 1.5R, H − inset − 1.5R)。
+ * 右下组：R = 屏幕短边 × BUTTON_R_FRAC，攻击键中心 (W − ATTACK_INSET·R, H − inset − ATTACK_INSET·R)。
  * 右上组：原点 (W − TOP_RIGHT_ANCHOR.right, TOP_RIGHT_ANCHOR.top)，dx、dy、r 同样以 R 为单位
  */
 export function layoutTouchButtons(W: number, H: number, bottomInset = 0): ButtonPlace[] {
@@ -208,10 +208,11 @@ export class TouchControls {
     private layout() {
         const W = Laya.stage.width, H = Laya.stage.height - this.bottomInset;
         this.S = Math.min(W, Laya.stage.height);
-        // 摇杆：平时停在左下角，手指按下时移到手指的位置
+        // 摇杆：平时停在左下角（和攻击键左右对称），手指按下时移到手指的位置
         this.stickR = this.S * 0.12;
-        this.restX = this.stickR * 1.6;
-        this.restY = H - this.stickR * 1.6;
+        const inset = this.S * BUTTON_R_FRAC * ATTACK_INSET;
+        this.restX = inset;
+        this.restY = H - inset;
         this.drawStick();
         this.placeStick(this.restX, this.restY, 0, 0);
         // 按钮位置：右下组相对攻击键、右上组相对小地图下方，表在 data/Input，换算在 layoutTouchButtons

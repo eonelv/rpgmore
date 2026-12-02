@@ -66,7 +66,7 @@
 
 ## 4. 装备图标（40）
 
-- 命名 `icon_<部位>_<序号>`：`bow`（弓）14 个、`armor`（衣服）14 个、`trinket`（饰品）12 个，序号两位。**部位英文名以任务 2.1 的模板 id 为准，规划者接线时核对**；如果 2.1 用了别的名字，改 `tools/gen/ui_placeholder.py` 的 `EQUIP_SLOTS` 和本表，再重跑两个脚本。
+- 命名 `icon_<部位>_<序号>`：`bow`（武器）14 个、`armor`（衣服）14 个、`trinket`（护身符/戒指）12 个，序号两位。**部位英文名以任务 2.1 的模板 id 为准，规划者接线时核对**；如果 2.1 用了别的名字，改 `tools/gen/ui_placeholder.py` 的 `EQUIP_SLOTS` 和本表，再重跑两个脚本。
 - 64×64，透明背景，物体占画面约 80%，不画边框（品质框单独叠加）。
 - **占位图用了不透明色块底，正式素材必须是透明底**，验收时不要照着占位图对比。
 - 序号大致按等级从低到高：01–05 长风原，06–10 赤枫丘到明月湖，11 以后更高级区域。图标和品质无关。
@@ -160,7 +160,7 @@
 | # | 文件 | 尺寸 | 内容 |
 |---|---|---|---|
 | 1 | `gen/icons/icons_equip.png` | 530×332 | 40 个装备图标，8 列，每格 64×64，间距 2 像素；坐标见 `gen/icons/icons_equip.json` |
-| 2 | `gen/icons/icons_mat.png` | 530×266 | 30 个素材图标，8 列，同上；坐标见 `gen/icons/icons_mat.json` |
+| 2 | `gen/icons/icons_mat.png` | 530×266 | 30 个素材图标，8 列，同上；坐标见 `gen/icons/icons_mat.json`。（已被 S5 §2.1 覆盖：阶段 5 补了 5 张素材图标，实际 530×332） |
 
 注意：`tools/gen/ui_placeholder.py` 会重画并**覆盖**全部单图。正式素材放进来以后不要再跑它；图集改用 `C:/Python312/python tools/gen/ui_placeholder.py --atlas-only`（只读现有单图重新打图集）。
 

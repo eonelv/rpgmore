@@ -145,12 +145,12 @@ test("提示卡片区（3.14b）：追踪 0/1/3 条、展开/折叠下，1、2�
     }
     // 两个点名的屏幕（字面量）：375×667 手机 DEBUG 54 追踪 3 条时只排 2 张；1334×750 手机横屏卡片在追踪栏下面、和栏对齐，3 张
     const small = questTrackerLayout(375, 667, true, 54, 3, false);
-    assert.deepEqual([small.mode, small.eventTop, small.areaTop, small.eventMax], ["column", 347, 347, 2]);
+    assert.deepEqual([small.mode, small.eventTop, small.areaTop, small.eventMax], ["column", 387, 387, 1]);
     const land = questTrackerLayout(1334, 750, true, 0, 3, false);
-    // 横屏手机：栏下面多了建议行（40），卡片区顶边 158 → 198
-    assert.deepEqual([land.mode, land.areaTop, land.eventRight, land.eventW, land.eventMax], ["side", 198, 1114, 230, 3]);
-    // 375×667 手机 DEBUG 54 太挤：不显示建议行（adviceH 0），卡片区和以前一样
-    assert.equal(small.adviceH, 0);
+    // 横屏手机：栏下面多了建议行（40），卡片区顶边 158 → 198；栏顶边让开 FPS、天气两行（10 → 38），198 → 226
+    assert.deepEqual([land.mode, land.areaTop, land.eventRight, land.eventW, land.eventMax], ["side", 226, 1114, 230, 3]);
+    // 375×667 手机 DEBUG 54：右下按钮改成攻击键左上的一圈弧后，栏右侧的下边界变低，建议行放得下了，卡片只剩 1 张
+    assert.equal(small.adviceH, ADVICE_ROW_H);
     assert.equal(land.adviceH, ADVICE_ROW_H);
     assert.equal(land.eventTop, 320, "eventTop（onEventTop）保持 3.14 的值：右上按钮下面 + 10，组装根改接 onEventArea 之前行为不变");
     for (const [W, H] of SCREENS) for (const touch of [false, true]) for (const inset of INSETS) for (const n of [0, 1, 3]) {
@@ -188,7 +188,7 @@ test("追踪栏布局：电脑和手机竖屏在小地图（按钮）下面靠�
     near(portrait.x + portrait.w, 411.7, 1e-9);
     assert.ok(portrait.y > 274, "在右上按钮下面");
     const land = questTrackerLayout(1334, 750, true, 0, 3, false);
-    assert.deepEqual([land.mode, land.x + land.w, land.y, land.rows], ["side", 1114, 10, 3]);
+    assert.deepEqual([land.mode, land.x + land.w, land.y, land.rows], ["side", 1114, 38, 3]);
     const small = questTrackerLayout(375, 667, true, 54, 3, false);
     assert.ok(small.rows >= 1 && small.rows < 3, "375×667 手机放不下 3 条时少显示");
     assert.equal(questTrackerLayout(1334, 750, false, 0, 1, false).rows, 1, "只有一条就显示一条");
@@ -406,17 +406,17 @@ test("HudModel.onEventArea + Toast.setEventArea：卡片按卡片区排、多出
         const areas: EventArea[] = [];
         m.onEventArea = a => { areas.push(a); toast.setEventArea(a); };
         m.refresh(true);
-        assert.deepEqual(areas.at(-1), { top: 347, right: 365, width: 320, max: 2 });
+        assert.deepEqual(areas.at(-1), { top: 387, right: 365, width: 320, max: 1 });
         for (const s of ["一", "二", "三"]) toast.event(s);
         toast.update(0.016);
-        assert.deepEqual(toast.model.events.shown.map(e => e.text), ["一", "二"], "同屏只排 2 张");
-        assert.deepEqual(toast.model.events.queue.map(e => e.text), ["三"]);
+        assert.deepEqual(toast.model.events.shown.map(e => e.text), ["一"], "同屏只排 1 张");
+        assert.deepEqual(toast.model.events.queue.map(e => e.text), ["二", "三"]);
         const cards = stage.children.filter(c => c.zOrder === UI_Z.toast)[0].children.filter(c => c.visible);
-        assert.deepEqual(cards.map(c => [c.x, c.y]), [[45, 347], [45, 381]], "右边 365、宽 320、从 347 往下");
+        assert.deepEqual(cards.map(c => [c.x, c.y]), [[45, 387]], "右边 365、宽 320、从 387 往下");
         // 换成横屏：卡片区变成追踪栏下面、和栏对齐，3 张
         stage.width = 1334; stage.height = 750;
         m.resize(1334, 750);
-        assert.deepEqual(areas.at(-1), { top: 198, right: 1114, width: 230, max: 3 });
+        assert.deepEqual(areas.at(-1), { top: 226, right: 1114, width: 230, max: 3 });
         toast.update(0.016);
         assert.deepEqual(toast.model.events.shown.map(e => e.text), ["一", "二", "三"], "区变大后排队的补上");
         const n = areas.length;

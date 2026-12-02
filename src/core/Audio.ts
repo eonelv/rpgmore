@@ -9,7 +9,11 @@
  * - 音量分组：master → sfx / music / ambient，最终音量 = master × 分组 × 清单默认音量 × opts.volume。
  * - 浏览器（尤其手机）要求用户手势后才能出声：第一次点击 / 触摸 / 按键时才创建并 resume AudioContext；
  *   解锁之前 play() 直接丢弃（不排队，免得解锁瞬间一起响）。iOS 来电等打断后 state 变为 interrupted，下一次手势会再 resume。
- * - 没有 WebAudio（旧浏览器、Node 测试环境）时所有方法静默返回，不抛异常。
+ * - 没有 WebAudio 时：给了 fallback（组装根给预先导出的 MP3 文件地址，tools/gen/sfx_mp3.py 生成）就用 audio 元素播放，
+ *   否则（Node 测试环境等）所有方法静默返回，不抛异常。LayaNative（Android APK）没有 AudioContext，走的就是 audio 元素：
+ *   它的 audio 只认 mp3 / wav / ogg 文件路径，不能播运行时合成的缓冲，所以合成音效要预先导出成 MP3（项目音频文件统一用 MP3）。
+ *   元素模式同样有去重、16 个声部上限和优先级替换（被替换的直接停，没有淡出）；变调用 playbackRate，
+ *   音量 = master × 分组 × 清单 × opts（元素没有分组节点，播放时乘好）。
  *
  * 分层：core/ 不能 import data/，清单（data/Audio 的 SFX_LIST）由组装根 Game.ts 传进来。
  * 模块加载时不访问 window / AudioContext，用到时才判断，所以在 Node 里 import 不会出错。
@@ -21,7 +25,7 @@
  * 不断开的话旧版 iOS Safari 会把节点一直留在音频图里，长时间战斗时越积越多。
  */
 import { registerReadout } from "./Debug";
-import { SynthParams, SynthSource } from "./SynthSfx";
+import { SynthParams, SynthSource, synthDuration } from "./SynthSfx";
 
 /** 音量分组（不含 master）。每个音效属于其中一个 */
 export type SfxGroup = "sfx" | "music" | "ambient";
@@ -78,6 +82,18 @@ export interface AudioOptions {
     gestureTarget?: GestureTarget | null;
     /** 是否注册 DEBUG 读数，不填为 true */
     debug?: boolean;
+    /** 没有 WebAudio 时的 audio 元素后备。不填则没有 WebAudio 时静音 */
+    fallback?: ElementFallback | null;
+}
+
+/** 没有 WebAudio 时用 audio 元素播放：每个音效对应一个文件 */
+export interface ElementFallback {
+    /** 音效 → 文件 URL；返回 null 表示这个音效没有文件（不播） */
+    url(def: SfxDef): string | null;
+    /** 建 audio 元素（不填为 document.createElement("audio")，测试时注入） */
+    createElement?: () => HTMLAudioElement | null;
+    /** 当前时间（秒），去重和找最老声部用（不填为 performance.now / Date.now，测试时注入） */
+    now?: () => number;
 }
 
 /** 同一 ID 的去重间隔（秒），设计 22 §4.2 */
@@ -95,12 +111,15 @@ const SEMITONE = Math.pow(2, 1 / 12);
 interface Voice {
     id: string;
     priority: number;
-    /** 开始时间（ctx 时间，秒），找最老的用 */
+    /** 开始时间（ctx 时间，秒；元素模式是 fallback.now 的时间），找最老的用 */
     start: number;
     /** 预计结束时间（ctx 时间，秒）；≤ 当前时间就是空闲（onended 可能晚一点才到，判断空闲不依赖它） */
     end: number;
     src: AudioBufferSourceNode | null;
     gain: GainNode | null;
+    /** 元素模式：这个声部的 audio 元素（解锁时建好，循环复用）和它当前装的 URL */
+    el: HTMLAudioElement | null;
+    elUrl: string;
 }
 
 /** 被替换、正在淡出的一次播放（等它的 onended 再断开） */
@@ -115,6 +134,10 @@ interface Entry {
     source: SfxSource | null;
     /** 上次播放的 ctx 时间（秒），去重用 */
     last: number;
+    /** 元素模式：文件 URL（null = 没有文件） */
+    url: string | null;
+    /** 时长（秒）：合成音效按参数算，文件来源不知道时长，按 1 秒算声部占用 */
+    dur: number;
 }
 
 /** v 是有限数就返回 v，否则（NaN、Infinity、非 number）返回默认值 d。浏览器给 AudioParam 赋非有限数会抛 TypeError */
@@ -192,6 +215,15 @@ export class FileSource implements SfxSource {
     }
 }
 
+function defaultCreateElement(): HTMLAudioElement | null {
+    return typeof document !== "undefined" && document.createElement ? document.createElement("audio") : null;
+}
+
+function defaultNow(): number {
+    const p: any = typeof performance !== "undefined" ? performance : null;
+    return (p && typeof p.now === "function" ? p.now() : Date.now()) / 1000;
+}
+
 /** 按清单的来源定义建来源对象 */
 function createSource(def: SfxSourceDef): SfxSource | null {
     if (def.kind === "synth") return new SynthSource(def.params);
@@ -218,15 +250,20 @@ export class AudioSystem {
     /** 统计（DEBUG 读数）：播放、去重丢弃、上限替换、上限丢弃 */
     private stats = { played: 0, deduped: 0, stolen: 0, dropped: 0 };
     private warnedIds = new Set<string>();
+    private fallback: ElementFallback | null;
+    /** 元素模式：没有 WebAudio、有 fallback，解锁时建好了 audio 元素 */
+    private elementMode = false;
 
     constructor(list: readonly SfxDef[], opts: AudioOptions = {}) {
         this.createContext = opts.createContext || defaultCreateContext;
+        this.fallback = opts.fallback || null;
         for (const def of list) {
             if (this.entries.has(def.id)) console.warn(`[Audio] 音效 ID 重复：${def.id}，后一条覆盖前一条`);
-            this.entries.set(def.id, { def, source: createSource(def.source), last: -Infinity });
+            const dur = def.source.kind === "synth" ? synthDuration(def.source.params) : 1;
+            this.entries.set(def.id, { def, source: createSource(def.source), last: -Infinity, url: null, dur });
         }
         for (let i = 0; i < MAX_VOICES; i++) {
-            this.voices.push({ id: "", priority: 0, start: 0, end: 0, src: null, gain: null });
+            this.voices.push({ id: "", priority: 0, start: 0, end: 0, src: null, gain: null, el: null, elUrl: "" });
             this.fading.push({ src: null, gain: null });
         }
         this.gestureTarget = opts.gestureTarget === undefined ? defaultGestureTarget() : opts.gestureTarget;
@@ -234,8 +271,9 @@ export class AudioSystem {
         if (opts.debug !== false) this.unregisterDebug = registerReadout("音频", () => this.describe());
     }
 
-    /** 当前状态：none（还没创建）、unsupported（没有 WebAudio）、suspended / running / interrupted / closed */
+    /** 当前状态：none（还没创建）、unsupported（没有 WebAudio）、element（audio 元素后备）、suspended / running / interrupted / closed */
     get state(): string {
+        if (this.elementMode) return "element";
         if (this.unsupported) return "unsupported";
         return this.ctx ? this.ctx.state : "none";
     }
@@ -250,8 +288,8 @@ export class AudioSystem {
      * 必须在用户手势的同步回调里调用，手机浏览器才会放行。
      */
     unlock(): void {
-        if (this.unsupported) return;
-        if (!this.ctx && !this.initContext()) return;
+        if (this.unsupported || this.elementMode) return;
+        if (!this.ctx && !this.initContext()) { this.initElements(); return; }
         const ctx = this.ctx;
         if (ctx.state !== "running") {
             // iOS：在手势里播一个 1 采样的静音缓冲，老版本 Safari 靠这个才真正解锁
@@ -272,12 +310,13 @@ export class AudioSystem {
      * 不播的情况：还没解锁、没有 WebAudio、ID 不存在（第一次警告一次）、0.05 秒内播过、上限已满且都是更高优先级、来源还没准备好。
      */
     play(id: string, opts?: PlayOpts): boolean {
-        if (!this.running) return false;
+        if (!this.running && !this.elementMode) return false;
         const e = this.entries.get(id);
         if (!e) {
             if (!this.warnedIds.has(id)) { this.warnedIds.add(id); console.warn(`[Audio] 未登记的音效 ID：${id}`); }
             return false;
         }
+        if (this.elementMode) return this.playElement(e, opts);
         const ctx = this.ctx, now = ctx.currentTime;
         if (now - e.last < DEDUPE_SEC) { this.stats.deduped++; return false; }
         const buf = e.source ? e.source.buffer(ctx) : null;
@@ -328,8 +367,8 @@ export class AudioSystem {
 
     /** 正在响的声音数量 */
     activeVoices(): number {
-        if (!this.ctx) return 0;
-        const now = this.ctx.currentTime;
+        if (!this.ctx && !this.elementMode) return 0;
+        const now = this.now();
         let n = 0;
         for (const v of this.voices) if (v.end > now) n++;
         return n;
@@ -364,7 +403,14 @@ export class AudioSystem {
         if (this.gestureTarget) for (const t of GESTURE_EVENTS) this.gestureTarget.removeEventListener(t, this.onGesture, true);
         this.gestureTarget = null;
         this.unregisterDebug();
-        for (const v of this.voices) this.stopVoice(v, 0);
+        for (const v of this.voices) {
+            this.stopVoice(v, 0);
+            if (v.el) {
+                try { v.el.pause(); v.el.removeAttribute("src"); v.el.load(); } catch (e) { /* 忽略 */ }
+                v.el = null; v.elUrl = "";
+            }
+        }
+        this.elementMode = false;
         for (const f of this.fading) disconnectPair(f.src, f.gain);
         if (this.ctx) {
             try { this.ctx.close(); } catch (e) { /* 忽略 */ }
@@ -395,6 +441,85 @@ export class AudioSystem {
             }
         }
     };
+
+    /** 当前时间（秒）：WebAudio 用 ctx 时间，元素模式用 fallback.now */
+    private now(): number {
+        if (this.ctx) return this.ctx.currentTime;
+        return this.fallback && this.fallback.now ? this.fallback.now() : defaultNow();
+    }
+
+    /** 没有 WebAudio 时：有 fallback 就建 16 个 audio 元素（在手势里建），进入元素模式 */
+    private initElements(): void {
+        const fb = this.fallback;
+        if (!fb || this.elementMode) return;
+        const create = fb.createElement || defaultCreateElement;
+        let n = 0;
+        for (const v of this.voices) {
+            try { v.el = create(); } catch (e) { v.el = null; }
+            if (v.el) n++;
+        }
+        if (!n) return;
+        this.entries.forEach(e => {
+            try { e.url = fb.url(e.def); } catch (err) { e.url = null; }
+        });
+        this.elementMode = true;
+        this.unsupported = false;
+        console.warn("[Audio] 没有 WebAudio，音效改用 audio 元素播放预先导出的文件");
+    }
+
+    /** 元素模式的播放：规则同 WebAudio（去重、上限、优先级替换），被替换的直接停 */
+    private playElement(e: Entry, opts?: PlayOpts): boolean {
+        if (!e.url) return false;
+        const now = this.now();
+        if (now - e.last < DEDUPE_SEC) { this.stats.deduped++; return false; }
+        const priority = e.def.priority || 0;
+        const v = this.pickElement(now, priority);
+        if (!v) { this.stats.dropped++; return false; }
+        let semi = finiteOr(opts && opts.pitch, 0);
+        if (e.def.pitchVar > 0) semi += (Math.random() * 2 - 1) * e.def.pitchVar;   // 纯表现，允许 Math.random
+        const rate = Math.pow(SEMITONE, semi);
+        const g = this.volumes.master * this.volumes[e.def.group];
+        const vol = Math.max(0, Math.min(1, e.def.volume * finiteOr(opts && opts.volume, 1) * g));
+        const el = v.el;
+        try {
+            if (v.elUrl !== e.url) {
+                // 先 src 后 loop：LayaNative 设置 src 时会重建播放器
+                el.src = e.url;
+                el.loop = false;
+                v.elUrl = e.url;
+            } else {
+                el.pause();
+                el.currentTime = 0;
+            }
+            el.volume = vol;
+            el.playbackRate = rate;
+            const p: any = el.play();
+            if (p && typeof p.catch === "function") p.catch(() => { /* 没有手势、文件缺失：这一下不响 */ });
+        } catch (err) {
+            console.warn(`[Audio] 播放 ${e.def.id} 失败：`, err);
+            return false;
+        }
+        v.id = e.def.id; v.priority = priority; v.start = now; v.end = now + e.dur / rate;
+        e.last = now;
+        this.stats.played++;
+        return true;
+    }
+
+    /** 元素模式找声部：先找空闲的；满了替换优先级不高于 priority 的里面最老的（直接停） */
+    private pickElement(now: number, priority: number): Voice | null {
+        let oldest: Voice | null = null;
+        for (const v of this.voices) {
+            if (!v.el) continue;
+            if (v.end <= now) return v;
+            if (v.priority <= priority && (!oldest || v.start < oldest.start)) oldest = v;
+        }
+        if (oldest) {
+            try { oldest.el.pause(); } catch (e) { /* 忽略 */ }
+            oldest.end = 0;
+            this.stats.stolen++;
+        }
+        return oldest;
+    }
 
     /** 手势回调：已经在响就什么都不做（监听一直保留，iOS 打断后要靠下一次手势恢复） */
     private onGesture = () => {

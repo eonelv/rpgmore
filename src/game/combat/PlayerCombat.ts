@@ -187,6 +187,9 @@ export class PlayerCombat {
     /** 翻滚键：有移动输入时按移动方向，否则朝面向（规则见 Player.requestDodge） */
     dodge() {
         if (this.riding()) return;   // 骑乘中不能翻滚（4.7）
+        // 5.1：空格在滑翔、坠落、攀爬中是展开/收伞/蹬墙，已由状态机处理，这里不再翻滚
+        const s = this.player.locomotion;
+        if (s === "glide" || s === "climb" || this.player.falling) return;
         this.player.requestDodge();
     }
 

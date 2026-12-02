@@ -243,3 +243,94 @@ export class SynthSource implements SfxSource {
         return buf;
     }
 }
+
+// ═══════════════ 元素和反应音色（任务 5.19，素材 S5；设计 22 §4.2、§2.3） ═══════════════
+//
+// 阶段 3 的第一批 12 个音色的参数直接写在 data/Audio 的 SFX_LIST 里。阶段 5 的元素命中（冰、雷）
+// 和 6 种反应音色集中放在这里，由 data/Audio import（data 可以依赖 core，core 不依赖 data）。
+// 原因：这几个音色共用相同的"底色"（冰 = 高频脆响 + 霜噪声，雷 = 噪声炸裂 + 低频震），
+// 集中写便于保持一套音色语言；反应音大多是两种元素音色的叠加，复用这里的层更不容易写歪。
+// 都是新增，**不改第一批 12 个音色**。参数未试听，素材到位后在 IDE 里听过再调。
+// 色彩对应（设计 22 §2.3）：火 #FF7A2E 橙红、冰 #9FD8FF 淡蓝、雷 #C9A6FF 紫白、风 #CFF5F0 青白。
+
+/** 冰命中：高频"叮"的冰裂 + 一层下行的霜噪声（淡蓝、清脆） */
+export const sfxIceHit: SynthParams = {
+    layers: [
+        { wave: "sine", freq: 2093, dur: 0.22, attack: 0.001, decay: 0.07, gain: 0.6, release: 0.05 },
+        { wave: "triangle", freq: 3136, dur: 0.16, attack: 0.001, decay: 0.05, gain: 0.3, release: 0.04 },
+        { wave: "noise", dur: 0.2, attack: 0.002, decay: 0.07, gain: 0.4, release: 0.05, seed: 71,
+            filter: { type: "highpass", freq: 5000, freqEnd: 2500 } },
+    ],
+};
+
+/** 雷命中：噪声炸裂（带通往下扫）+ 低频震（紫白、劈啪） */
+export const sfxThunderHit: SynthParams = {
+    layers: [
+        { wave: "noise", dur: 0.18, attack: 0.001, decay: 0.04, gain: 0.7, release: 0.04, seed: 73,
+            filter: { type: "bandpass", freq: 3200, freqEnd: 800, q: 1.2 } },
+        { wave: "square", freq: 160, freqEnd: 70, sweep: 0.1, dur: 0.2, attack: 0.001, decay: 0.06, gain: 0.5, release: 0.04,
+            filter: { type: "lowpass", freq: 900 } },
+        { wave: "sine", freq: 55, dur: 0.22, attack: 0.001, decay: 0.08, gain: 0.5, release: 0.05 },
+    ],
+};
+
+/** 融化（火 + 冰）：低频"轰"的一下 + 一阵嘶嘶蒸汽噪声（冰化成汽） */
+export const sfxReactMelt: SynthParams = {
+    layers: [
+        { wave: "sine", freq: 180, freqEnd: 70, sweep: 0.15, dur: 0.3, attack: 0.002, decay: 0.1, gain: 0.7, release: 0.06 },
+        { wave: "noise", delay: 0.04, dur: 0.4, attack: 0.03, decay: 0.2, gain: 0.5, release: 0.08, seed: 79,
+            filter: { type: "bandpass", freq: 2600, freqEnd: 1400, q: 0.8 } },
+    ],
+};
+
+/** 火旋（火 + 风）：低频呼呼风声 + 中频火焰噪声打转（上扬） */
+export const sfxReactFirestorm: SynthParams = {
+    layers: [
+        { wave: "noise", dur: 0.5, attack: 0.05, decay: 0.3, gain: 0.6, release: 0.1, seed: 83,
+            filter: { type: "bandpass", freq: 700, freqEnd: 1800, q: 0.7 } },
+        { wave: "sawtooth", freq: 110, freqEnd: 190, dur: 0.45, attack: 0.04, decay: 0.2, gain: 0.3, release: 0.08,
+            filter: { type: "lowpass", freq: 1200 } },
+    ],
+};
+
+/** 爆燃（火 + 雷）：一声炸裂 + 低频冲击 + 高频碎屑（范围爆炸） */
+export const sfxReactOverload: SynthParams = {
+    layers: [
+        { wave: "noise", dur: 0.12, attack: 0.001, decay: 0.03, gain: 0.8, release: 0.03, seed: 89,
+            filter: { type: "lowpass", freq: 3000, freqEnd: 600 } },
+        { wave: "sine", freq: 140, freqEnd: 45, sweep: 0.18, dur: 0.4, attack: 0.001, decay: 0.14, gain: 0.8, release: 0.08 },
+        { wave: "noise", delay: 0.05, dur: 0.3, attack: 0.005, decay: 0.12, gain: 0.35, release: 0.06, seed: 97,
+            filter: { type: "highpass", freq: 4000, freqEnd: 1500 } },
+    ],
+};
+
+/** 碎冰（冰 + 雷）：清脆的碎裂（多段高频三角波）+ 一层高通噪声（冰渣四溅） */
+export const sfxReactShatter: SynthParams = {
+    layers: [
+        { wave: "triangle", freq: 2637, dur: 0.1, attack: 0.001, decay: 0.03, gain: 0.5, release: 0.03 },
+        { wave: "triangle", freq: 3520, delay: 0.03, dur: 0.1, attack: 0.001, decay: 0.03, gain: 0.45, release: 0.03 },
+        { wave: "triangle", freq: 1976, delay: 0.06, dur: 0.14, attack: 0.001, decay: 0.05, gain: 0.4, release: 0.04 },
+        { wave: "noise", dur: 0.26, attack: 0.002, decay: 0.09, gain: 0.45, release: 0.05, seed: 101,
+            filter: { type: "highpass", freq: 6000, freqEnd: 3000 } },
+    ],
+};
+
+/** 霜风（冰 + 风）：一阵扫过的风噪声（带通往上）+ 一点冰晶高音（减速罩住一片） */
+export const sfxReactFrostwind: SynthParams = {
+    layers: [
+        { wave: "noise", dur: 0.5, attack: 0.08, decay: 0.3, gain: 0.6, release: 0.1, seed: 103,
+            filter: { type: "bandpass", freq: 1200, freqEnd: 3200, q: 0.6 } },
+        { wave: "sine", freq: 2349, delay: 0.1, dur: 0.3, attack: 0.02, decay: 0.12, gain: 0.3, release: 0.08 },
+    ],
+};
+
+/** 雷云（雷 + 风）：远处闷雷（低频滚动）+ 电流嘶嘶 + 一记落雷（头顶持续放电的预感） */
+export const sfxReactThundercloud: SynthParams = {
+    layers: [
+        { wave: "sine", freq: 80, freqEnd: 50, sweep: 0.4, dur: 0.55, attack: 0.03, decay: 0.25, gain: 0.7, release: 0.1 },
+        { wave: "noise", dur: 0.5, attack: 0.02, decay: 0.25, gain: 0.35, release: 0.08, seed: 107,
+            filter: { type: "bandpass", freq: 2400, freqEnd: 1200, q: 1 } },
+        { wave: "square", freq: 220, freqEnd: 90, sweep: 0.08, delay: 0.3, dur: 0.22, attack: 0.001, decay: 0.07, gain: 0.4, release: 0.05,
+            filter: { type: "lowpass", freq: 1100 } },
+    ],
+};

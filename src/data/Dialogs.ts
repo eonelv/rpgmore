@@ -236,6 +236,351 @@ export const DIALOGS: Readonly<Record<string, DialogDef>> = {
             { who: "hunter", text: "你那支箭现在会冒火星子了吧？金叶岗的灌木丛里，兴许藏着好东西。" },
         ],
     },
+    // ── 5.15 追加：明月湖 · 渔歌渡（设计 08 §6、11 §4 第 3 章、§5"沉船的主人"、§6 的渡海委托） ──
+    fisherman_greet: {
+        id: "fisherman_greet",
+        lines: [
+            { who: "fisherman", text: "外乡人？这湖看着平，底下可不平。" },
+            { who: "fisherman", text: "我有张渔网沉在芦花滩外，捞不上来。你若肯下水，我教你怎么在水里待着。" },
+        ],
+        choices: [
+            { text: "我去捞网", action: "quest.main3.accept" },
+            { text: "问问湖上的事", goto: "fisherman_lake" },
+        ],
+    },
+    fisherman_lake: {
+        id: "fisherman_lake",
+        lines: [
+            { who: "fisherman", text: "湖心岛离岸有两百米，岛上住着一条喷冰气的蛟。" },
+            { who: "fisherman", text: "水面上有两处芦苇丛和礁石，游累了就上去歇脚。" },
+        ],
+        // 5.15 复核：main3b 在交网对话里接；选了"再歇歇"的玩家从这里也能接，免得接不到
+        choices: [
+            { text: "我去湖心岛", action: "quest.main3b.accept" },
+            { text: "记下了", end: true },
+        ],
+    },
+    fisherman_main3_net: {
+        id: "fisherman_main3_net",
+        lines: [
+            { who: "player", text: "网捞上来了，上面结着一层薄冰。" },
+            { who: "fisherman", text: "冰？这季节不该结冰。湖心岛上的那条蛟，又在作怪了。" },
+            { who: "fisherman", text: "你已经会在水里待着了，去湖心岛会会它。" },
+        ],
+        choices: [
+            { text: "我去湖心岛", action: "quest.main3b.accept" },
+            { text: "再歇歇", end: true },
+        ],
+    },
+    fisherman_main3_done: {
+        id: "fisherman_main3_done",
+        lines: [
+            { who: "fisherman", text: "湖面不结冰了，网也不会再冻住。" },
+            { who: "narrator", text: "箭簇发凉，像是收下了一股水汽。" },
+            { who: "fisherman", text: "往北是迷雾林，林子里常年起雾，小心别迷路。" },
+        ],
+        // 5.15 占位：设计文档没写第 3 章到第 4 章的交接对白，这一句只为把主线链起来
+        choices: [
+            { text: "我去迷雾林找守林人", action: "quest.main4.accept" },
+            { text: "我再看看湖", end: true },
+        ],
+    },
+    boatman_greet: {
+        id: "boatman_greet",
+        lines: [
+            { who: "boatman", text: "我爹的船沉在湖底，我找了半辈子，只找到船板，找不到人。" },
+            { who: "boatman", text: "听说井底、洞里藏着看不见的东西。等你能看见了，再帮我找找。" },
+        ],
+        choices: [
+            { text: "我记下了", action: "quest.town3.note", end: true },
+            { text: "问问渡口的船", goto: "boatman_ship" },
+        ],
+    },
+    // 5.15 复核第 21 条：cross3 的接取入口，从船工默认对话 goto 过来（原来只在任务进行中的 boatman_cross 里，接不到）。
+    // 占位对白：设计 08 §6 只写"船工开始造船，开启渡海的剧情前半段"
+    boatman_ship: {
+        id: "boatman_ship",
+        lines: [
+            { who: "boatman", text: "渡口的船还在造，造好之前只能渡到对岸，出不了海。" },
+            { who: "boatman", text: "你夜里去望月台替我看看湖面，回来告诉我风向。" },
+        ],
+        choices: [
+            { text: "我去看看", action: "quest.cross3.note", end: true },
+        ],
+    },
+    boatman_town3_wreck: {
+        id: "boatman_town3_wreck",
+        lines: [
+            { who: "player", text: "沉船的舱里有一张海图，画着往东的航线，还有一枚旧铜扣。" },
+            { who: "boatman", text: "这扣子是我爹的。海图……他生前总说，东边的海上有岛。" },
+            { who: "boatman", text: "图先存在我这儿。等你能出海了，我替你造船。" },
+        ],
+    },
+    boatman_cross: {
+        id: "boatman_cross",
+        lines: [
+            { who: "boatman", text: "夜里湖面平，风往东吹，正好试船。" },
+            { who: "boatman", text: "海图的事有了眉目，我再找你。" },
+        ],
+    },
+    grocerYuge_greet: {
+        id: "grocerYuge_greet",
+        lines: [
+            { who: "grocerYuge", text: "干鱼、鱼钩、草绳，要什么自己挑。" },
+            { who: "grocerYuge", text: "铺子还没收拾好，改日再来。" },
+        ],
+    },
+    netmender_greet: {
+        id: "netmender_greet",
+        lines: [
+            { who: "netmender", text: "网破了就补，人累了就歇。湖上的事急不得。" },
+        ],
+    },
+    // ── 5.15 追加：迷雾林 · 守林人小屋（设计 08 §7、11 §4 第 4 章、§5"守林人的誓言"） ──
+    warden_greet: {
+        id: "warden_greet",
+        lines: [
+            { who: "warden", text: "林子深处雾大，十五米开外就什么都看不见。" },
+            { who: "warden", text: "千年树成了精，藤蔓把路都封死了。你若有火，兴许烧得开。" },
+        ],
+        choices: [
+            { text: "我去千年树看看", action: "quest.main4.accept" },
+            { text: "问问守林的事", goto: "warden_oath" },
+        ],
+    },
+    warden_oath: {
+        id: "warden_oath",
+        lines: [
+            { who: "warden", text: "我守的不是树，是树里的一个灵。萤火洞深处有它的心。" },
+            { who: "warden", text: "洞口有一扇看不见的门，我推不开。" },
+        ],
+        choices: [
+            { text: "我记下了", action: "quest.town4.note", end: true },
+        ],
+    },
+    warden_main4_done: {
+        id: "warden_main4_done",
+        lines: [
+            { who: "warden", text: "雾散了一半，千年树的树冠上露出一条木栈道。" },
+            { who: "narrator", text: "箭簇发沉，像是接过了一股往上攀的力。" },
+            { who: "warden", text: "栈道往上走，能到苍龙岭。登顶之前，先去栖霞谷的霞隐观问问路。" },
+        ],
+        // 5.15 占位：设计文档没写第 4 章到第 5 章的交接对白，这一句只为把主线链起来
+        choices: [
+            { text: "我去霞隐观", action: "quest.main5.accept" },
+            { text: "我再看看林子", end: true },
+        ],
+    },
+    warden_town4_heart: {
+        id: "warden_town4_heart",
+        lines: [
+            { who: "player", text: "萤火洞最深处，一扇门后有一颗还在跳的心，发着萤光。" },
+            { who: "warden", text: "那就是林灵的心。它还在，我的誓言就还在。" },
+            { who: "warden", text: "替我在千年树下点一盏萤火，告诉它我还守着。" },
+        ],
+    },
+    herbalistMist_greet: {
+        id: "herbalistMist_greet",
+        lines: [
+            { who: "herbalistMist", text: "雾里的毒孢子最伤人，中了就喝口解毒药。" },
+            { who: "herbalistMist", text: "我的药炉还没支起来，等我在你那儿落了脚，再教你熬药。" },
+        ],
+    },
+    tracker_greet: {
+        id: "tracker_greet",
+        lines: [
+            { who: "tracker", text: "藏鹿径上有灵鹿，跑起来比风还快，寻常绳子套不住。" },
+            { who: "tracker", text: "等林心的雾散了，鹿就不怕人了。" },
+        ],
+    },
+    woodcutter_greet: {
+        id: "woodcutter_greet",
+        lines: [
+            { who: "woodcutter", text: "藤蔓把我的柴路封死了，斧子砍不断，得用火。" },
+            { who: "woodcutter", text: "千年树那边的雾狼会隐身，别一个人往深处走。" },
+        ],
+    },
+    // ── 5.15 追加：栖霞谷 · 霞隐观（设计 08 §8、11 §4 第 5 章、§5"霞隐观主"、§5"驿站旧事"） ──
+    taoist_greet: {
+        id: "taoist_greet",
+        lines: [
+            { who: "taoist", text: "谷里有很多看不见的东西，桥、门、人，都是。" },
+            { who: "taoist", text: "听泉潭里住着镜中客，它分得出三个一模一样的影子。" },
+        ],
+        choices: [
+            { text: "我去听泉潭", action: "quest.main5.accept" },
+            { text: "问问观里的事", goto: "taoist_temple" },
+        ],
+    },
+    // 5.15 占位：天赋重置没有设计对白。道士在镜中客之后的对话里提供重置（设计 08 §8"道士、天赋重置 NPC"），
+    // 这一段从 taoist_temple 跳过来，动作 talent.reset 由规划者接线（见 docs/进度/5.15.md）
+    taoist_reset: {
+        id: "taoist_reset",
+        lines: [
+            { who: "taoist", text: "功法可以重学。点过的，我替你抹掉，点数还给你。" },
+        ],
+        choices: [
+            { text: "请道长帮我重学", action: "talent.reset" },
+            { text: "先不急", end: true },
+        ],
+    },
+    taoist_temple: {
+        id: "taoist_temple",
+        lines: [
+            { who: "taoist", text: "观主闭关多年，藏经阁里留着他的手记，门锁着，灯也灭了。" },
+            { who: "taoist", text: "点得着灯的人，才读得了那本手记。" },
+        ],
+        choices: [
+            { text: "我记下了", action: "quest.town5.note", end: true },
+            { text: "我想重学功法", goto: "taoist_reset" },
+        ],
+    },
+    taoist_main5_done: {
+        id: "taoist_main5_done",
+        lines: [
+            { who: "taoist", text: "镜碎了，谷里的灵桥现出来了。夜里走，桥是完整的。" },
+            { who: "narrator", text: "箭簇一亮，眼前的雾气像被揭开了一层。" },
+            { who: "taoist", text: "你看得见了。观里的功法，元素那一支，现在可以传给你。" },
+        ],
+        choices: [
+            { text: "请道长传授", action: "talent.element.open" },
+            // 5.15 占位：设计文档没写第 5 章到第 6 章的交接对白。天赋重置另有入口（见 taoist_reset），这里用这一格把主线链起来
+            { text: "我去苍龙岭登顶", action: "quest.main6.accept" },
+        ],
+    },
+    taoist_town5_note: {
+        id: "taoist_town5_note",
+        lines: [
+            { who: "player", text: "手记里写着：观主把半个自己留在了听泉潭的镜子里。" },
+            { who: "taoist", text: "原来镜中客就是观主。他是自愿进去的，为了镇住星蚀。" },
+            { who: "taoist", text: "手记最后一页是空的。你既看得见，就替他补上吧。" },
+        ],
+    },
+    postmasterDaughter_greet: {
+        id: "postmasterDaughter_greet",
+        lines: [
+            { who: "postmasterDaughter", text: "施主从长风原来？我幼时在那里住过，记不清了。" },
+            { who: "postmasterDaughter", text: "观里清静，我已出家多年，过得很安稳。" },
+        ],
+        choices: [
+            { text: "你父亲在找你", goto: "postmasterDaughter_town1" },
+        ],
+    },
+    postmasterDaughter_town1: {
+        id: "postmasterDaughter_town1",
+        lines: [
+            { who: "postmasterDaughter", text: "父亲……他还在十里亭驿？" },
+            { who: "postmasterDaughter", text: "请告诉他，我平安，不必再找。这支木簪，是我留下的念想。" },
+            { who: "player", text: "我替你带回十里亭。" },
+        ],
+    },
+    grocerXiayin_greet: {
+        id: "grocerXiayin_greet",
+        lines: [
+            { who: "grocerXiayin", text: "观里的香烛、干粮，施主自取，香火钱随缘。" },
+            { who: "grocerXiayin", text: "铺面还没备齐，改日再来。" },
+        ],
+    },
+    gardener_greet: {
+        id: "gardener_greet",
+        lines: [
+            { who: "gardener", text: "霞光坡的花只在清晨开，露水干了就谢。" },
+            { who: "gardener", text: "晴天的六到八点，花海里能采到霞露。" },
+        ],
+    },
+    // ── 5.15 追加：苍龙岭 · 龙脊驿（设计 08 §9、11 §4 第 6 章、§5"苍鹏与守山人"、§6 的银鱼委托） ──
+    peakElder_greet: {
+        id: "peakElder_greet",
+        lines: [
+            { who: "peakElder", text: "想学飞？先登上摘星峰。路自己找，你登顶那天，我上峰顶等你。" },
+            { who: "peakElder", text: "盘山路走得慢，会爬的人可以抄近。" },
+        ],
+        choices: [
+            { text: "我去登顶", action: "quest.main6.accept" },
+            { text: "问问守山的事", goto: "peakElder_roc" },
+        ],
+    },
+    peakElder_roc: {
+        id: "peakElder_roc",
+        lines: [
+            { who: "peakElder", text: "断云崖上那只鹏，守了这山一千年，是我的旧识。" },
+            { who: "peakElder", text: "半山腰有一道云梯，看得见的人才能走上去。" },
+        ],
+        // 5.15 复核：main6b 在给斗篷的对话里接；没接的玩家从这里也能接
+        choices: [
+            { text: "我记下了", action: "quest.town6.note", end: true },
+            { text: "我去断云崖会会它", action: "quest.main6b.accept" },
+        ],
+    },
+    peakElder_main6_cloak: {
+        id: "peakElder_main6_cloak",
+        lines: [
+            { who: "peakElder", text: "登上来了，我就知道你找得到路。这件斗篷给你，从高处往远处飞，别往下看。" },
+            { who: "narrator", text: "斗篷很轻，风一过就自己张开。" },
+            { who: "peakElder", text: "断云崖上的雷翼苍鹏还在。雷暴天它最凶，也最好对付。" },
+        ],
+        // 5.15 占位：设计文档没写拿到斗篷之后去打雷翼苍鹏的交接对白，这一句只为把主线链起来
+        choices: [
+            { text: "我去断云崖", action: "quest.main6b.accept" },
+            { text: "我再歇歇", end: true },
+        ],
+    },
+    peakElder_main6_done: {
+        id: "peakElder_main6_done",
+        lines: [
+            { who: "peakElder", text: "雷不劈山路了。它歇下了，我也安心了。" },
+            { who: "narrator", text: "箭簇噼啪一响，像是收下了一道雷。" },
+            { who: "peakElder", text: "往西是落日原，那里热，去之前先备好避暑的东西。" },
+        ],
+    },
+    peakElder_town6_end: {
+        id: "peakElder_town6_end",
+        lines: [
+            { who: "player", text: "云梯上看到了：你年轻时和那只鹏一起守过这山。" },
+            { who: "peakElder", text: "它忘了，我没忘。谢谢你替我看了一眼。" },
+        ],
+    },
+    tailor_greet: {
+        id: "tailor_greet",
+        lines: [
+            { who: "tailor", text: "山风烈，普通衣裳扛不住。御寒裘要用雪狼皮做。" },
+            { who: "tailor", text: "等断云崖上的那只鹏歇下了，我把方子给你，带回家里的工坊做。" },
+        ],
+        choices: [
+            { text: "我记下了", action: "quest.cross6.note", end: true },
+        ],
+    },
+    tailor_cross6_recipe: {
+        id: "tailor_cross6_recipe",
+        lines: [
+            { who: "tailor", text: "鹏歇下了，山路安全了。御寒裘的方子给你。" },
+            { who: "tailor", text: "雪狼皮在雪松坳打，雪天掉得多。拿回家，在工坊里做。" },
+        ],
+    },
+    cookLongji_greet: {
+        id: "cookLongji_greet",
+        lines: [
+            { who: "cookLongji", text: "山里没什么新鲜的，我想尝尝明月湖的银鱼。" },
+            { who: "cookLongji", text: "你若路过湖边，清早下竿，替我带两条回来。" },
+        ],
+        choices: [
+            { text: "我去看看", action: "quest.cross6b.note", end: true },
+        ],
+    },
+    cookLongji_cross6b_done: {
+        id: "cookLongji_cross6b_done",
+        lines: [
+            { who: "cookLongji", text: "好鱼！今晚加餐。" },
+            { who: "cookLongji", text: "这点盘缠你拿着，山路上用得着。" },
+        ],
+    },
+    smithLongji_greet: {
+        id: "smithLongji_greet",
+        lines: [
+            { who: "smithLongji", text: "山里的铁硬，打出来的家伙也硬。素材备齐了再来找我。" },
+            { who: "smithLongji", text: "铺子还没生火，改日再来。" },
+        ],
+    },
 };
 
 /** 校验用：合法的说话人（NPC id + 主角 + 旁白） */
