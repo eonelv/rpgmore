@@ -646,7 +646,8 @@ export class Game {
         this.travel = new DebugTravel(this.player, this.navigator);
         this.movement = new PlayerMovement(this.player, this.input, this.cameraRig, this.navigator);
         // 暴风雪移速（4.2）× 风行（5.6a）
-        this.movement.speedMul = () => this.weatherState.moveSpeedMul() * this.combat.skills.moveSpeedMul;
+        // 天气倍数只在 p.speed 那一处乘（带雪狼暴风雪免疫），这里只乘技能倍数（3dd4949 复核退回 1）
+        this.movement.speedMul = () => this.combat.skills.moveSpeedMul;
         this.movement.sprintParams = () => this.mount.sprint();   // 骑马冲刺 ×1.4、每秒 8 灵息（4.7）
         this.playerInput = new PlayerInput(this.input, this.cameraRig, this.navigator, this.chop, this.combat,
             this.travel, this.minimap, blocked);
@@ -1652,7 +1653,7 @@ export class Game {
         const gdt = ts.scaled(dt), edt = ts.scaledEnemy(dt);
         const p = this.player;
         // 坐骑（4.7）：速度 = 坐骑速度 × 地形系数（没骑时步行）；驯服中主角跟着马走，不读移动
-        // 5.13：再乘天气倍数（暴风雪 0.85；骑雪狼不受影响）。步行的暴风雪减速（4.2 留的）也一起接上
+        // 5.13：再乘天气倍数（暴风雪 0.85；骑雪狼不受影响）。天气只在这里乘一次：手动移动和沿路径走（advance）都读 p.speed
         p.speed = this.mount.moveSpeed(PLAYER_SPEED) * this.mount.weatherSpeedMul(this.weatherState.id);
         // 5.13：正在驯服的那一群读移动，其他群照常游荡
         const taming = this.taming;
