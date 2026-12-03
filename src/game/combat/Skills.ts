@@ -554,6 +554,8 @@ export class SkillSystem {
         const t = this.traps[i];
         return t && t.active ? t : null;
     }
+    /** 陷阱槽位数（trapAt(i) 的 i 取 0 到 trapSlots - 1；组装根遍历诱饵陷阱用） */
+    get trapSlots(): number { return this.traps.length; }
     /** 箭雨、震地箭、连珠箭、分身有没有在进行（测试和 DEBUG 用） */
     get busy(): boolean { return this.rain.active || this.quake.active || this.barrage.active || this.decoy.active; }
 

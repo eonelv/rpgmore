@@ -93,6 +93,8 @@ export interface LocoContext {
     mountainKind: number;
     /** 是否在骑乘（由 Mount 决定；本类只把它并进状态，不接管移动） */
     riding: boolean;
+    /** 滑翔不耗灵息（5.6b 风行「乘风」；由调用方传入，本类不读技能系统）。不传按 false */
+    glideFree?: boolean;
     /** 地面高度（米，绝对值）。坡度、空中离地高度、着地判断用 */
     groundAt: (x: number, z: number) => number;
     /** 主角能不能站在 (x, z)（带能力掩码和主角半径）。着地落点、滑落停下用 */
@@ -433,8 +435,8 @@ export class Locomotion {
                 gliding = true;
             }
         }
-        // 滑翔耗尽灵息：收起滑翔转入下落（落差从这一刻的高度算）
-        if (gliding && this.drainAndCheck(stamina, GLIDE_STAMINA_RATE, ctx.dt)) {
+        // 滑翔耗尽灵息：收起滑翔转入下落（落差从这一刻的高度算）。风行「乘风」期间不扣（5.6b）
+        if (gliding && !ctx.glideFree && this.drainAndCheck(stamina, GLIDE_STAMINA_RATE, ctx.dt)) {
             this.enter("fall", ev);
             gliding = false;
         }

@@ -521,6 +521,26 @@ export class MonsterManager implements TargetSource {
      * 被引走的怪扑咬、冲锋、投石打的是分身，不伤主角；自爆照常按主角位置判断。为 null（默认）时和以前完全一样
      */
     lure: (() => Vec2 | null) | null = null;
+    /** 影分身吸引仇恨的半径（米；组装根给 lures 报第二个分身时用） */
+    readonly decoyLureRadius = DECOY_LURE_RADIUS;
+    /**
+     * 其他诱饵（5.6b 符文，接线加）：每帧调一次，用 add(x, z, r) 报出诱饵位置和吸引半径（双影的第二个分身、绊索陷阱「诱饵」）。
+     * 离它 r 米内的怪和 lure 一样换目标、打不着主角；几个都够得着时 lure 优先，其次最近的。为 null（默认）时没有
+     */
+    lures: ((add: (x: number, z: number, r: number) => void) => void) | null = null;
+    /** 主角现在看不见（5.6b 后跃「迷雾」：站在烟雾里）：没在追的怪不因仇恨距离开始追。为 null（默认）时看得见 */
+    playerHidden: (() => boolean) | null = null;
+    /** 显示隐身怪的半径（米，以主角为中心；5.6b 鹰眼「洞察」）。0 或 null = 没有 */
+    revealRadius: (() => number) | null = null;
+    /** lures 这一帧报的诱饵（复用，不每帧 new） */
+    private readonly lureBuf: { x: number; z: number; r: number }[] = [];
+    private lureN = 0;
+    private readonly addLure = (x: number, z: number, r: number) => {
+        let p = this.lureBuf[this.lureN];
+        if (!p) { p = { x: 0, z: 0, r: 0 }; this.lureBuf.push(p); }
+        p.x = x; p.z = z; p.r = r;
+        this.lureN++;
+    };
 
     /**
      * 前摇开始时被分身引走的怪（5.C 第二次复核建议 1、2）：出手时按这个记录判断打的是不是分身，
@@ -636,16 +656,36 @@ export class MonsterManager implements TargetSource {
         }
     }
 
+    /** 这只怪被哪个诱饵引走：lure 优先，其次 lures 里最近的；都够不着为 null */
+    private lureFor(pos: Vec2, decoy: Vec2 | null): Vec2 | null {
+        if (decoy) {
+            const dx = pos.x - decoy.x, dz = pos.z - decoy.z;
+            if (dx * dx + dz * dz <= DECOY_LURE_RADIUS * DECOY_LURE_RADIUS) return decoy;
+        }
+        let best: Vec2 | null = null, bestD = Infinity;
+        for (let j = 0; j < this.lureN; j++) {
+            const p = this.lureBuf[j];
+            const dx = pos.x - p.x, dz = pos.z - p.z, d = dx * dx + dz * dz;
+            if (d <= p.r * p.r && d < bestD) { bestD = d; best = p; }
+        }
+        return best;
+    }
+
     /** 每帧更新（敌人 dt）：分配追击名额、推进怪物（ChaseDirector）、处理攻击、播死亡动画 */
     update(dt: number, player: Vec2) {
         this.purgeAfterLoad();
         this.refill(player);
         const decoy = this.lure ? this.lure() : null;
+        this.lureN = 0;
+        if (this.lures) this.lures(this.addLure);
+        const playerHid = this.playerHidden ? this.playerHidden() : false;
+        const rr = this.revealRadius ? this.revealRadius() : 0;
         for (let i = 0; i < this.monsters.length; i++) {
             const m = this.monsters[i];
-            const lured = !!decoy && (m.pos.x - decoy.x) * (m.pos.x - decoy.x) + (m.pos.z - decoy.z) * (m.pos.z - decoy.z) <= DECOY_LURE_RADIUS * DECOY_LURE_RADIUS;
+            const lureAt = this.lureFor(m.pos, decoy);
+            const lured = lureAt !== null;
             // 被分身引走：前摇不提醒主角（否则主角翻滚白拿完美闪避，5.C 复核 M1）
-            const act = this.director.step(m, dt, lured ? decoy! : player, this.paths, !lured);
+            const act = this.director.step(m, dt, lured ? lureAt! : player, this.paths, !lured, !lured && playerHid);
             // 自爆按主角真实位置算伤害（selfDestruct），被引走也照常提醒（5.C 第二次复核建议 1）。自爆的即将命中时间只看前摇，和距离、石头飞行无关
             if (lured && m.windupStarted && m.brain.attack === "explode" && this.director.onWindup) this.director.onWindup(m.brain.hitDelay(0, () => 0));
             // 前摇开始时记下打的是不是分身（5.C 第二次复核建议 1、2）：出手时分身已经消失，也按开始时算，
@@ -662,6 +702,8 @@ export class MonsterManager implements TargetSource {
             // 词缀周期效果（5.4）：单独判断，不挂在攻击的 else 上，否则精英出手那一帧少计一帧（5.A 第二次复核建议）。
             // 普通怪不在 elites_ 里，直接跳过，行为和以前完全一样。被打死的怪 damage 已经移出 monsters，这里不会碰到
             if (m.elite && !m.dead) this.tickAffixes(m, dt, player);
+            // 鹰眼「洞察」（5.6b）：主角 rr 米内的隐身怪显示出来（画出来、能自动瞄准、小地图画）。只改 hidden，潜伏怪不因此惊醒；插件每帧重写 hidden，洞察结束后照常隐身
+            if (rr > 0 && !m.dead && m.mods.hidden) { const hx = m.pos.x - player.x, hz = m.pos.z - player.z; if (hx * hx + hz * hz <= rr * rr) m.mods.hidden = false; }
             // 隐身（5.8 潜伏、白天幽灵；批次 B 复核退回 4）：藏着时不画。只在变化时改 active
             if (!m.dead) { const vis = !m.mods.hidden; if (m.node.active !== vis) m.node.active = vis; }
         }

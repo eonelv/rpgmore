@@ -674,6 +674,18 @@ export class Game {
         this.monsters.playerState = this.player;
         // 影分身吸引仇恨（5.6a 接线）
         this.monsters.lure = () => this.combat.skills.decoyPos;
+        // 5.6b 符文接线：双影的第二个分身、绊索陷阱「诱饵」也吸引仇恨；后跃「迷雾」的烟雾里怪物看不见主角；
+        // 鹰眼「洞察」显示 30 米内的隐身怪（隐藏宝箱在 SpotRewards 的 revealed）；风行「乘风」滑翔不耗灵息
+        this.monsters.lures = add => {
+            const s = this.combat.skills;
+            const twin = s.decoyPosAt(1);
+            if (twin) add(twin.x, twin.z, this.monsters.decoyLureRadius);
+            const r = s.lureRadius;
+            if (r > 0) for (let i = 0; i < s.trapSlots; i++) { const t = s.trapAt(i); if (t) add(t.x, t.z, r); }
+        };
+        this.monsters.playerHidden = () => this.combat.skills.inSmoke(this.player.pos.x, this.player.pos.z);
+        this.monsters.revealRadius = () => this.combat.skills.insightRadius;
+        this.player.glideFree = () => this.combat.skills.glideFree;
         // 战斗规则（批次 B）：箭伤 resolver、扑咬和石头的无敌判断、怪物前摇提醒主角、升级后更新怪物看到的主角属性
         this.rules = new CombatRules(this.player, this.monsters, this.combat, this.playerStatsNow);
         // 元素（3.4）：燃烧和火旋的伤害走同一套公式；风蚀的增伤算进箭伤
@@ -1269,6 +1281,8 @@ export class Game {
             const drop = newDropResult();
             this.spotRewards = new SpotRewards({
                 spots: locks.all, reached, sightActive: () => this.spiritSight.active,
+                // 鹰眼「洞察」（5.6b）：主角 30 米内的隐藏宝箱也显示、能打开
+                revealed: (x, z) => { const r = this.combat.skills.insightRadius, p = this.player.pos; return r > 0 && (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z) <= r * r; },
                 sink: {
                     chest: (spot, source) => {
                         rollSourceDrop(source, areaLevelAt(spot.x, spot.z), bossKey(spot.id), 0, SEED + LOOT_SALT, drop);

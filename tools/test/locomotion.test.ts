@@ -654,3 +654,15 @@ test("没有游泳能力、滑翔落进水里（原地也站不住）：按溺�
   near(step.dx, 3 - 10, EPS);
   near(step.dz, -4 - 10, EPS);
 });
+
+test("5.6b 风行「乘风」：glideFree 时滑翔不扣灵息，关掉后照常每秒 6 点", () => {
+  const l = new Locomotion(), s = new Stamina();
+  l.dropOff(100, 0);
+  l.step(ctx({ jumpPressed: true, abilities: GLIDE, dirZ: 1, dt: 0.05, glideFree: true }), s);
+  const before = s.value;
+  run(l, s, ctx({ abilities: GLIDE, dirZ: 1, dt: 0.1, glideFree: true }), 10);
+  near(s.value, before, EPS, "乘风期间 1 秒不扣");
+  assert.equal(l.state, "glide");
+  run(l, s, ctx({ abilities: GLIDE, dirZ: 1, dt: 0.1, glideFree: false }), 10);
+  near(s.value, before - 6, EPS, "关掉后 1 秒扣 6 点");
+});

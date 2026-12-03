@@ -52,6 +52,8 @@ export interface SpotRewardsOptions {
     reached: (id: string) => boolean;
     /** 灵视开着没有（游戏里 () => spiritSight.active）；不给时按关着 */
     sightActive?: () => boolean;
+    /** (x, z) 处的隐藏宝箱现在被别的效果显示出来没有（5.6b 鹰眼「洞察」：主角 30 米内）；不给时没有 */
+    revealed?: (x: number, z: number) => boolean;
     sink: SpotRewardSink;
 }
 
@@ -153,7 +155,7 @@ export class SpotRewards implements Persistent<SpotRewardsSave> {
         const sight = this.sight();
         for (const e of this.entries) {
             const id = e.spot.id;
-            const visible = !e.hidden || sight;
+            const visible = !e.hidden || sight || (!!this.opts.revealed && this.opts.revealed(e.spot.x, e.spot.z));
             if (e.chest) { e.chest.visible = visible; e.chest.claimed = this.claimed.has(id); }
             if (this.claimed.has(id)) continue;
             const dx = x - e.spot.x, dz = z - e.spot.z;

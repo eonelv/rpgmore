@@ -145,6 +145,8 @@ export class Player extends Mover {
     raining: () => boolean = () => false;
     /** 是否在骑乘（4.7）。组装根注入 () => mount.riding；不设时不骑 */
     riding: () => boolean = () => false;
+    /** 滑翔不耗灵息（5.6b 风行「乘风」）。组装根注入 () => skills.glideFree；不设时照常扣 */
+    glideFree: () => boolean = () => false;
 
     /** 被定身 t 秒（取剩余时间和 t 的较大值；翻滚成功时挣脱） */
     root(t: number): void { this.loco.root(t); }
@@ -172,7 +174,7 @@ export class Player extends Mover {
     private locoCtx: LocoContext = {
         x: 0, z: 0, cellKind: 0, shoreCells: 0, dirX: 0, dirZ: 0,
         jumpPressed: false, dt: 0, abilities: 0, raining: false, maxHp: 100,
-        waterKind: Cell.Water, mountainKind: Cell.Mountain, riding: false,
+        waterKind: Cell.Water, mountainKind: Cell.Mountain, riding: false, glideFree: false,
         groundAt: (x, z) => this.groundAt(x, z), canStand: (x, z) => this.canStand(x, z),
         canFly: (x, z) => this.canStand(x, z, ABILITY_BITS.swim),
     };
@@ -196,6 +198,7 @@ export class Player extends Mover {
         c.raining = this.raining();
         c.maxHp = this.maxHp;
         c.riding = this.riding();
+        c.glideFree = this.glideFree();
         const step = this.loco.step(c, this.stamina);
         this.emitLoco(step);
         return step;

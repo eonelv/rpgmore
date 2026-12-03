@@ -239,3 +239,28 @@ test("spotRewards：存档往返；旧存档没有键按都没领；未知 id �
     b.r.deserialize({ v: 2, claimed: ["isle"] } as never);
     assert.equal(b.r.isClaimed("isle"), false);
 });
+
+test("spotRewards（5.6b 鹰眼「洞察」）：灵视关着，revealed 为真时隐藏宝箱看得见、能领；为假时看不见", () => {
+    const log: string[] = [];
+    const state = { reveal: false };
+    const sink: SpotRewardSink = {
+        chest: (s, src) => { log.push("chest:" + s.id + ":" + src); return true; },
+        gear: (s, q) => { log.push("gear:" + s.id + ":" + q); return true; },
+        lore: (lore, name) => { log.push("lore:" + lore + ":" + name); return true; },
+    };
+    const r = new SpotRewards({
+        spots: SPOTS, reached: () => true, sightActive: () => false,
+        revealed: (x, z) => state.reveal && x === 100 && z === 0, sink,
+    });
+    r.update(100, 0);
+    assert.deepEqual(log, []);
+    assert.equal(r.chests[1].visible, false);
+    state.reveal = true;
+    r.update(100, 0);
+    assert.equal(r.chests[1].visible, true);
+    assert.deepEqual(log, ["gear:cellar:purple"]);
+    state.reveal = false;
+    r.update(0, 50);
+    assert.equal(r.chests[1].visible, false);
+    assert.equal(r.chests[1].claimed, true);
+});

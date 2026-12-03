@@ -946,3 +946,62 @@ test("接线：RockManager 扔出的石头按 rockFlightTime 飞到主角处（1
     near(t, rockFlightTime(15), 0.05);
     near(t, 1.55, 0.05);
 }));
+
+test("5.6b 诱饵（lures：双影第二个分身、绊索陷阱「诱饵」）：r 米内的狼被引走，不提醒、不伤主角", () => withFakeLaya(() => {
+    const r = rig("wolf", 3, 1);
+    const hurts: number[] = [], winds: number[] = [];
+    r.mm.hurtPlayer = d => hurts.push(d);
+    r.mm.onWindup = t => winds.push(t);
+    const spot = { x: 4, z: 1 };
+    r.mm.lures = add => add(spot.x, spot.z, 10);
+    tick(r, spot, 180);
+    assert.deepEqual(hurts, []);
+    assert.deepEqual(winds, []);
+    r.mm.destroy();
+}));
+
+test("5.6b 诱饵：狼在诱饵半径外不被引走，照常扑咬主角", () => withFakeLaya(() => {
+    const r = rig("wolf", 3, 1);
+    const hurts: number[] = [];
+    r.mm.hurtPlayer = d => hurts.push(d);
+    const spot = { x: 4, z: 1 };
+    r.mm.lures = add => add(spot.x, spot.z, 0.5);   // 狼离诱饵 1 米 > 0.5
+    tick(r, spot, 180);
+    assert.ok(hurts.length >= 1);
+    r.mm.destroy();
+}));
+
+test("5.6b 后跃「迷雾」：主角在烟雾里时没在追的狼不因仇恨距离开始追；出烟后开始追，再进烟雾也照追", () => withFakeLaya(() => {
+    const r = rig("wolf", 3, 1);
+    let hidden = true;
+    r.mm.playerHidden = () => hidden;
+    const player = { x: 8, z: 1 };
+    tick(r, player, 30);
+    assert.equal(r.mm.chasingCount, 0);
+    hidden = false;
+    tick(r, player, 2);
+    assert.equal(r.mm.chasingCount, 1);
+    hidden = true;
+    tick(r, player, 30);
+    assert.equal(r.mm.chasingCount, 1);
+    r.mm.destroy();
+}));
+
+test("5.6b 鹰眼「洞察」：revealRadius 内的白天幽灵 hidden = false；半径外、或半径为 0 时照常隐身", () => withFakeLaya(() => {
+    const r = rig("ghost", 3, 1);
+    const g = r.mm.monsters[0];
+    let rr = 0;
+    r.mm.revealRadius = () => rr;
+    tick(r, { x: -30, z: 1 }, 2);
+    assert.equal(g.mods.hidden, true);
+    rr = 30;
+    tick(r, { x: -20, z: 1 }, 1);   // 离幽灵约 23 米
+    assert.equal(g.mods.hidden, false);
+    rr = 10;
+    tick(r, { x: -20, z: 1 }, 1);
+    assert.equal(g.mods.hidden, true);
+    rr = 0;
+    tick(r, { x: 3, z: 1 }, 1);
+    assert.equal(g.mods.hidden, true);
+    r.mm.destroy();
+}));
