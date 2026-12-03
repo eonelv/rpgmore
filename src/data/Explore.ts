@@ -108,7 +108,7 @@ export type SpotRewardDef =
  * 不在表里的编号不发奖励（SpotRewards 忽略）。
  * - skillRune 的符文 id：设计 04 §3.4 只说"赤枫丘锁点奖励 1 个技能符文"，具体挂哪个由 5.6b 的 RuneDefs 定；
  *   这里先填后跃射击的"二段跳"（斜阳岭崖洞，攀上去的地方；后跃射击在 1 级就有，满足"技能解锁等级 ≤ 区域等级"），5.12 定，5.6b 可以改
- * - 剧情碎片名：设计 08 §4"驿站旧事 1"、§5"焚枫者的来历"
+ * - 剧情碎片名：设计 08 §4"驿站旧事 1"、§5"焚枫者的来历"；§6~§9"沉船的主人""守林人的誓言""霞隐观主""苍鹏与守山人"（5.18，编号见 tools/scene/layout5）
  */
 export const SPOT_REWARDS: Readonly<Record<string, SpotRewardDef>> = {
     shrine: { type: "shrine" },
@@ -116,8 +116,15 @@ export const SPOT_REWARDS: Readonly<Record<string, SpotRewardDef>> = {
     lockChest: { type: "chest", source: "lockChest" },
     purpleGear: { type: "gear", quality: "purple" },
     skillRune: { type: "rune", runeId: "backleap_doubleJump" },
+    // 5.18：迷雾林林中断崖的对岸、明月湖望月台下的瀑布后（data/Runes 的 source.ref）
+    skillRune_fog: { type: "rune", runeId: "backleap_smoke" },
+    skillRune_lake: { type: "rune", runeId: "pierce_wide" },
     lore_stationTale1: { type: "lore", loreId: "lore_stationTale1", name: "驿站旧事 1" },
     lore_mapleBurnerOrigin: { type: "lore", loreId: "lore_mapleBurnerOrigin", name: "焚枫者的来历" },
+    lore_shipOwner: { type: "lore", loreId: "lore_shipOwner", name: "沉船的主人" },
+    lore_wardenOath: { type: "lore", loreId: "lore_wardenOath", name: "守林人的誓言" },
+    lore_xiayinMaster: { type: "lore", loreId: "lore_xiayinMaster", name: "霞隐观主" },
+    lore_rocGuardian: { type: "lore", loreId: "lore_rocGuardian", name: "苍鹏与守山人" },
     legendaryAffixRecipe: { type: "legendaryRecipe" },
 };
 

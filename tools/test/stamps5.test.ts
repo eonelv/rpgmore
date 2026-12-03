@@ -315,17 +315,23 @@ test("lockAudit 滑翔维度：从台地顶上起飞能跨过去，不带滑翔�
     }
 });
 
-test("lockAudit：场景缺省结果不变（13 个锁点，通过 8、跳过 5、0 错误）", async () => {
+test("lockAudit：场景缺省结果（40 个锁点，通过 23、跳过 17、0 错误；5.18 加了四区 27 个，挂上 layout5 的台地、灵桥）", async () => {
     const { readFileSync } = await import("node:fs");
-    const { parseScene } = await import("../lockAudit.ts");
+    const { parseScene, buildTerrain } = await import("../lockAudit.ts");
     const text = readFileSync(new URL("../../assets/Scene.ls", import.meta.url), "utf8");
     const s = parseScene(text);
-    const res = auditSpots(s.spots, s.towns);
-    assert.equal(res.length, 13);
-    assert.equal(res.filter(r => r.status === "pass").length, 8);
-    assert.equal(res.filter(r => r.status === "skip").length, 5);
+    const terrain = buildTerrain(s.towns, s.spots);
+    assert.deepEqual(terrain.errors, []);
+    const res = auditSpots(s.spots, s.towns, undefined, {}, terrain);
+    assert.equal(res.length, 40);
+    assert.equal(res.filter(r => r.status === "pass").length, 23);
+    assert.equal(res.filter(r => r.status === "skip").length, 17);
     assert.deepEqual(res.flatMap(r => r.errors), []);
     assert.deepEqual(res.filter(r => r.status === "skip").map(r => r.id), [
         "changfeng_windmillTop", "changfeng_mugeWell", "changfeng_floatStone", "chifeng_wanfengScroll", "chifeng_glideLanding",
+        "mingyue_glideToIsland", "mingyue_lightningRod",
+        "miwu_fireflyGate", "miwu_fogAltar", "miwu_cliffFar",
+        "qixia_bridgeCliff", "qixia_windTop", "qixia_bronzeCauldron",
+        "canglong_cloudLadder", "canglong_peakTop", "canglong_thunderGate", "canglong_poisonMine",
     ]);
 });

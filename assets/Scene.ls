@@ -185,6 +185,94 @@
                   "paved": false
                 }
               ]
+            },
+            {
+              "_$id": "3b9d4623e6",
+              "_$type": "Sprite3D",
+              "name": "town_yuge",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1464,
+                  "y": 0,
+                  "z": -431
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "e0d55a5c-97a8-44de-b8bb-11afc530d3ff",
+                  "scriptPath": "../src/editor/TownArea.ts",
+                  "townId": "yuge",
+                  "radius": 30,
+                  "paved": false
+                }
+              ]
+            },
+            {
+              "_$id": "5c20776f3d",
+              "_$type": "Sprite3D",
+              "name": "town_shoulin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 922,
+                  "y": 0,
+                  "z": -1994
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "e0d55a5c-97a8-44de-b8bb-11afc530d3ff",
+                  "scriptPath": "../src/editor/TownArea.ts",
+                  "townId": "shoulin",
+                  "radius": 30,
+                  "paved": false
+                }
+              ]
+            },
+            {
+              "_$id": "fdfadd3b52",
+              "_$type": "Sprite3D",
+              "name": "town_xiayin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -924,
+                  "y": 0,
+                  "z": -1836
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "e0d55a5c-97a8-44de-b8bb-11afc530d3ff",
+                  "scriptPath": "../src/editor/TownArea.ts",
+                  "townId": "xiayin",
+                  "radius": 30,
+                  "paved": false
+                }
+              ]
+            },
+            {
+              "_$id": "1b100c468c",
+              "_$type": "Sprite3D",
+              "name": "town_longji",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -628,
+                  "y": 0,
+                  "z": -1444
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "e0d55a5c-97a8-44de-b8bb-11afc530d3ff",
+                  "scriptPath": "../src/editor/TownArea.ts",
+                  "townId": "longji",
+                  "radius": 30,
+                  "paved": false
+                }
+              ]
             }
           ]
         },
@@ -392,6 +480,326 @@
                   "npcId": "grocerFenglin"
                 }
               ]
+            },
+            {
+              "_$id": "802f6dd7c5",
+              "_$type": "Sprite3D",
+              "name": "npc_fisherman",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1474,
+                  "y": 0,
+                  "z": -431
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "fisherman"
+                }
+              ]
+            },
+            {
+              "_$id": "cc92966e03",
+              "_$type": "Sprite3D",
+              "name": "npc_boatman",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1464,
+                  "y": 0,
+                  "z": -421
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "boatman"
+                }
+              ]
+            },
+            {
+              "_$id": "4d656874d7",
+              "_$type": "Sprite3D",
+              "name": "npc_grocerYuge",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1454,
+                  "y": 0,
+                  "z": -431
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "grocerYuge"
+                }
+              ]
+            },
+            {
+              "_$id": "a078f108db",
+              "_$type": "Sprite3D",
+              "name": "npc_netmender",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1464,
+                  "y": 0,
+                  "z": -441
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "netmender"
+                }
+              ]
+            },
+            {
+              "_$id": "c0a6159f55",
+              "_$type": "Sprite3D",
+              "name": "npc_warden",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 922,
+                  "y": 0,
+                  "z": -2004
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "warden"
+                }
+              ]
+            },
+            {
+              "_$id": "d7af210f1d",
+              "_$type": "Sprite3D",
+              "name": "npc_herbalistMist",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 932,
+                  "y": 0,
+                  "z": -1994
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "herbalistMist"
+                }
+              ]
+            },
+            {
+              "_$id": "92041b78ce",
+              "_$type": "Sprite3D",
+              "name": "npc_tracker",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 922,
+                  "y": 0,
+                  "z": -1984
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "tracker"
+                }
+              ]
+            },
+            {
+              "_$id": "7697d9e8ee",
+              "_$type": "Sprite3D",
+              "name": "npc_woodcutter",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 912,
+                  "y": 0,
+                  "z": -1994
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "woodcutter"
+                }
+              ]
+            },
+            {
+              "_$id": "ab5d5e22a4",
+              "_$type": "Sprite3D",
+              "name": "npc_taoist",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -924,
+                  "y": 0,
+                  "z": -1846
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "taoist"
+                }
+              ]
+            },
+            {
+              "_$id": "4a4e339283",
+              "_$type": "Sprite3D",
+              "name": "npc_postmasterDaughter",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -914,
+                  "y": 0,
+                  "z": -1836
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "postmasterDaughter"
+                }
+              ]
+            },
+            {
+              "_$id": "659de1d8e2",
+              "_$type": "Sprite3D",
+              "name": "npc_grocerXiayin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -924,
+                  "y": 0,
+                  "z": -1826
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "grocerXiayin"
+                }
+              ]
+            },
+            {
+              "_$id": "316c86e0b7",
+              "_$type": "Sprite3D",
+              "name": "npc_gardener",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -934,
+                  "y": 0,
+                  "z": -1836
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "gardener"
+                }
+              ]
+            },
+            {
+              "_$id": "2a32eff50b",
+              "_$type": "Sprite3D",
+              "name": "npc_peakElder",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -628,
+                  "y": 0,
+                  "z": -1454
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "peakElder"
+                }
+              ]
+            },
+            {
+              "_$id": "8d04632924",
+              "_$type": "Sprite3D",
+              "name": "npc_tailor",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -618,
+                  "y": 0,
+                  "z": -1444
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "tailor"
+                }
+              ]
+            },
+            {
+              "_$id": "e506069915",
+              "_$type": "Sprite3D",
+              "name": "npc_cookLongji",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -628,
+                  "y": 0,
+                  "z": -1434
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "cookLongji"
+                }
+              ]
+            },
+            {
+              "_$id": "486b0b840e",
+              "_$type": "Sprite3D",
+              "name": "npc_smithLongji",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -638,
+                  "y": 0,
+                  "z": -1444
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbc66b89-1859-496f-84b3-5226fc24c4a6",
+                  "scriptPath": "../src/editor/NpcPoint.ts",
+                  "npcId": "smithLongji"
+                }
+              ]
             }
           ]
         },
@@ -439,6 +847,91 @@
                   "scriptPath": "../src/editor/BossLair.ts",
                   "bossId": "mapleBurner",
                   "radius": 30
+                }
+              ]
+            },
+            {
+              "_$id": "927ae9a2de",
+              "_$type": "Sprite3D",
+              "name": "lair_coldPoolDragon",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 972,
+                  "y": 0,
+                  "z": -164
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "f4341128-b242-4204-b129-8a617e076481",
+                  "scriptPath": "../src/editor/BossLair.ts",
+                  "bossId": "coldPoolDragon",
+                  "radius": 35
+                }
+              ]
+            },
+            {
+              "_$id": "8ce90e82a9",
+              "_$type": "Sprite3D",
+              "name": "lair_vineMother",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 2069,
+                  "y": 0,
+                  "z": -1312
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "f4341128-b242-4204-b129-8a617e076481",
+                  "scriptPath": "../src/editor/BossLair.ts",
+                  "bossId": "vineMother",
+                  "radius": 30
+                }
+              ]
+            },
+            {
+              "_$id": "d847444c15",
+              "_$type": "Sprite3D",
+              "name": "lair_mirrorGuest",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1265,
+                  "y": 0,
+                  "z": -1484
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "f4341128-b242-4204-b129-8a617e076481",
+                  "scriptPath": "../src/editor/BossLair.ts",
+                  "bossId": "mirrorGuest",
+                  "radius": 30
+                }
+              ]
+            },
+            {
+              "_$id": "9b484d17ab",
+              "_$type": "Sprite3D",
+              "name": "lair_thunderRoc",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 249,
+                  "y": 0,
+                  "z": -1904
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "f4341128-b242-4204-b129-8a617e076481",
+                  "scriptPath": "../src/editor/BossLair.ts",
+                  "bossId": "thunderRoc",
+                  "radius": 35,
+                  "stoneAngle": 200
                 }
               ]
             }
@@ -801,6 +1294,739 @@
                   "inner": 4
                 }
               ]
+            },
+            {
+              "_$id": "d3653fe2f9",
+              "_$type": "Sprite3D",
+              "name": "mingyue_reedIsle",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1055,
+                  "y": 0,
+                  "z": 547
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "mingyue_reedIsle",
+                  "needs": [
+                    "swim"
+                  ],
+                  "kind": "chest",
+                  "reward": "lockChest",
+                  "stamp": "moat",
+                  "inner": 5
+                }
+              ]
+            },
+            {
+              "_$id": "c28cb11b99",
+              "_$type": "Sprite3D",
+              "name": "mingyue_iceCave",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1066,
+                  "y": 0,
+                  "z": -366
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "mingyue_iceCave",
+                  "needs": [
+                    "ice"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "none",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "def22e7f9a",
+              "_$type": "Sprite3D",
+              "name": "mingyue_waterfall",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1457,
+                  "y": 0,
+                  "z": 230
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "mingyue_waterfall",
+                  "needs": [
+                    "climb"
+                  ],
+                  "kind": "chest",
+                  "reward": "skillRune_lake",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "5132da3229",
+              "_$type": "Sprite3D",
+              "name": "mingyue_lakeWreck",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1081,
+                  "y": 0,
+                  "z": -305
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "mingyue_lakeWreck",
+                  "needs": [
+                    "spiritSight",
+                    "swim"
+                  ],
+                  "kind": "lore",
+                  "reward": "lore_shipOwner",
+                  "stamp": "none",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "ec6c1b3cff",
+              "_$type": "Sprite3D",
+              "name": "mingyue_glideToIsland",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1857,
+                  "y": 0,
+                  "z": 486
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "mingyue_glideToIsland",
+                  "needs": [
+                    "glide"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "none",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "29ec341776",
+              "_$type": "Sprite3D",
+              "name": "mingyue_crackedCave",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1552,
+                  "y": 0,
+                  "z": -407
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "mingyue_crackedCave",
+                  "needs": [
+                    "breakRock"
+                  ],
+                  "kind": "chest",
+                  "reward": "legendaryAffixRecipe",
+                  "stamp": "crackedRock",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "dcd5c602bf",
+              "_$type": "Sprite3D",
+              "name": "mingyue_lightningRod",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1066,
+                  "y": 0,
+                  "z": -286
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "mingyue_lightningRod",
+                  "needs": [
+                    "thunder"
+                  ],
+                  "kind": "chest",
+                  "reward": "purpleGear",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "e3d42045f1",
+              "_$type": "Sprite3D",
+              "name": "miwu_fireflyGate",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1875,
+                  "y": 0,
+                  "z": -1844
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "miwu_fireflyGate",
+                  "needs": [
+                    "spiritSight"
+                  ],
+                  "kind": "lore",
+                  "reward": "lore_wardenOath",
+                  "stamp": "none",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "4b43d553c5",
+              "_$type": "Sprite3D",
+              "name": "miwu_fogAltar",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1829,
+                  "y": 0,
+                  "z": -1072
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "miwu_fogAltar",
+                  "needs": [
+                    "wind"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "none",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "2ce8e0f568",
+              "_$type": "Sprite3D",
+              "name": "miwu_vineTomb",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 730,
+                  "y": 0,
+                  "z": -1578
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "miwu_vineTomb",
+                  "needs": [
+                    "fire"
+                  ],
+                  "kind": "chest",
+                  "reward": "purpleGear",
+                  "stamp": "vineWall",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "fb8ca91c7e",
+              "_$type": "Sprite3D",
+              "name": "miwu_treeCrown",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1629,
+                  "y": 0,
+                  "z": -752
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "miwu_treeCrown",
+                  "needs": [
+                    "climb"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "26592f84ae",
+              "_$type": "Sprite3D",
+              "name": "miwu_cliffFar",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1073,
+                  "y": 0,
+                  "z": -1032
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "miwu_cliffFar",
+                  "needs": [
+                    "glide"
+                  ],
+                  "kind": "chest",
+                  "reward": "skillRune_fog",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "99ab51d20f",
+              "_$type": "Sprite3D",
+              "name": "miwu_undergroundRiver",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1122,
+                  "y": 0,
+                  "z": -1826
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "miwu_undergroundRiver",
+                  "needs": [
+                    "swim",
+                    "breakRock"
+                  ],
+                  "kind": "chest",
+                  "reward": "legendaryAffixRecipe",
+                  "stamp": "crackedRock",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "1013c84337",
+              "_$type": "Sprite3D",
+              "name": "qixia_scriptureRoom",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1112,
+                  "y": 0,
+                  "z": -1963
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "qixia_scriptureRoom",
+                  "needs": [
+                    "spiritSight",
+                    "fire"
+                  ],
+                  "kind": "lore",
+                  "reward": "lore_xiayinMaster",
+                  "stamp": "vineWall",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "7d28f7e082",
+              "_$type": "Sprite3D",
+              "name": "qixia_grotto",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1161,
+                  "y": 0,
+                  "z": -1188
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "qixia_grotto",
+                  "needs": [
+                    "swim",
+                    "climb"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "moat",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "dde7935296",
+              "_$type": "Sprite3D",
+              "name": "qixia_bridgeCliff",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1673,
+                  "y": 0,
+                  "z": -1485
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "qixia_bridgeCliff",
+                  "needs": [
+                    "spiritSight"
+                  ],
+                  "kind": "chest",
+                  "reward": "lockChest",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "3c77523235",
+              "_$type": "Sprite3D",
+              "name": "qixia_windTop",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1778,
+                  "y": 0,
+                  "z": -1971
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "qixia_windTop",
+                  "needs": [
+                    "glide"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "6aa992309a",
+              "_$type": "Sprite3D",
+              "name": "qixia_oldRoad",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1620,
+                  "y": 0,
+                  "z": -1460
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "qixia_oldRoad",
+                  "needs": [
+                    "breakRock"
+                  ],
+                  "kind": "chest",
+                  "reward": "purpleGear",
+                  "stamp": "crackedRock",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "e832f81937",
+              "_$type": "Sprite3D",
+              "name": "qixia_bronzeCauldron",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1092,
+                  "y": 0,
+                  "z": -1988
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "qixia_bronzeCauldron",
+                  "needs": [
+                    "thunder"
+                  ],
+                  "kind": "chest",
+                  "reward": "legendaryAffixRecipe",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "d24342a560",
+              "_$type": "Sprite3D",
+              "name": "canglong_cloudLadder",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -193,
+                  "y": 0,
+                  "z": -1049
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "canglong_cloudLadder",
+                  "needs": [
+                    "spiritSight"
+                  ],
+                  "kind": "lore",
+                  "reward": "lore_rocGuardian",
+                  "stamp": "none",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "4ab615e6c3",
+              "_$type": "Sprite3D",
+              "name": "canglong_peakTop",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -175,
+                  "y": 0,
+                  "z": -2131
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "canglong_peakTop",
+                  "needs": [],
+                  "kind": "chest",
+                  "reward": "lockChest",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "442f7c0689",
+              "_$type": "Sprite3D",
+              "name": "canglong_eagleNest",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 353,
+                  "y": 0,
+                  "z": -2008
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "canglong_eagleNest",
+                  "needs": [
+                    "climb"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "97fd07beb7",
+              "_$type": "Sprite3D",
+              "name": "canglong_farIsle",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 409,
+                  "y": 0,
+                  "z": -1400
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "canglong_farIsle",
+                  "needs": [
+                    "glide",
+                    "swim"
+                  ],
+                  "kind": "shrine",
+                  "reward": "shrine",
+                  "stamp": "moat",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "b68401ceca",
+              "_$type": "Sprite3D",
+              "name": "canglong_iceCave",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 121,
+                  "y": 0,
+                  "z": -1336
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "canglong_iceCave",
+                  "needs": [
+                    "coldResist",
+                    "fire"
+                  ],
+                  "kind": "chest",
+                  "reward": "lockChest",
+                  "stamp": "vineWall",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "18f75db57f",
+              "_$type": "Sprite3D",
+              "name": "canglong_thunderGate",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -454,
+                  "y": 0,
+                  "z": -1924
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "canglong_thunderGate",
+                  "needs": [
+                    "thunder"
+                  ],
+                  "kind": "chest",
+                  "reward": "purpleGear",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
+            },
+            {
+              "_$id": "d4affea912",
+              "_$type": "Sprite3D",
+              "name": "canglong_crackedTunnel",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -244,
+                  "y": 0,
+                  "z": -852
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "canglong_crackedTunnel",
+                  "needs": [
+                    "breakRock"
+                  ],
+                  "kind": "chest",
+                  "reward": "legendaryAffixRecipe",
+                  "stamp": "crackedRock",
+                  "inner": 4
+                }
+              ]
+            },
+            {
+              "_$id": "ed405a89eb",
+              "_$type": "Sprite3D",
+              "name": "canglong_poisonMine",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 353,
+                  "y": 0,
+                  "z": -1896
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "23820524-e152-4fe7-bbf5-eda18eecd4b6",
+                  "scriptPath": "../src/editor/LockSpotPoint.ts",
+                  "spotId": "canglong_poisonMine",
+                  "needs": [
+                    "poisonResist"
+                  ],
+                  "kind": "chest",
+                  "reward": "lockChest",
+                  "stamp": "none",
+                  "inner": 3
+                }
+              ]
             }
           ]
         },
@@ -934,6 +2160,258 @@
                   "waystoneName": "金叶岗"
                 }
               ]
+            },
+            {
+              "_$id": "4dea62d757",
+              "_$type": "Sprite3D",
+              "name": "waystone_yuge",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1450,
+                  "y": 0,
+                  "z": -445
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "mingyue_yuge",
+                  "waystoneName": "渔歌渡"
+                }
+              ]
+            },
+            {
+              "_$id": "9ea6bf4346",
+              "_$type": "Sprite3D",
+              "name": "waystone_shoulin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 908,
+                  "y": 0,
+                  "z": -2008
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "miwu_shoulin",
+                  "waystoneName": "守林人小屋"
+                }
+              ]
+            },
+            {
+              "_$id": "04281dbf3c",
+              "_$type": "Sprite3D",
+              "name": "waystone_xiayin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -938,
+                  "y": 0,
+                  "z": -1850
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "qixia_xiayin",
+                  "waystoneName": "霞隐观"
+                }
+              ]
+            },
+            {
+              "_$id": "746f9d924b",
+              "_$type": "Sprite3D",
+              "name": "waystone_longji",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -642,
+                  "y": 0,
+                  "z": -1458
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "canglong_longji",
+                  "waystoneName": "龙脊驿"
+                }
+              ]
+            },
+            {
+              "_$id": "ae0e0ea66e",
+              "_$type": "Sprite3D",
+              "name": "waystone_luhua",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 763,
+                  "y": 0,
+                  "z": 347
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "mingyue_luhua",
+                  "waystoneName": "芦花滩"
+                }
+              ]
+            },
+            {
+              "_$id": "1041a64559",
+              "_$type": "Sprite3D",
+              "name": "waystone_wangyue",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1873,
+                  "y": 0,
+                  "z": 494
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "mingyue_wangyue",
+                  "waystoneName": "望月台"
+                }
+              ]
+            },
+            {
+              "_$id": "6333555e38",
+              "_$type": "Sprite3D",
+              "name": "waystone_yinghuo",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1872,
+                  "y": 0,
+                  "z": -1814
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "miwu_yinghuo",
+                  "waystoneName": "萤火洞"
+                }
+              ]
+            },
+            {
+              "_$id": "ebac85992e",
+              "_$type": "Sprite3D",
+              "name": "waystone_canglu",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1057,
+                  "y": 0,
+                  "z": -1024
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "miwu_canglu",
+                  "waystoneName": "藏鹿径"
+                }
+              ]
+            },
+            {
+              "_$id": "304500f719",
+              "_$type": "Sprite3D",
+              "name": "waystone_xiaguang",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1852,
+                  "y": 0,
+                  "z": -1044
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "qixia_xiaguang",
+                  "waystoneName": "霞光坡"
+                }
+              ]
+            },
+            {
+              "_$id": "e9677e2c43",
+              "_$type": "Sprite3D",
+              "name": "waystone_tingquan",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1109,
+                  "y": 0,
+                  "z": -1180
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "qixia_tingquan",
+                  "waystoneName": "听泉潭"
+                }
+              ]
+            },
+            {
+              "_$id": "5cd64eb6fb",
+              "_$type": "Sprite3D",
+              "name": "waystone_xuesong",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 285,
+                  "y": 0,
+                  "z": -1044
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "canglong_xuesong",
+                  "waystoneName": "雪松坳"
+                }
+              ]
+            },
+            {
+              "_$id": "0dc57b897a",
+              "_$type": "Sprite3D",
+              "name": "waystone_duanyun",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 369,
+                  "y": 0,
+                  "z": -1896
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "298eb98f-65cd-42bb-8afe-3ae2670ad657",
+                  "scriptPath": "../src/editor/WaystonePoint.ts",
+                  "waystoneId": "canglong_duanyun",
+                  "waystoneName": "断云崖"
+                }
+              ]
             }
           ]
         },
@@ -981,6 +2459,90 @@
                   "scriptPath": "../src/editor/WeatherStonePoint.ts",
                   "stoneId": "chifeng_fenglin_stone",
                   "stoneName": "枫林村观天石"
+                }
+              ]
+            },
+            {
+              "_$id": "73ff39b862",
+              "_$type": "Sprite3D",
+              "name": "weatherstone_yuge",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1474,
+                  "y": 0,
+                  "z": -441
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "4b750227-d324-407d-943f-b868c7926eb2",
+                  "scriptPath": "../src/editor/WeatherStonePoint.ts",
+                  "stoneId": "mingyue_yuge_stone",
+                  "stoneName": "渔歌渡观天石"
+                }
+              ]
+            },
+            {
+              "_$id": "c7365cced6",
+              "_$type": "Sprite3D",
+              "name": "weatherstone_shoulin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 932,
+                  "y": 0,
+                  "z": -2004
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "4b750227-d324-407d-943f-b868c7926eb2",
+                  "scriptPath": "../src/editor/WeatherStonePoint.ts",
+                  "stoneId": "miwu_shoulin_stone",
+                  "stoneName": "守林人小屋观天石"
+                }
+              ]
+            },
+            {
+              "_$id": "3b39b13cd3",
+              "_$type": "Sprite3D",
+              "name": "weatherstone_xiayin",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -914,
+                  "y": 0,
+                  "z": -1846
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "4b750227-d324-407d-943f-b868c7926eb2",
+                  "scriptPath": "../src/editor/WeatherStonePoint.ts",
+                  "stoneId": "qixia_xiayin_stone",
+                  "stoneName": "霞隐观观天石"
+                }
+              ]
+            },
+            {
+              "_$id": "0ceaf21d96",
+              "_$type": "Sprite3D",
+              "name": "weatherstone_longji",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -618,
+                  "y": 0,
+                  "z": -1454
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "4b750227-d324-407d-943f-b868c7926eb2",
+                  "scriptPath": "../src/editor/WeatherStonePoint.ts",
+                  "stoneId": "canglong_longji_stone",
+                  "stoneName": "龙脊驿观天石"
                 }
               ]
             }
@@ -1033,6 +2595,76 @@
                   "pointId": "chifeng_mapleHeart",
                   "materialId": "mapleHeart",
                   "period": "dusk",
+                  "radius": 3
+                }
+              ]
+            },
+            {
+              "_$id": "027722da0b",
+              "_$type": "Sprite3D",
+              "name": "rare_glowcap",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1860,
+                  "y": 0,
+                  "z": -1830
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "1633ebf8-023c-444f-b8e3-8f9b2f899b5b",
+                  "scriptPath": "../src/editor/ResourcePoint.ts",
+                  "pointId": "miwu_glowcap",
+                  "materialId": "glowcap",
+                  "period": "night",
+                  "radius": 3
+                }
+              ]
+            },
+            {
+              "_$id": "e642b766d7",
+              "_$type": "Sprite3D",
+              "name": "rare_glowDew",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1824,
+                  "y": 0,
+                  "z": -1096
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "1633ebf8-023c-444f-b8e3-8f9b2f899b5b",
+                  "scriptPath": "../src/editor/ResourcePoint.ts",
+                  "pointId": "qixia_glowDew",
+                  "materialId": "glowDew",
+                  "weather": "clear",
+                  "period": "dawn",
+                  "radius": 3
+                }
+              ]
+            },
+            {
+              "_$id": "b2158dd5cf",
+              "_$type": "Sprite3D",
+              "name": "rare_thunderCrystal",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 341,
+                  "y": 0,
+                  "z": -1896
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "1633ebf8-023c-444f-b8e3-8f9b2f899b5b",
+                  "scriptPath": "../src/editor/ResourcePoint.ts",
+                  "pointId": "canglong_thunderCrystal",
+                  "materialId": "thunderCrystal",
+                  "weather": "storm",
                   "radius": 3
                 }
               ]
@@ -1503,6 +3135,934 @@
                   "count": 3,
                   "radius": 10,
                   "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "381d7f0f08",
+              "_$type": "Sprite3D",
+              "name": "luhua_frogs",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 747,
+                  "y": 0,
+                  "z": 495
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "frog",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "ae91fdb58f",
+              "_$type": "Sprite3D",
+              "name": "luhua_reeds",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 735,
+                  "y": 0,
+                  "z": 375
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "reedWraith",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "73bc903a7d",
+              "_$type": "Sprite3D",
+              "name": "luhua_frogs_b",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 735,
+                  "y": 0,
+                  "z": 555
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "frog",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "9cbb92386a",
+              "_$type": "Sprite3D",
+              "name": "yuge_frogs",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1616,
+                  "y": 0,
+                  "z": -303
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "frog",
+                  "count": 2,
+                  "radius": 8,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "ea0767a4ca",
+              "_$type": "Sprite3D",
+              "name": "wangyue_drowned",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1845,
+                  "y": 0,
+                  "z": 518
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "drowned",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "8b22f3ae09",
+              "_$type": "Sprite3D",
+              "name": "wangyue_reeds",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1909,
+                  "y": 0,
+                  "z": 506
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "reedWraith",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "17cb3c1ecd",
+              "_$type": "Sprite3D",
+              "name": "huxin_drowned",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1078,
+                  "y": 0,
+                  "z": -270
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "drowned",
+                  "count": 2,
+                  "radius": 8,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "a0c30b26d6",
+              "_$type": "Sprite3D",
+              "name": "yuge_reeds",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 2032,
+                  "y": 0,
+                  "z": -355
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "reedWraith",
+                  "count": 2,
+                  "radius": 8,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "2317096335",
+              "_$type": "Sprite3D",
+              "name": "luhua_camp_elite",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 743,
+                  "y": 0,
+                  "z": 611
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "reedWraith",
+                  "count": 1,
+                  "radius": 6,
+                  "clearRandom": true,
+                  "elite": true
+                }
+              ]
+            },
+            {
+              "_$id": "090741b2cc",
+              "_$type": "Sprite3D",
+              "name": "wangyue_camp_elite",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1761,
+                  "y": 0,
+                  "z": 506
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "frog",
+                  "count": 2,
+                  "radius": 8,
+                  "clearRandom": true,
+                  "elite": true
+                }
+              ]
+            },
+            {
+              "_$id": "f279bc8ba3",
+              "_$type": "Sprite3D",
+              "name": "gumu_wolves",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1090,
+                  "y": 0,
+                  "z": -1858
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mistWolf",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "2c107adcf2",
+              "_$type": "Sprite3D",
+              "name": "gumu_mushrooms",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1126,
+                  "y": 0,
+                  "z": -1906
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mushroom",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "05c319db66",
+              "_$type": "Sprite3D",
+              "name": "yinghuo_mushrooms",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1908,
+                  "y": 0,
+                  "z": -1814
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mushroom",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "a23329ad70",
+              "_$type": "Sprite3D",
+              "name": "yinghuo_vines",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1836,
+                  "y": 0,
+                  "z": -1810
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "vine",
+                  "count": 2,
+                  "radius": 8,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "25f89acdcf",
+              "_$type": "Sprite3D",
+              "name": "canglu_wolves",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1077,
+                  "y": 0,
+                  "z": -992
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mistWolf",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "e7147958d8",
+              "_$type": "Sprite3D",
+              "name": "canglu_wolves_b",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1029,
+                  "y": 0,
+                  "z": -1060
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mistWolf",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "d295011314",
+              "_$type": "Sprite3D",
+              "name": "qiannian_vines",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1849,
+                  "y": 0,
+                  "z": -1072
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "vine",
+                  "count": 2,
+                  "radius": 8,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "b0e467a8be",
+              "_$type": "Sprite3D",
+              "name": "qiannian_wolves",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1793,
+                  "y": 0,
+                  "z": -1052
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mistWolf",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "6ae2c3ffe2",
+              "_$type": "Sprite3D",
+              "name": "yinghuo_camp_elite",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1880,
+                  "y": 0,
+                  "z": -1866
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mushroom",
+                  "count": 2,
+                  "radius": 8,
+                  "clearRandom": true,
+                  "elite": true
+                }
+              ]
+            },
+            {
+              "_$id": "239887edc1",
+              "_$type": "Sprite3D",
+              "name": "qiannian_camp_elite",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 1817,
+                  "y": 0,
+                  "z": -1116
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "vine",
+                  "count": 1,
+                  "radius": 6,
+                  "clearRandom": true,
+                  "elite": true
+                }
+              ]
+            },
+            {
+              "_$id": "887fb3e367",
+              "_$type": "Sprite3D",
+              "name": "xiaguang_flowers",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1944,
+                  "y": 0,
+                  "z": -1120
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "flowerSprite",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "16a04ce6f7",
+              "_$type": "Sprite3D",
+              "name": "xiaguang_flowers_b",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1888,
+                  "y": 0,
+                  "z": -1044
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "flowerSprite",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "6d5454bdd4",
+              "_$type": "Sprite3D",
+              "name": "xiaguang_mandrills",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1816,
+                  "y": 0,
+                  "z": -1044
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mandrill",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "3a58f55519",
+              "_$type": "Sprite3D",
+              "name": "fenglindu_ghosts",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1096,
+                  "y": 0,
+                  "z": -2104
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "ghost",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "d5144dbd23",
+              "_$type": "Sprite3D",
+              "name": "huifeng_mandrills",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1750,
+                  "y": 0,
+                  "z": -1963
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mandrill",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "2f46c4e336",
+              "_$type": "Sprite3D",
+              "name": "huifeng_flowers",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1878,
+                  "y": 0,
+                  "z": -1963
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "flowerSprite",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "a280be2268",
+              "_$type": "Sprite3D",
+              "name": "tingquan_ghosts",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1101,
+                  "y": 0,
+                  "z": -1132
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "ghost",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "4e1a9244b8",
+              "_$type": "Sprite3D",
+              "name": "tingquan_flowers",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1065,
+                  "y": 0,
+                  "z": -1180
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "flowerSprite",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "4f3648cafe",
+              "_$type": "Sprite3D",
+              "name": "huifeng_camp_elite",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1782,
+                  "y": 0,
+                  "z": -2011
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "mandrill",
+                  "count": 1,
+                  "radius": 6,
+                  "clearRandom": true,
+                  "elite": true
+                }
+              ]
+            },
+            {
+              "_$id": "07a2d8738e",
+              "_$type": "Sprite3D",
+              "name": "tingquan_camp_elite",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -1137,
+                  "y": 0,
+                  "z": -1224
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "ghost",
+                  "count": 2,
+                  "radius": 8,
+                  "clearRandom": true,
+                  "elite": true
+                }
+              ]
+            },
+            {
+              "_$id": "ca4d2d38a8",
+              "_$type": "Sprite3D",
+              "name": "longji_wolves",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -460,
+                  "y": 0,
+                  "z": -1064
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "snowWolf",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "35a5bf31cb",
+              "_$type": "Sprite3D",
+              "name": "longji_eagles",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -400,
+                  "y": 0,
+                  "z": -1044
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "eagle",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "fa1cf26e8e",
+              "_$type": "Sprite3D",
+              "name": "xuesong_wolves",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 321,
+                  "y": 0,
+                  "z": -1032
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "snowWolf",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "643116cf4b",
+              "_$type": "Sprite3D",
+              "name": "xuesong_wolves_b",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 249,
+                  "y": 0,
+                  "z": -1052
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "snowWolf",
+                  "count": 3,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "95beabee50",
+              "_$type": "Sprite3D",
+              "name": "duanyun_eagles",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 361,
+                  "y": 0,
+                  "z": -1860
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "eagle",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "28d865915d",
+              "_$type": "Sprite3D",
+              "name": "duanyun_thunderbirds",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 353,
+                  "y": 0,
+                  "z": -1932
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "thunderBird",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "2d9e6c287f",
+              "_$type": "Sprite3D",
+              "name": "zhaixing_eagles",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -470,
+                  "y": 0,
+                  "z": -1940
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "eagle",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "60d85621a9",
+              "_$type": "Sprite3D",
+              "name": "zhaixing_wolves",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": -378,
+                  "y": 0,
+                  "z": -1944
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "snowWolf",
+                  "count": 2,
+                  "radius": 10,
+                  "clearRandom": true
+                }
+              ]
+            },
+            {
+              "_$id": "075ccc3663",
+              "_$type": "Sprite3D",
+              "name": "duanyun_camp_elite",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 309,
+                  "y": 0,
+                  "z": -1896
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "eagle",
+                  "count": 1,
+                  "radius": 6,
+                  "clearRandom": true,
+                  "elite": true
+                }
+              ]
+            },
+            {
+              "_$id": "7dd7853b65",
+              "_$type": "Sprite3D",
+              "name": "xuesong_camp_elite",
+              "transform": {
+                "localPosition": {
+                  "_$type": "Vector3",
+                  "x": 377,
+                  "y": 0,
+                  "z": -1012
+                }
+              },
+              "_$comp": [
+                {
+                  "_$type": "cbe41eb3-2e76-4b98-9959-1944b4f401a4",
+                  "scriptPath": "../src/editor/SpawnPoint.ts",
+                  "kind": "snowWolf",
+                  "count": 2,
+                  "radius": 8,
+                  "clearRandom": true,
+                  "elite": true
                 }
               ]
             }

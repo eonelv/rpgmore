@@ -6,8 +6,9 @@
 import { readFileSync } from "node:fs";
 import { test, assert } from "./run.ts";
 import { checkLevel, parseLevel, questRefs, SCENE_FILE } from "../levelCheck.ts";
-import { auditSpots, parseScene } from "../lockAudit.ts";
-import { RESOURCE_POINT_LAYOUT, WAYSTONE_LAYOUT, WEATHER_STONE_LAYOUT, applyLayout, formatScene } from "../scene/layout311.ts";
+import { auditSpots, buildTerrain, parseScene } from "../lockAudit.ts";
+import { RESOURCE_POINT_LAYOUT, WAYSTONE_LAYOUT, WEATHER_STONE_LAYOUT, formatScene } from "../scene/layout311.ts";
+import { applyLayout5 as applyLayout } from "../scene/layout5.ts";
 
 const TEXT = readFileSync(SCENE_FILE, "utf8");
 
@@ -21,16 +22,16 @@ function mutate(fn: (groups: Record<string, { _$child: Record<string, any>[] }>)
     return JSON.stringify(root);
 }
 
-test("场景摆放检查 0 错误：聚落 2 + 家园 1（4.5）、NPC 10、巢穴 2、锁点 13、刷怪点 20（3.15 加 13 个）", () => {
+test("场景摆放检查 0 错误：聚落 2 + 家园 1（4.5）+ 四区 4（5.18）、NPC 26、巢穴 6、锁点 40（5.18 四区 27 个，含望月台瀑布、摘星峰顶）、刷怪点 60（3.15 加 13 个，5.18 四区各 10 个）", () => {
     const r = checkLevel(TEXT);
     assert.deepEqual(r.errors, []);
     const c = r.content;
-    assert.equal(c.towns.length, 3);
-    assert.deepEqual(c.towns.map(t => t.id), ["shili", "fenglin", "home"]);
-    assert.equal(c.npcs.length, 10);
-    assert.equal(c.lairs.length, 2);
-    assert.equal(c.spots.length, 13);
-    assert.equal(c.spawns.length, 20);
+    assert.equal(c.towns.length, 7);
+    assert.deepEqual(c.towns.map(t => t.id), ["shili", "fenglin", "home", "yuge", "shoulin", "xiayin", "longji"]);
+    assert.equal(c.npcs.length, 26);
+    assert.equal(c.lairs.length, 6);
+    assert.equal(c.spots.length, 40);
+    assert.equal(c.spawns.length, 60);
 });
 
 test("3.15 刷怪点：赤枫丘 9 个（林猴、野猪、枫叶精都有）；精英营地 2 个（风车岗、斜阳岭），长风原有野猪", () => {
@@ -38,7 +39,10 @@ test("3.15 刷怪点：赤枫丘 9 个（林猴、野猪、枫叶精都有）；
     const chifeng = c.spawns.filter(s => /^(hongye|jinye|xieyang|wanfeng)_/.test(s.id));
     assert.equal(chifeng.length, 9);
     assert.deepEqual([...new Set(chifeng.map(s => s.kind))].sort(), ["boar", "mapleSprite", "monkey"]);
-    assert.deepEqual(c.spawns.filter(s => s.elite).map(s => s.id).sort(), ["windmill_camp_elite", "xieyang_camp_elite"]);
+    // 精英营地：长风原、赤枫丘各 1（3.15），5.18 四区各 2
+    assert.deepEqual(c.spawns.filter(s => s.elite).map(s => s.id).sort(), [
+        "duanyun_camp_elite", "huifeng_camp_elite", "luhua_camp_elite", "qiannian_camp_elite", "tingquan_camp_elite",
+        "wangyue_camp_elite", "windmill_camp_elite", "xieyang_camp_elite", "xuesong_camp_elite", "yinghuo_camp_elite"]);
     assert.deepEqual(c.spawns.filter(s => s.kind === "boar" && /^(muge|shili)_/.test(s.id)).map(s => s.id).sort(), ["muge_boar", "shili_boars"]);
     // 原有节点不受影响：缺省 elite = false
     assert.equal(c.spawns.find(s => s.id === "wolf_den")!.elite, false);
@@ -57,9 +61,11 @@ test("变异（3.15）：刷怪点挪到别的小地名、种类不在区域怪�
 
 test("任务引用的 NPC、首领、锁点都在场景里", () => {
     const refs = questRefs();
-    assert.deepEqual([...refs.spots].sort(), ["changfeng_mugeWell", "chifeng_wanfengScroll"]);
-    assert.deepEqual([...refs.bosses].sort(), ["galeWolfKing", "mapleBurner"]);
-    assert.deepEqual([...refs.npcs].sort(), ["hunter", "mapleElder", "postmaster", "rancher"]);
+    assert.deepEqual([...refs.spots].sort(), [
+        "canglong_cloudLadder", "changfeng_mugeWell", "chifeng_wanfengScroll", "mingyue_lakeWreck", "miwu_fireflyGate", "qixia_scriptureRoom"]);
+    assert.deepEqual([...refs.bosses].sort(), ["coldPoolDragon", "galeWolfKing", "mapleBurner", "mirrorGuest", "thunderRoc", "vineMother"]);
+    assert.deepEqual([...refs.npcs].sort(), [
+        "boatman", "cookLongji", "fisherman", "hunter", "mapleElder", "peakElder", "postmaster", "rancher", "tailor", "taoist", "warden"]);
     assert.equal(refs.wolves, 6);
     assert.equal(refs.bushes, 5);
     const c = parseLevel(TEXT);
@@ -68,12 +74,14 @@ test("任务引用的 NPC、首领、锁点都在场景里", () => {
     for (const id of refs.npcs) assert.ok(c.npcs.some(n => n.npcId === id), id);
 });
 
-test("锁点连通检查（lockAudit）：13 个锁点，通过 8、跳过 5、0 错误", () => {
+test("锁点连通检查（lockAudit，挂上 layout5 的台地、灵桥）：40 个锁点，通过 23、跳过 17、0 错误", () => {
     const s = parseScene(TEXT);
-    const res = auditSpots(s.spots, s.towns);
-    assert.equal(res.length, 13);
-    assert.equal(res.filter(r => r.status === "pass").length, 8);
-    assert.equal(res.filter(r => r.status === "skip").length, 5);
+    const terrain = buildTerrain(s.towns, s.spots);
+    assert.deepEqual(terrain.errors, []);
+    const res = auditSpots(s.spots, s.towns, undefined, {}, terrain);
+    assert.equal(res.length, 40);
+    assert.equal(res.filter(r => r.status === "pass").length, 23);
+    assert.equal(res.filter(r => r.status === "skip").length, 17);
     assert.deepEqual(res.flatMap(r => r.errors), []);
 });
 
@@ -150,14 +158,19 @@ test("风铃石：表里 6 个（长风原 3、赤枫丘 3，十里亭驿、枫�
     const r = checkLevel(WS_TEXT);
     assert.deepEqual(r.errors, []);
     const c = r.content;
-    assert.equal(c.waystones.length, 6);
+    // 场景里：layout311 的 6 个 + 5.18 四区各 3 个（tools/scene/layout5）
+    assert.equal(c.waystones.length, 18);
     assert.deepEqual(c.waystones.map(w => w.id).sort(), [
-        "changfeng_shili", "changfeng_wangxiang", "changfeng_windmill", "chifeng_fenglin", "chifeng_jinye", "chifeng_wanfeng"]);
+        "canglong_duanyun", "canglong_longji", "canglong_xuesong",
+        "changfeng_shili", "changfeng_wangxiang", "changfeng_windmill", "chifeng_fenglin", "chifeng_jinye", "chifeng_wanfeng",
+        "mingyue_luhua", "mingyue_wangyue", "mingyue_yuge", "miwu_canglu", "miwu_shoulin", "miwu_yinghuo",
+        "qixia_tingquan", "qixia_xiaguang", "qixia_xiayin"]);
+    for (const a of ["明月湖", "迷雾林", "栖霞谷", "苍龙岭"]) assert.ok(r.notes.includes(`${a}的风铃石：3 个`), a);
     assert.equal(c.waystones.find(w => w.id === "changfeng_shili")!.name, "十里亭驿");
     assert.ok(r.notes.includes("长风原的风铃石：3 个"));
     assert.ok(r.notes.includes("赤枫丘的风铃石：3 个"));
-    assert.equal(c.npcs.length, 10);
-    assert.equal(c.spawns.length, 20);
+    assert.equal(c.npcs.length, 26);
+    assert.equal(c.spawns.length, 60);
     // 节点的组件：临时 uuid + scriptPath，_$id 是 10 位十六进制
     const s3d = JSON.parse(WS_TEXT)._$child.find((x: any) => x._$type === "Scene3D");
     const g = s3d._$child.find((x: any) => x.name === "Waystones");
@@ -233,10 +246,12 @@ test("观天石（4.2）：表里 2 块（十里亭驿、枫林村圈里各 1）
     assert.equal(WEATHER_STONE_LAYOUT.length, 2);
     const r = checkLevel(WST_TEXT);
     assert.deepEqual(r.errors, []);
-    assert.deepEqual(r.content.weatherStones.map(w => w.id).sort(), ["changfeng_shili_stone", "chifeng_fenglin_stone"]);
+    // 场景里：layout311 的 2 块 + 5.18 四区聚落各 1 块
+    assert.deepEqual(r.content.weatherStones.map(w => w.id).sort(), ["canglong_longji_stone", "changfeng_shili_stone", "chifeng_fenglin_stone",
+        "mingyue_yuge_stone", "miwu_shoulin_stone", "qixia_xiayin_stone"]);
     assert.equal(r.content.weatherStones.find(w => w.id === "changfeng_shili_stone")!.name, "十里亭驿观天石");
-    assert.ok(r.notes.includes("观天石：2 块"));
-    assert.equal(r.content.waystones.length, 6);
+    assert.ok(r.notes.includes("观天石：6 块"));
+    assert.equal(r.content.waystones.length, 18);
     const none = withoutGroups("WeatherStones", "ResourcePoints");   // 4.11 起 Scene.ls 里已经有这两组，先去掉再看"不写"
     applyLayout(none, TEMP_WS, null);
     const s3d = none._$child.find((c: any) => c._$type === "Scene3D");
@@ -286,7 +301,8 @@ test("稀有素材点（4.3）：风铃草在风车岗（大风）、枫心木�
     assert.equal(wb.materialId, "windbell"); assert.equal(wb.weather, "wind"); assert.equal(wb.period, "");
     const mh = r.content.rarePoints.find(p => p.id === "chifeng_mapleHeart")!;
     assert.equal(mh.materialId, "mapleHeart"); assert.equal(mh.period, "dusk"); assert.equal(mh.weather, "");
-    assert.ok(r.notes.includes("稀有素材点：2 个"));
+    // 场景里：layout311 的 2 个 + 5.18 的萤芝、霞露、雷晶
+    assert.ok(r.notes.includes("稀有素材点：5 个"));
     const none = withoutGroups("ResourcePoints");
     applyLayout(none, TEMP_WS, TEMP_WST, null);
     const s3d = none._$child.find((c: any) => c._$type === "Scene3D");

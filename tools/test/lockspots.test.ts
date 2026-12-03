@@ -289,8 +289,10 @@ test("lockAudit：锁好的锁点通过；没锁住、印章和能力对不上�
     // 只要非地形能力：跳过
     const wind = auditSpots([spot("wind", "none", ["wind"])]);
     assert.equal(wind[0].status, "skip");
-    // 没填能力：报错
-    assert.deepEqual(auditSpots([spot("empty", "none", [])])[0].errors, ["没有填需要的能力"]);
+    // 没填能力（设计里的"需要无"，5.18 摘星峰顶）：跳过，不报错
+    const empty = auditSpots([spot("empty", "none", [])])[0];
+    assert.equal(empty.status, "skip");
+    assert.deepEqual(empty.errors, []);
 });
 
 test("lockAudit：组合锁（护城河里再套一圈藤蔓墙）通过；编号重复报错", () => {

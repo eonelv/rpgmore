@@ -36,6 +36,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { BOSSES, BOSS_LAIR_RADIUS_MAX, BOSS_LAIR_RADIUS_MIN } from "../src/data/Bosses.ts";
 import { NPCS, TOWNS } from "../src/data/Npcs.ts";
 import { QUESTS } from "../src/data/Quests.ts";
+import { ABILITY_BITS } from "../src/data/Abilities.ts";
 import { UNIT_DEFS } from "../src/data/Units.ts";
 import { newPlaceInfo, placeAt } from "../src/world/Areas.ts";
 import { LockSpotInfo, LockStampRegistry, outerRadius } from "../src/world/LockStamps.ts";
@@ -43,14 +44,15 @@ import { NavGrid } from "../src/world/NavGrid.ts";
 import { SpawnInfo, spawnPosition } from "../src/world/Spawns.ts";
 import { TownInfo, TownRegistry } from "../src/world/Towns.ts";
 import { CELL, Cell, isWalkableFor, isWalkableKind } from "../src/world/WorldConfig.ts";
-import { setChunkStamp, spawnWorldPoint } from "../src/world/WorldGen.ts";
-import { parseScene } from "./lockAudit.ts";
-import { LOCK_LAYOUT, RESOURCE_POINT_LAYOUT, SPAWN_LAYOUT, WAYSTONE_LAYOUT, WEATHER_STONE_LAYOUT } from "./scene/layout311.ts";
+import { setChunkStamp, setHeightHook, spawnWorldPoint } from "../src/world/WorldGen.ts";
+import { buildTerrain, parseScene, SWIM_REACH_PLACES } from "./lockAudit.ts";
+import * as L311 from "./scene/layout311.ts";
+import * as L5 from "./scene/layout5.ts";
 import { WEATHER_IDS, WEATHER_STONE_DEFAULTS, WeatherStoneInfo } from "../src/data/Weather.ts";
 import { MATERIALS } from "../src/data/Materials.ts";
 import { RESOURCE_POINT_DEFAULTS, RarePointInfo } from "../src/data/World.ts";
 import { HOME_BUILDINGS, HOME_INTERACT_RANGE, HOME_LANDING, HOME_PLACE, HOME_RADIUS, HOME_TOWN_ID, HOME_X, HOME_Z } from "../src/data/Home.ts";
-import { WAYSTONES_PER_AREA, WAYSTONE_DEFAULTS, WAYSTONE_INTERACT_RANGE, WAYSTONE_REFILL_RANGE, WaystoneInfo } from "../src/data/Explore.ts";
+import { SPOT_REWARDS, WAYSTONES_PER_AREA, WAYSTONE_DEFAULTS, WAYSTONE_INTERACT_RANGE, WAYSTONE_REFILL_RANGE, WaystoneInfo } from "../src/data/Explore.ts";
 
 /** NPC 之间的最小间距（米） */
 export const NPC_GAP_MIN = 4;
@@ -61,8 +63,19 @@ export const LEVEL_OPEN_MIN = 0.9;
 /** 数灌木的范围：晚枫亭巢穴中心周围多少米 */
 export const BUSH_SEARCH_RADIUS = 200;
 
-/** 聚落应在的小地名（设计 08 §4、§5） */
-export const TOWN_PLACE: Readonly<Record<string, string>> = { shili: "十里亭", fenglin: "红叶坡" };
+/** 摆放表：长风原、赤枫丘（layout311）+ 四区（layout5，5.18）。小地名按表核对 */
+const LOCK_LAYOUT = [...L311.LOCK_LAYOUT, ...L5.LOCK_LAYOUT];
+const SPAWN_LAYOUT = [...L311.SPAWN_LAYOUT, ...L5.SPAWN_LAYOUT];
+const WAYSTONE_LAYOUT = [...L311.WAYSTONE_LAYOUT, ...L5.WAYSTONE_LAYOUT];
+const WEATHER_STONE_LAYOUT = [...L311.WEATHER_STONE_LAYOUT, ...L5.WEATHER_STONE_LAYOUT];
+const RESOURCE_POINT_LAYOUT = [...L311.RESOURCE_POINT_LAYOUT, ...L5.RESOURCE_POINT_LAYOUT];
+
+/** 聚落应在的小地名（设计 08 §4–§9） */
+export const TOWN_PLACE: Readonly<Record<string, string>> = {
+    shili: "十里亭", fenglin: "红叶坡",
+    // 5.18：四区聚落（坐标见 tools/scene/layout5 的 TOWN_LAYOUT）
+    yuge: "渔歌渡", shoulin: "古木林", xiayin: "枫林渡", longji: "龙脊道",
+};
 /**
  * 每个区域可以刷的怪物种类（设计 08 §4 长风原"狼、小恶魔、野猪"、§5 赤枫丘"林猴、野猪、枫叶精"；
  * 小恶魔是"全区域野外随机"，设计 09 §3）。表里没有的区域不查
@@ -70,6 +83,11 @@ export const TOWN_PLACE: Readonly<Record<string, string>> = { shili: "十里亭"
 export const AREA_MONSTERS: Readonly<Record<string, readonly string[]>> = {
     长风原: ["wolf", "imp", "boar"],
     赤枫丘: ["monkey", "boar", "mapleSprite", "imp"],
+    // 5.18：设计 08 §6–§9（小恶魔全区域野外随机）
+    明月湖: ["frog", "reedWraith", "drowned", "imp"],
+    迷雾林: ["mistWolf", "mushroom", "vine", "imp"],
+    栖霞谷: ["flowerSprite", "mandrill", "ghost", "imp"],
+    苍龙岭: ["snowWolf", "eagle", "thunderBird", "imp"],
 };
 /** 每个区域的精英营地上限（个），设计 08 §2"精英营地 2" */
 export const ELITE_CAMPS_PER_AREA = 2;
@@ -77,14 +95,23 @@ export const ELITE_CAMPS_PER_AREA = 2;
 /** 风铃石离 NPC 的最小距离（米）：交互范围 4 米 + 交谈 3 米，站在两者之间时不会同时够得着 */
 export const WAYSTONE_NPC_GAP_MIN = WAYSTONE_INTERACT_RANGE + 3;
 /** 圈里必须有风铃石的聚落（设计 08 §4"十里亭驿：传送点"、§2"聚落 1 个"） */
-export const TOWN_WAYSTONE: readonly string[] = ["shili", "fenglin"];
-/** 圈里必须有观天石的聚落（4.2，设计 07 §4.4"聚落里的观天石"） */
-export const TOWN_WEATHER_STONE: readonly string[] = ["shili", "fenglin"];
-/** 要检查风铃石数量的区域（阶段 3 摆了的两个区域） */
-export const WAYSTONE_AREAS: readonly string[] = ["长风原", "赤枫丘"];
+export const TOWN_WAYSTONE: readonly string[] = ["shili", "fenglin", "yuge", "shoulin", "xiayin", "longji"];
+/** 圈里必须有观天石的聚落（4.2，设计 07 §4.4"聚落里的观天石"；5.18 加四区） */
+export const TOWN_WEATHER_STONE: readonly string[] = ["shili", "fenglin", "yuge", "shoulin", "xiayin", "longji"];
+/** 要检查风铃石数量的区域（阶段 3 的两个 + 5.18 的四个） */
+export const WAYSTONE_AREAS: readonly string[] = ["长风原", "赤枫丘", "明月湖", "迷雾林", "栖霞谷", "苍龙岭"];
+
+/**
+ * 只有游过去才到的小地名（5.18）：望月台整片和陆地不连，带着游泳 99.9% 可达；游泳在同区渔歌渡获得（设计 08 §6）。
+ * 这里的刷怪点、风铃石、观天石、素材点按"从出生点带着游泳走得到"检查。定义挪到 lockAudit（锁点审计也用），这里重新导出
+ */
+export { SWIM_REACH_PLACES };
 
 /** 锁点 id 前缀 → 区域名 */
-const SPOT_AREA_PREFIX: readonly [string, string][] = [["changfeng_", "长风原"], ["chifeng_", "赤枫丘"]];
+const SPOT_AREA_PREFIX: readonly [string, string][] = [
+    ["changfeng_", "长风原"], ["chifeng_", "赤枫丘"],
+    ["mingyue_", "明月湖"], ["miwu_", "迷雾林"], ["qixia_", "栖霞谷"], ["canglong_", "苍龙岭"],
+];
 
 /** 编辑器组件字段初值（必须和 src/editor/NpcPoint.ts、BossLair.ts、SpawnPoint.ts 一致） */
 const DEFAULTS = {
@@ -198,15 +225,15 @@ function placeOf(x: number, z: number): { area: string; place: string } {
     return { area: place.areaName, place: place.placeName };
 }
 
-/** 圆内格子中心可走的比例 */
-function openRatio(nav: NavGrid, x: number, z: number, r: number): number {
+/** 圆内格子中心可走的比例（mask：带着这些能力算可走，缺省不带能力） */
+function openRatio(nav: NavGrid, x: number, z: number, r: number, mask = 0): number {
     let tot = 0, ok = 0;
     for (let gz = Math.floor((z - r) / CELL); gz <= Math.floor((z + r) / CELL); gz++) {
         for (let gx = Math.floor((x - r) / CELL); gx <= Math.floor((x + r) / CELL); gx++) {
             const cx = (gx + 0.5) * CELL - x, cz = (gz + 0.5) * CELL - z;
             if (cx * cx + cz * cz > r * r) continue;
             tot++;
-            if (isWalkableKind(nav.kind(gx, gz))) ok++;
+            if (isWalkableFor(nav.kind(gx, gz), mask)) ok++;
         }
     }
     return tot ? ok / tot : 0;
@@ -225,13 +252,19 @@ function countKind(nav: NavGrid, x: number, z: number, r: number, kind: number):
 
 const cellOf = (x: number, z: number) => ({ gx: Math.floor(x / CELL), gz: Math.floor(z / CELL) });
 
+/**
+ * 水生首领（本体 canSwim，例如湖心岛的寒潭蛟）：巢穴本来就在水里，主线先给游泳再打它（main3 → main3b）。
+ * 它的巢穴按带着游泳检查：圈内水格算可走，从出生点带着游泳走得到
+ */
+const lairSwims = (bossId: string): boolean => (BOSSES[bossId]?.body as { canSwim?: boolean } | undefined)?.canSwim === true;
+
 /** 连通检查窗口在摆放点包围盒外扩的距离（米） */
 const REACH_PAD = 200;
 /** 目标点附近多少格内有一格连通就算走得到 */
 const REACH_NEAR_CELLS = 3;
 
 /** 从出生点不带能力（四邻接）走不到的点的 label */
-function unreachableFromSpawn(nav: NavGrid, spawn: { x: number; z: number }, pts: { label: string; x: number; z: number }[]): string[] {
+function unreachableFromSpawn(nav: NavGrid, spawn: { x: number; z: number }, pts: { label: string; x: number; z: number }[], mask = 0): string[] {
     const xs = [spawn.x, ...pts.map(p => p.x)], zs = [spawn.z, ...pts.map(p => p.z)];
     const ox = Math.floor((Math.min(...xs) - REACH_PAD) / CELL), oz = Math.floor((Math.min(...zs) - REACH_PAD) / CELL);
     const w = Math.ceil((Math.max(...xs) + REACH_PAD) / CELL) - ox + 1, h = Math.ceil((Math.max(...zs) + REACH_PAD) / CELL) - oz + 1;
@@ -248,7 +281,7 @@ function unreachableFromSpawn(nav: NavGrid, spawn: { x: number; z: number }, pts
             const j = z * w + x;
             if (seen[j]) return;
             seen[j] = 1;
-            if (isWalkableKind(nav.kind(x + ox, z + oz))) queue[tail++] = j;
+            if (isWalkableFor(nav.kind(x + ox, z + oz), mask)) queue[tail++] = j;
         };
         visit(lx - 1, lz); visit(lx + 1, lz); visit(lx, lz - 1); visit(lx, lz + 1);
     }
@@ -258,7 +291,7 @@ function unreachableFromSpawn(nav: NavGrid, spawn: { x: number; z: number }, pts
             for (let dx = -REACH_NEAR_CELLS; dx <= REACH_NEAR_CELLS; dx++) {
                 const lx = g.gx + dx - ox, lz = g.gz + dz - oz;
                 if (lx < 0 || lz < 0 || lx >= w || lz >= h) continue;
-                if (seen[lz * w + lx] && isWalkableKind(nav.kind(g.gx + dx, g.gz + dz))) return true;
+                if (seen[lz * w + lx] && isWalkableFor(nav.kind(g.gx + dx, g.gz + dz), mask)) return true;
             }
         }
         return false;
@@ -293,13 +326,23 @@ export function checkLevel(text: string): LevelResult {
     for (const id of refs.npcs) if (!npcN.has(id)) errors.push(`任务要找 NPC ${id}，场景里没有`);
     for (const id of refs.bosses) if (!lairN.has(id)) errors.push(`任务要打首领 ${id}，场景里没有巢穴`);
     for (const id of refs.spots) if (!spotN.has(id)) errors.push(`任务要到锁点 ${id}，场景里没有`);
+    // 5.18：每个锁点的奖励 id 都要在 data/Explore 的 SPOT_REWARDS 里（以前只有 shrines.test 查 layout311 的表，四区没覆盖）
+    for (const s of c.spots) {
+        if (!Object.prototype.hasOwnProperty.call(SPOT_REWARDS, s.reward)) errors.push(`锁点 ${s.id} 的奖励 "${s.reward}" 不在 SPOT_REWARDS 里`);
+    }
 
     // ── 世界数据：挂上场景里的聚落、锁点印章（和游戏一致） ──
     const tr = new TownRegistry();
     for (const t of c.towns) tr.add(t);
     const lr = new LockStampRegistry();
     for (const s of c.spots) lr.add(s);
-    setChunkStamp([tr.stamp, lr.stamp]);
+    // 5.18：台地、灵桥（layout5 的 TERRACE_LAYOUT、BRIDGE_LAYOUT）和游戏一样挂上：印章 [聚落, 锁点, 台地坡环, 灵桥]，加台地高度钩子
+    const terrain = buildTerrain(c.towns, c.spots);
+    errors.push(...terrain.errors);
+    notes.push(`地形：台地 ${terrain.terraces.all.length}、灵桥 ${terrain.bridges.all.length}（tools/scene/layout5）`);
+    const stamps = [tr.stamp, lr.stamp, terrain.terraces.stamp, terrain.bridges.stamp];
+    setHeightHook(terrain.terraces.hook);
+    setChunkStamp(stamps);
     try {
         const nav = new NavGrid();
         const spawn = spawnWorldPoint();
@@ -343,7 +386,7 @@ export function checkLevel(text: string): LevelResult {
             if (!def) continue;
             const p = placeOf(l.x, l.z);
             if (p.place !== def.place) errors.push(`首领 ${l.bossId} 的巢穴在 ${p.area}·${p.place}，data/Bosses 写的是 ${def.place}`);
-            const open = openRatio(nav, l.x, l.z, l.radius);
+            const open = openRatio(nav, l.x, l.z, l.radius, lairSwims(l.bossId) ? ABILITY_BITS.swim : 0);
             if (open < LEVEL_OPEN_MIN) errors.push(`首领 ${l.bossId} 的巢穴圈内可走 ${(open * 100).toFixed(1)}%，低于 ${LEVEL_OPEN_MIN * 100}%`);
             const ds = Math.hypot(l.x - spawn.x, l.z - spawn.z);
             if (ds < LAIR_DIST_MIN) errors.push(`首领 ${l.bossId} 的巢穴离出生点 ${ds.toFixed(0)} 米，小于 ${LAIR_DIST_MIN} 米`);
@@ -389,7 +432,7 @@ export function checkLevel(text: string): LevelResult {
                 rawRoads.push({ s, cells });
             }
         } finally {
-            setChunkStamp([tr.stamp, lr.stamp]);
+            setChunkStamp(stamps);
         }
         for (const { s, cells } of rawRoads) {
             const cut = cells.filter(([gx, gz, k0]) => nav.kind(gx, gz) !== k0).length;
@@ -567,21 +610,28 @@ export function checkLevel(text: string): LevelResult {
                 }
                 if (bad > 0) errors.push(`家园圈内有 ${bad} 格不是自然地貌（道路、桥、水、山等），印章盖不掉或会压断道路`);
             } finally {
-                setChunkStamp([tr.stamp, lr.stamp]);
+                setChunkStamp(stamps);
             }
         }
 
         // ── 从出生点不带能力走得到：NPC、巢穴、刷怪点（四邻接广度优先，窗口 = 全部摆放点的包围盒外扩 REACH_PAD 米） ──
         const pts: { label: string; x: number; z: number }[] = [
             ...c.npcs.map(n => ({ label: `NPC ${n.npcId}`, x: n.x, z: n.z })),
-            ...c.lairs.map(l => ({ label: `首领 ${l.bossId} 的巢穴`, x: l.x, z: l.z })),
+            ...c.lairs.filter(l => !lairSwims(l.bossId)).map(l => ({ label: `首领 ${l.bossId} 的巢穴`, x: l.x, z: l.z })),
             ...c.spawns.map(s => ({ label: `刷怪点 ${s.id}`, x: s.x, z: s.z })),
             ...c.waystones.map(w => ({ label: `风铃石 ${w.id}`, x: w.x, z: w.z })),
             ...c.weatherStones.map(w => ({ label: `观天石 ${w.id}`, x: w.x, z: w.z })),
             ...c.rarePoints.map(r => ({ label: `稀有素材点 ${r.id}`, x: r.x, z: r.z })),
             ...(home ? [{ label: "家园的落点", x: home.x + HOME_LANDING.x, z: home.z + HOME_LANDING.z }] : []),
         ];
-        for (const label of unreachableFromSpawn(nav, spawn, pts)) errors.push(`${label}：从出生点不带能力走不到`);
+        // 5.18：只有游过去才到的小地名（SWIM_REACH_PLACES）里的点按带着游泳检查，其余不带能力
+        const swimPlace = (p: { x: number; z: number }) => SWIM_REACH_PLACES.indexOf(placeOf(p.x, p.z).place) >= 0;
+        for (const label of unreachableFromSpawn(nav, spawn, pts.filter(p => !swimPlace(p)))) errors.push(`${label}：从出生点不带能力走不到`);
+        const swimPts = pts.filter(swimPlace);
+        if (swimPts.length) for (const label of unreachableFromSpawn(nav, spawn, swimPts, ABILITY_BITS.swim)) errors.push(`${label}：从出生点带着游泳也走不到`);
+        // 水生首领的巢穴：带着游泳走得到就行（见 lairSwims）
+        const swimLairs = c.lairs.filter(l => lairSwims(l.bossId)).map(l => ({ label: `首领 ${l.bossId} 的巢穴`, x: l.x, z: l.z }));
+        if (swimLairs.length) for (const label of unreachableFromSpawn(nav, spawn, swimLairs, ABILITY_BITS.swim)) errors.push(`${label}：从出生点带着游泳也走不到`);
 
         // ── 主线数量 ──
         const mugeWolves = c.spawns.filter(s => s.kind === "wolf" && placeOf(s.x, s.z).place === "牧歌坪").reduce((a, s) => a + s.count, 0);
@@ -595,6 +645,7 @@ export function checkLevel(text: string): LevelResult {
         }
     } finally {
         setChunkStamp(null);
+        setHeightHook(null);
     }
     return { errors, notes, content: c };
 }

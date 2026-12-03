@@ -11,6 +11,7 @@ import { Shrines, shrineStaminaMax, shrineActivatedText } from "../../src/game/e
 import { SpotRewards, RewardSpotRef, SpotRewardSink, isHiddenChest, spotReward } from "../../src/game/explore/SpotRewards.ts";
 import { SHRINE_STAMINA_BONUS, SPOT_REWARDS } from "../../src/data/Explore.ts";
 import { LOCK_LAYOUT } from "../scene/layout311.ts";
+import { LOCK_LAYOUT as LOCK_LAYOUT_5 } from "../scene/layout5.ts";
 
 const SHRINE_SPOTS = [
     { id: "s1", kind: "shrine" as const },
@@ -150,8 +151,8 @@ test("spotRewards：奖励表和隐藏宝箱判定", () => {
     assert.equal(isHiddenChest({ kind: "chest", needs: ["fire", "spiritSight"] }), true);
     assert.equal(isHiddenChest({ kind: "lore", needs: ["spiritSight"] }), false);
     assert.equal(isHiddenChest({ kind: "chest", needs: ["swim"] }), false);
-    // 场景里每个锁点的 reward 都在表里
-    for (const e of LOCK_LAYOUT) assert.ok(SPOT_REWARDS[e.props.reward as string], e.name);
+    // 场景里每个锁点的 reward 都在表里（layout311 + 5.18 的 layout5）
+    for (const e of [...LOCK_LAYOUT, ...LOCK_LAYOUT_5]) assert.ok(Object.prototype.hasOwnProperty.call(SPOT_REWARDS, e.props.reward as string), e.name);
 });
 
 test("spotRewards：到达过、走到半径内发奖，只发一次；没到达过不发", () => {

@@ -34,11 +34,14 @@ import { CELL_ACTIONS, CELL_ACTION_NEEDS, CellAction, LOCK_AUDIT_RADIUS, LOCK_RE
 import { TOWNS } from "../src/data/Npcs.ts";
 import { NavGrid } from "../src/world/NavGrid.ts";
 import { CELL, Cell, isWalkableFor } from "../src/world/WorldConfig.ts";
-import { groundY, setChunkStamp } from "../src/world/WorldGen.ts";
+import { groundY, setChunkStamp, setHeightHook } from "../src/world/WorldGen.ts";
 import { LockSpotInfo, LockSpotProps, LockStampRegistry, lockSpotFromProps, outerRadius } from "../src/world/LockStamps.ts";
 import { TOWN_GROUND_GRASS, TOWN_GROUND_PATH, TownInfo, TownRegistry } from "../src/world/Towns.ts";
 import { GLIDE_MIN_HEIGHT } from "../src/data/Locomotion.ts";
-import { glideReach } from "../src/world/TerrainStamps.ts";
+import { SpiritBridgeRegistry, TerraceRegistry, glideReach } from "../src/world/TerrainStamps.ts";
+import { newPlaceInfo, placeAt } from "../src/world/Areas.ts";
+import type { SpiritBridgeInfo, TerraceInfo } from "../src/world/TerrainStamps.ts";
+import { BRIDGE_LAYOUT, TERRACE_LAYOUT } from "./scene/layout5.ts";
 
 /** 会改地形可走性的能力：只有这几项能在格子模型里检查（阶段 3 起的缺省集合，不要改，否则场景的审计结论会变） */
 export const TERRAIN_ABILITIES: readonly AbilityId[] = ["swim", "climb", "fire", "ice", "breakRock"];
@@ -52,6 +55,24 @@ export const TERRAIN_ABILITIES: readonly AbilityId[] = ["swim", "climb", "fire",
 export interface AuditOptions {
     spiritSight?: boolean;
     glide?: boolean;
+    /**
+     * 5.18：按锁点给出"走到这里时身上一定已经有"的能力掩码，审计的每一种情况（不带能力、缺一项、全带）都带上它。
+     * 缺省用 reachAssumedMask（SWIM_REACH_PLACES 里的锁点带游泳）；传 () => 0 关掉。
+     */
+    assumedMask?: (s: LockSpotInfo) => number;
+}
+
+/**
+ * 只有游过去才到的小地名（5.18 决定 1）：望月台和道路之间隔着水，从出生点步行一格都到不了，游泳在同区渔歌渡就拿到。
+ * levelCheck 的连通检查和这里的锁点审计都按"带着游泳"算。原来定义在 levelCheck，5.18 挪到这里，levelCheck 重新导出
+ */
+export const SWIM_REACH_PLACES: readonly string[] = ["望月台"];
+
+const assumedPlace = newPlaceInfo();
+/** 锁点所在小地名在 SWIM_REACH_PLACES 里时返回游泳位，否则 0 */
+export function reachAssumedMask(s: Pick<LockSpotInfo, "x" | "z">): number {
+    placeAt(s.x, s.z, assumedPlace);
+    return SWIM_REACH_PLACES.indexOf(assumedPlace.placeName) >= 0 ? ABILITY_BITS.swim : 0;
 }
 
 /** 按开关算出这次能检查的能力 */
@@ -207,9 +228,10 @@ export function auditSpot(nav: NavGrid, s: LockSpotInfo, radius = LOCK_AUDIT_RAD
     }
     const audited = auditedAbilities(opts);
     const terrain = s.needs.filter(n => audited.indexOf(n) >= 0);
+    // 5.18：needs 为空 = 设计里的"需要无"（摘星峰顶，徒步登顶，设计 08 §9），没有要锁住的能力，跳过（用户定）
     if (s.needs.length === 0) {
-        res.errors.push("没有填需要的能力");
-        res.status = "fail";
+        res.notes.push("需要的能力为空（设计里的\"无\"），没有要锁住的能力，跳过");
+        res.status = res.errors.length ? "fail" : "skip";
         return res;
     }
     if (terrain.length === 0) {
@@ -226,11 +248,16 @@ export function auditSpot(nav: NavGrid, s: LockSpotInfo, radius = LOCK_AUDIT_RAD
         res.status = "fail";
         return res;
     }
-    const full = terrain.reduce((m, n) => m | ABILITY_BITS[n], 0);
+    // 5.18：走到这里时身上一定已有的能力（SWIM_REACH_PLACES 里带游泳）；needs 里本来就有的不算
+    const assumedRaw = (opts.assumedMask ?? reachAssumedMask)(s);
+    const needBits = terrain.reduce((m, n) => m | ABILITY_BITS[n], 0);
+    const assumed = assumedRaw & ~needBits;
+    if (assumed) res.notes.push(`按走到这里时已有的能力 [${(Object.keys(ABILITY_BITS) as AbilityId[]).filter(n => assumed & ABILITY_BITS[n]).join(", ")}] 检查（SWIM_REACH_PLACES）`);
+    const full = needBits | assumed;
     // 滑翔不是格子能力：掩码里有 glide 位时，canReach 额外允许滑翔跨越（5.10）
     const glides = (m: number) => (m & ABILITY_BITS.glide) !== 0;
-    // 不带能力：空集合；组合锁再分别去掉每一项（只带其余几项）
-    const without: { mask: number; label: string }[] = [{ mask: 0, label: "不带能力" }];
+    // 不带能力：空集合（加上已有的）；组合锁再分别去掉每一项（只带其余几项）
+    const without: { mask: number; label: string }[] = [{ mask: assumed, label: "不带能力" }];
     if (terrain.length > 1) for (const n of terrain) without.push({ mask: full & ~ABILITY_BITS[n], label: `缺 ${n}` });
     for (const w of without) {
         if (canReach(nav, s, road, w.mask, half, glides(w.mask))) {
@@ -249,12 +276,17 @@ export function auditSpot(nav: NavGrid, s: LockSpotInfo, radius = LOCK_AUDIT_RAD
  * 编号重复的锁点报错。
  */
 export function auditSpots(spots: readonly LockSpotInfo[], towns: readonly TownInfo[] = [], radius = LOCK_AUDIT_RADIUS,
-    opts: AuditOptions = {}): SpotResult[] {
+    opts: AuditOptions = {}, terrain: AuditTerrain = {}): SpotResult[] {
     const townReg = new TownRegistry();
     for (const t of towns) townReg.add(t);
     const lockReg = new LockStampRegistry();
     for (const s of spots) lockReg.add(s);
-    setChunkStamp([townReg.stamp, lockReg.stamp]);
+    // 台地、灵桥（5.18）：和组装根（Game.ts）一样，先挂高度钩子，印章顺序 [聚落, 锁点, 台地坡环, 灵桥]；不传时和之前一样
+    const stamps = [townReg.stamp, lockReg.stamp];
+    if (terrain.terraces) stamps.push(terrain.terraces.stamp);
+    if (terrain.bridges) stamps.push(terrain.bridges.stamp);
+    if (terrain.terraces) setHeightHook(terrain.terraces.hook);
+    setChunkStamp(stamps);
     try {
         const nav = new NavGrid();
         const out: SpotResult[] = [];
@@ -268,7 +300,48 @@ export function auditSpots(spots: readonly LockSpotInfo[], towns: readonly TownI
         return out;
     } finally {
         setChunkStamp(null);
+        if (terrain.terraces) setHeightHook(null);
     }
+}
+
+/** auditSpots 的地形印章（5.18）：已登记好的台地、灵桥注册表，审计时和游戏一样挂上 */
+export interface AuditTerrain {
+    terraces?: TerraceRegistry;
+    bridges?: SpiritBridgeRegistry;
+}
+
+/**
+ * 5.18：把 layout5 的 TERRACE_LAYOUT、BRIDGE_LAYOUT 登记成注册表，顺序和组装根（Game.ts）一样：先台地，再灵桥。
+ * 灵桥登记时要检查格子和地面高度：先挂台地高度钩子和 [聚落, 锁点, 台地坡环] 印章，用一份临时 NavGrid 读格子，登记完撤掉钩子。
+ * 不合格的台地、灵桥不登记，原因放进 errors
+ */
+export function buildTerrain(towns: readonly TownInfo[], spots: readonly LockSpotInfo[],
+    terraceList: readonly TerraceInfo[] = TERRACE_LAYOUT, bridgeList: readonly SpiritBridgeInfo[] = BRIDGE_LAYOUT):
+    { terraces: TerraceRegistry; bridges: SpiritBridgeRegistry; errors: string[] } {
+    const errors: string[] = [];
+    const terraces = new TerraceRegistry();
+    for (const t of terraceList) {
+        const r = terraces.add(t);
+        if (!r.ok) errors.push(`台地 ${t.id} 不合格：${(r as { errors?: string[] }).errors?.join("；") ?? ""}`);
+    }
+    const bridges = new SpiritBridgeRegistry();
+    const townReg = new TownRegistry();
+    for (const t of towns) townReg.add(t);
+    const lockReg = new LockStampRegistry();
+    for (const s of spots) lockReg.add(s);
+    setHeightHook(terraces.hook);
+    setChunkStamp([townReg.stamp, lockReg.stamp, terraces.stamp]);
+    try {
+        const nav = new NavGrid();
+        for (const b of bridgeList) {
+            const r = bridges.add(b, (gx, gz) => nav.kind(gx, gz), groundY);
+            if (!r.ok) errors.push(`灵桥 ${b.id} 不合格：${r.errors.join("；")}`);
+        }
+    } finally {
+        setChunkStamp(null);
+        setHeightHook(null);
+    }
+    return { terraces, bridges, errors };
 }
 
 // ───────────────────────── 读场景 ─────────────────────────
@@ -389,6 +462,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     // 5.10：--spirit 打开灵视维度，--glide 打开滑翔维度；不加时和之前一样
     const opts: AuditOptions = { spiritSight: args.indexOf("--spirit") >= 0, glide: args.indexOf("--glide") >= 0 };
     if (opts.spiritSight || opts.glide) console.log(`额外检查：${[opts.spiritSight ? "灵视" : "", opts.glide ? "滑翔" : ""].filter(Boolean).join("、")}`);
-    const n = report(auditSpots(spots, towns, LOCK_AUDIT_RADIUS, opts));
-    if (n > 0) process.exitCode = 1;
+    // 5.18：台地、灵桥（tools/scene/layout5 的 TERRACE_LAYOUT、BRIDGE_LAYOUT）和游戏一样挂上
+    // --no-terrain：不挂台地、灵桥（对比用：分清错误是不是地形带来的）
+    const terrain = args.indexOf("--no-terrain") >= 0
+        ? { terraces: new TerraceRegistry(), bridges: new SpiritBridgeRegistry(), errors: [] as string[] }
+        : buildTerrain(towns, spots);
+    for (const e of terrain.errors) console.log(`错误：${e}`);
+    console.log(`地形：台地 ${terrain.terraces.all.length}、灵桥 ${terrain.bridges.all.length}（tools/scene/layout5）`);
+    const n = report(auditSpots(spots, towns, LOCK_AUDIT_RADIUS, opts, terrain));
+    if (n > 0 || terrain.errors.length > 0) process.exitCode = 1;
 }
