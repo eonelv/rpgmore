@@ -13,4 +13,6 @@ export class FunID {
     public static readonly DIALOG = 400;
     /** 天赋（5.5） */
     public static readonly TALENT = 500;
+    /** 换技能、符文（5.6a / 5.6b） */
+    public static readonly SKILL = 600;
 }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="944,80" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="equipped" pages="0,no,1,yes" selected="0"/>
+  <displayList>
+    <graph id="n1_s6b1" name="bg" xy="0,0" size="944,80" type="rect" lineSize="1" lineColor="#ff3a4650" fillColor="#ff1b2228" corner="6">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <graph id="n2_s6b1" name="equipFrame" xy="0,0" size="944,80" type="rect" lineSize="2" lineColor="#ff5ccb5f" fillColor="#00000000" corner="6">
+      <gearDisplay controller="equipped" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <loader id="n3_s6b1" name="icon" xy="10,8" size="64,64" align="center" vAlign="middle" fill="scale"/>
+    <text id="n4_s6b1" name="runeName" xy="86,6" size="300,24" fontSize="15" color="#ece4d0" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+    <text id="n5_s6b1" name="state" xy="400,6" size="530,24" fontSize="12" color="#f1cd5a" align="right" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+    <richtext id="n6_s6b1" name="desc" xy="86,32" size="844,22" fontSize="13" color="#c9c1ad" align="left" vAlign="middle" autoSize="none" text=""/>
+    <text id="n7_s6b1" name="source" xy="86,54" size="844,20" fontSize="12" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+  </displayList>
+</component>

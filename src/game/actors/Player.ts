@@ -100,6 +100,8 @@ export class Player extends Mover {
 
     /** 能不能开始一次冲刺（5.7 凤翔，批次 B 复核退回 5）：没死、不在翻滚 / 后跃中、移动状态允许翻滚（不在滑翔、攀爬、下落中） */
     get canDash(): boolean { return !this._dead && !this.dodge.motion.active && this.loco.canDodge; }
+    /** 翻滚不耗灵息的判断（5.6a 风行，转给 DodgeControl.costFree） */
+    setDodgeCostFree(f: () => boolean) { this.dodge.costFree = f; }
 
     /** 已死亡（1.7；HUD 读，计划修订 #64 的 HudPlayerView.dead） */
     get dead() { return this._dead; }
@@ -146,6 +148,8 @@ export class Player extends Mover {
 
     /** 被定身 t 秒（取剩余时间和 t 的较大值；翻滚成功时挣脱） */
     root(t: number): void { this.loco.root(t); }
+    /** 上升气流抬高滑翔（5.11，转给 Locomotion.lift；不在滑翔时忽略）。节点高度由 airY 跟着变 */
+    liftGlide(m: number): void { this.loco.lift(m); }
     /**
      * 被拖动 (dx, dz) 米（水鬼把主角拖进水里）。无阻挡应用：拖进水里不受"没有游泳能力会被挡住"的限制。
      * 不改变面向（被拖不是主动移动）

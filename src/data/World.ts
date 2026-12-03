@@ -138,6 +138,14 @@ export const PERMANENT_FROM: Readonly<Partial<Record<CellAction, readonly number
  * null = 不要能力，谁都能做：砍（树、灌木）、融（冰面自己会化）。
  * 烧 = 火箭（设计 05 §4.8），冻 = 冰箭（§4.1），破 = 破岩（§4.5）。
  */
+/**
+ * 元素箭落点作用到格子的半径（米，批次 C 接线）。冰 6 米是设计 05 §4.1；火、破岩设计没写范围，接线定：
+ * 火烧落点 1.5 米（射中一段墙烧开一个口子，不会把整片灌木点光），满蓄破岩 1 米（只碎射中的那块）
+ */
+export const ARROW_BURN_RADIUS = 1.5;
+export const ARROW_FREEZE_RADIUS = 6;
+export const ARROW_SMASH_RADIUS = 1;
+
 export const CELL_ACTION_NEEDS: Readonly<Record<CellAction, AbilityId | null>> = {
     chop: null,
     burn: "fire",

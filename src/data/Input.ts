@@ -90,6 +90,7 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "bag", keys: ["I"] },               // 背包面板（2.7a，设计 19 §2.1）
         { action: "character", keys: ["C"] },         // 角色面板（2.7a）
         { action: "talent", keys: ["T"] },            // 天赋面板（5.5）
+        { action: "skills", keys: ["U"] },            // 换技能、符文面板（5.6a / 5.6b）
         { action: "menu", keys: ["ESCAPE"] },         // 菜单（设计 19 §2.1）。阶段 2 没有菜单：先关最上层的面板（2.7b，计划修订 #92 ②）
         { action: "debugFar", keys: ["G"] },          // DEBUG：去远方 / 去山顶，只有键盘（4.7 去掉了触屏键，位置给坐骑键）
         { action: "debugPeak", keys: ["H"] },

@@ -227,6 +227,11 @@ function blocked(nav: NavGrid, x: number, y: number, z: number): boolean {
     const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL);
     const kind = nav.kind(gx, gz);
     if (kind === Cell.Rock) return y < g + 1.5;
+    // 藤蔓墙、密灌木、裂岩（3.3 印章）：箭要插在上面，火箭、满蓄才能作用到它们（批次 C 接线；之前箭直接穿过去落在墙后）
+    // 高度按模型分开（5.C 复核 S1）：藤蔓墙 2.5 米、裂岩 1.5 米、密灌木 1.2 米，从上方飞过去的箭不挡
+    if (kind === Cell.VineWall) return y < g + 2.5;
+    if (kind === Cell.CrackedRock) return y < g + 1.5;
+    if (kind === Cell.Thicket) return y < g + 1.2;
     if (kind === Cell.Tree) {
         // 只算树干附近，树冠之间的空隙可以穿过去
         const ox = x - (gx + 0.5) * CELL, oz = z - (gz + 0.5) * CELL;
@@ -289,9 +294,19 @@ interface Arrow extends Ballistic {
     pierce: number;
     /** 这支箭已经命中过的目标：穿透时不重复命中（数组随箭复用；一支箭命中的目标很少，线性查找即可） */
     hits: ArrowTarget[];
+    /** 直线飞（5.6a 穿云箭，fireStraight）：不受重力、不追踪，飞完 tLeft 秒消失。fire 射出的箭为 false */
+    straight: boolean;
+    /** 只做表现、不命中任何目标（5.6a 箭雨、震地箭，fireVisual）。fire 射出的箭为 false */
+    noHit: boolean;
+    /** 符文标记（5.6b，tagLast）：不为 0 时每次命中先调 onTaggedHit。fire 射出的箭为 0 */
+    tag: number;
+    /** 命中判定半径的乘数（5.6b 贯日，tagLast）。fire 射出的箭为 1 */
+    hitScale: number;
 }
 
-/** 管理所有飞行中的箭：向上抛射的弧线、追踪和预判、命中判定、穿透、伤害、粒子拖尾。箭走对象池，帧循环里不 new */
+/** 管理所有飞行中的箭：向上抛射的弧线、追踪和预判、命中判定、穿透、伤害、粒子拖尾。箭走对象池，帧循环里不 new。
+ * 5.6a 加了两个入口，不改 fire 的行为：fireStraight（直线箭，穿云箭）、fireVisual（只做表现、不命中，箭雨和震地箭）。
+ * 5.6b 加了 tagLast / onTaggedHit（符文：贯日的命中宽度、蓄能/钉魂/回响的命中回调），没打标记的箭行为不变 */
 export class ArrowManager {
     private arrows: Arrow[] = [];
     private q = new Laya.Quaternion();
@@ -318,6 +333,11 @@ export class ArrowManager {
      * 为 null 时什么都不做（和 5.3 之前一样）
      */
     onWaterConduct: ((x: number, z: number) => void) | null = null;
+    /**
+     * 箭落地（插地、插墙、水面）或停在目标身上时调一次（5.11 机关、批次 C 元素箭改地形）。穿透中途的命中不调。
+     * element 是箭的元素（无元素也调）；heavy = 满蓄或完美射击（破岩用）。只做表现的箭（noHit）不调
+     */
+    onImpact: ((x: number, z: number, element: string, heavy: boolean) => void) | null = null;
 
     /**
      * resolver：伤害公式（计划修订 #53），由 Game.ts 用 game/combat/Damage 实现后注入（构造参数或直接给字段赋值）；
@@ -336,6 +356,7 @@ export class ArrowManager {
                     node, pos: new Laya.Vector3(), vx: 0, vy: 0, vz: 0, tLeft: 0,
                     target: null, age: 0, sinceTrail: 0, stuck: 0,
                     hasShot: false, shot: { charge: 0, perfect: false, pierce: 0, skillMul: 1, heavy: false, charged: false, crit: false, element: NO_ELEMENT, elementStacks: 1 }, pierce: 0, hits: [],
+                    straight: false, noHit: false, tag: 0, hitScale: 1,
                 };
             },
             reset: a => {
@@ -363,6 +384,10 @@ export class ArrowManager {
         a.sinceTrail = 0;
         a.stuck = 0;
         a.hits.length = 0;
+        a.straight = false;
+        a.noHit = false;
+        a.tag = 0;
+        a.hitScale = 1;
         a.hasShot = !!shot;
         if (shot) {
             a.shot.charge = shot.charge;
@@ -396,6 +421,54 @@ export class ArrowManager {
         for (let i = 0; i < 8; i++) P.burst("spark", from.x, from.y, from.z, 3, 0.35, 0.28, 0.5, 3);
     }
 
+    /**
+     * 直线射出一支箭（5.6a 穿云箭的入口）：从 from 朝 (tx,ty,tz) 的方向直线飞 dist 米、速度 speed 米/秒，不受重力、不追踪，
+     * 飞完就消失（撞到地面、岩石照常插住）。命中、穿透、伤害和 fire 一样按 shot 处理。不改 fire 的行为
+     */
+    fireStraight(from: Laya.Vector3, tx: number, ty: number, tz: number, dist: number, speed: number, shot: ShotInfo) {
+        const dx = tx - from.x, dy = ty - from.y, dz = tz - from.z;
+        const l = Math.hypot(dx, dy, dz);
+        if (!(l > 0) || !(dist > 0) || !(speed > 0)) return;
+        // 先按 fire 建好箭（复制 shot、材质、离弦特效），再改成直线
+        this.fire(from, from.x + dx / l * dist, from.y + dy / l * dist, from.z + dz / l * dist, null, shot);
+        const a = this.arrows[this.arrows.length - 1];
+        a.straight = true;
+        a.vx = dx / l * speed;
+        a.vy = dy / l * speed;
+        a.vz = dz / l * speed;
+        a.tLeft = dist / speed;
+        this.orient(a);
+    }
+
+    /**
+     * 射出一支只做表现的箭（5.6a 箭雨、震地箭的入口）：和 fire 一样的抛物线和材质，但不命中任何目标、不导电，
+     * 落地后照常插住一会儿。伤害由技能自己按范围结算
+     */
+    fireVisual(from: Laya.Vector3, tx: number, ty: number, tz: number, element: string) {
+        const shot = this.visualShot;
+        shot.element = element;
+        this.fire(from, tx, ty, tz, null, shot);
+        this.arrows[this.arrows.length - 1].noHit = true;
+    }
+    /**
+     * 给刚射出的那一支箭（最后一次 fire / fireStraight 的箭）打符文标记（5.6b 的入口）：
+     * tag 不为 0 时这支箭每次命中、算伤害之前调 onTaggedHit（回调可以改 shot.skillMul，例如穿云箭"蓄能"）；
+     * hitScale 乘到命中判定半径上（穿云箭"贯日"宽度 ×3）。不调时箭和原来完全一样
+     */
+    tagLast(tag: number, hitScale = 1) {
+        const a = this.arrows[this.arrows.length - 1];
+        if (!a) return;
+        a.tag = tag;
+        a.hitScale = hitScale > 0 ? hitScale : 1;
+    }
+    /**
+     * 带符文标记的箭命中时调用（5.6b）：tag、目标、这是这支箭命中的第几个目标（从 0 起）、这支箭的射击参数（可改，随后按它算伤害）。
+     * 由 game/combat/Skills 的 SkillSystem 构造时接上；为 null 时什么都不做
+     */
+    onTaggedHit: ((tag: number, target: ArrowTarget, index: number, shot: ShotInfo) => void) | null = null;
+    /** fireVisual 用的射击参数（fire 只复制字段） */
+    private visualShot: ShotInfo = { charge: 0, perfect: false, pierce: 0, skillMul: 0, element: NO_ELEMENT, elementStacks: 0 };
+
     /** 每帧调用，dt 用玩法 dt（Game.ts 的 gdt，实现计划 §3.1 第 11 条） */
     update(dt: number) {
         this.vel.update(dt, this.monsters.targets);
@@ -428,19 +501,25 @@ export class ArrowManager {
 
         const x0 = a.pos.x, y0 = a.pos.y, z0 = a.pos.z;
         const st = this.step;
-        integrate(a, dt, st);
+        if (a.straight) {
+            // 直线箭（fireStraight）：匀速，飞完 tLeft 就消失（最后一帧只飞剩下的那段）
+            const t = Math.min(dt, a.tLeft);
+            st[0] = a.vx * t; st[1] = a.vy * t; st[2] = a.vz * t;
+            a.tLeft -= dt;
+        } else integrate(a, dt, st);
         const len = Math.hypot(st[0], st[1], st[2]);
         if (len < 1e-6) return a.age >= ARROW_MAX_AGE;
         const dx = st[0] / len, dy = st[1] / len, dz = st[2] / len;
 
         // 这一帧飞过的线段上按先后处理命中：还能穿透就继续往后找，用完就停在最后命中的位置
         let from = 0, move = len, stopped = false;
-        for (; ;) {
+        for (; !a.noHit;) {
             const hit = this.firstHit(a, x0, y0, z0, dx, dy, dz, len, from);
             if (!hit) break;
             const hs = this.seg[0];
             this.hitBurst(x0 + dx * hs, y0 + dy * hs, z0 + dz * hs);
             a.hits.push(hit);
+            if (a.tag && this.onTaggedHit) this.onTaggedHit(a.tag, hit, a.hits.length - 1, a.shot);
             this.applyHit(a, hit);
             if (a.pierce > 0) {
                 // 穿透：沿原轨迹继续飞，不再追踪（Infinity - 1 仍是 Infinity）
@@ -457,7 +536,11 @@ export class ArrowManager {
         this.trail(a, x0, y0, z0, dx, dy, dz, move);
         a.pos.setValue(x1, y1, z1);
         this.orient(a);
-        if (stopped) return true;
+        if (stopped) {
+            if (this.onImpact) this.onImpact(x1, z1, a.shot.element, a.hasShot && (!!a.shot.heavy || a.shot.perfect));
+            return true;
+        }
+        if (a.straight && a.tLeft <= 0) return true;
 
         if (blocked(this.nav, x1, y1, z1)) {
             const P = this.particles;
@@ -466,9 +549,10 @@ export class ArrowManager {
             for (let i = 0; i < 3; i++) P.burst("dust", x1, y1 + 0.1, z1, 0.8, 0.6, 0.45, 0.6);
             a.stuck = STUCK_TIME;
             // 雷箭射中水面：导电（5.3，设计 04 §2.2）。只在插进 Water 格子时触发，每支箭一次
-            if (a.shot.element === "thunder" && this.onWaterConduct && this.nav.kind(Math.floor(x1 / CELL), Math.floor(z1 / CELL)) === Cell.Water) {
+            if (!a.noHit && a.shot.element === "thunder" && this.onWaterConduct && this.nav.kind(Math.floor(x1 / CELL), Math.floor(z1 / CELL)) === Cell.Water) {
                 this.onWaterConduct(x1, z1);
             }
+            if (!a.noHit && this.onImpact) this.onImpact(x1, z1, a.shot.element, a.hasShot && (!!a.shot.heavy || a.shot.perfect));
             return false;
         }
         return a.age >= ARROW_MAX_AGE;
@@ -486,7 +570,7 @@ export class ArrowManager {
             const m = list[i];
             if (m.dead || a.hits.indexOf(m) >= 0) continue;
             this.segHit(x0, y0, z0, dx, dy, dz, len, m.pos.x, m.centerY, m.pos.z);
-            const s = seg[0], r = m.hitRadius ?? hitRadiusOf(m.def.size);
+            const s = seg[0], r = (m.hitRadius ?? hitRadiusOf(m.def.size)) * a.hitScale;
             if (seg[1] <= r * r && s >= from && s <= hitS) { hit = m; hitS = s; }
         }
         seg[0] = hitS;

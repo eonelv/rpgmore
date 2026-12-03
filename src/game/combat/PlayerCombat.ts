@@ -21,6 +21,10 @@
  * - castSkill(slot)：技能键（1 2 3 / 手机技1~技3）。能放时先取消蓄力和普攻（技能瞬发），再交给 skills.cast
  * - level、cdr：等级和冷却缩减的注入点（现读），组装根接到 Progression.level 和 Stats.cdr
  * - update(dt) 里推进技能冷却（gdt）
+ *
+ * 5.6a（技能 12 个）只改技能入口：
+ * - 普攻、蓄力的自动瞄准距离乘 skills.rangeMul（鹰眼射程 +50%；没有增益时是 1，和原来一样）
+ * - 放箭后调 skills.mimic(shot)：影分身在场时分身跟着射一支 50% 的箭（没有分身时什么都不做）
  */
 // 自动瞄准距离 ATTACK_RANGE 是玩法数值，0.4 移到 data/Player.ts
 import { MOUNT_ATTACK_MUL } from "../../data/Mounts";
@@ -144,7 +148,7 @@ export class PlayerCombat {
         const p = this.player;
         if (!p.charging) return;
         // 蓄力期间目标可能死了或走远了：重新选一次（普攻不重选，和原来一样）
-        if (!this.atkTarget || this.atkTarget.dead) this.atkTarget = this.monsters.nearest(p.pos, ATTACK_RANGE);
+        if (!this.atkTarget || this.atkTarget.dead) this.atkTarget = this.monsters.nearest(p.pos, this.aimRange());
         p.releaseCharge();
     }
 
@@ -212,7 +216,7 @@ export class PlayerCombat {
         if (!p.canAttack) return false;
         this.onAttack();
         if (p.path.length || p.pending || p.finalTarget) this.navigator.cancel();
-        this.atkTarget = this.monsters.nearest(p.pos, ATTACK_RANGE);
+        this.atkTarget = this.monsters.nearest(p.pos, this.aimRange());
         this.faceTarget();
         return true;
     }
@@ -240,5 +244,14 @@ export class PlayerCombat {
         }
         this.atkTarget = null;
         this.onArrowFired(shot);
+        // 5.6a 影分身。tools/test/mount.test.ts 用只有 check/cast 的假 skills 测这里，所以按"可能没有"调用
+        const sk = this.skills as Partial<SkillSystem>;
+        if (sk.mimic) sk.mimic.call(this.skills, shot);
+    }
+
+    /** 自动瞄准距离：ATTACK_RANGE × 鹰眼的射程倍数（5.6a；没有增益或假 skills 时 = ATTACK_RANGE） */
+    private aimRange(): number {
+        const mul = (this.skills as Partial<SkillSystem>).rangeMul;
+        return ATTACK_RANGE * (mul && mul > 0 ? mul : 1);
     }
 }

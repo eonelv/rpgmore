@@ -78,3 +78,54 @@ export const WINDMILL_HINT_INTERVAL = 4;
 export const WINDMILL_REWARD = { quality: "blue", slot: "amulet" } as const;
 /** 饰品的随机种子偏移（SEED + 这个值） */
 export const WINDMILL_REWARD_SALT = 0x77d1;
+
+// ───────────────────────── 神龛和锁点奖励（任务 5.12，设计 05 §3、§4.4，12 §6、§7，16 §3.2，08 §4–§5） ─────────────────────────
+
+/** 每座神龛激活后灵息上限加多少（设计 05 §3、12 §6："每座神龛 +10"） */
+export const SHRINE_STAMINA_BONUS = 10;
+
+/**
+ * 锁点奖励的种类（LockSpotInfo.reward 查 SPOT_REWARDS 得到）：
+ * - shrine：神龛，由 game/explore/Shrines 处理（灵息上限），SpotRewards 不管
+ * - windmill：风车顶的宝箱，由 game/explore/Windmill 处理，SpotRewards 不管
+ * - chest：锁点宝箱，按 data/Drops 的来源表抽（设计 16 §3.2"锁点宝箱"）
+ * - gear：一件指定品质的装备（设计 08 的锁点表"紫装"）
+ * - rune：技能符文（5.6b 实现符文系统，这里只给 id）
+ * - lore：剧情碎片（设计 12 §7、11）
+ * - legendaryRecipe：传说词条图纸（占位，没有图纸系统）
+ */
+export type SpotRewardDef =
+    | { readonly type: "shrine" }
+    | { readonly type: "windmill" }
+    | { readonly type: "chest"; readonly source: "lockChest" }
+    | { readonly type: "gear"; readonly quality: "purple" }
+    | { readonly type: "rune"; readonly runeId: string }
+    | { readonly type: "lore"; readonly loreId: string; readonly name: string }
+    | { readonly type: "legendaryRecipe" };
+
+/**
+ * 奖励表编号 → 奖励（编号是 tools/scene/layout311 的 LOCK_LAYOUT 里锁点的 reward，按设计 08 §4、§5 锁点表的奖励起名）。
+ * 不在表里的编号不发奖励（SpotRewards 忽略）。
+ * - skillRune 的符文 id：设计 04 §3.4 只说"赤枫丘锁点奖励 1 个技能符文"，具体挂哪个由 5.6b 的 RuneDefs 定；
+ *   这里先填后跃射击的"二段跳"（斜阳岭崖洞，攀上去的地方；后跃射击在 1 级就有，满足"技能解锁等级 ≤ 区域等级"），5.12 定，5.6b 可以改
+ * - 剧情碎片名：设计 08 §4"驿站旧事 1"、§5"焚枫者的来历"
+ */
+export const SPOT_REWARDS: Readonly<Record<string, SpotRewardDef>> = {
+    shrine: { type: "shrine" },
+    tutorialBlueTrinket: { type: "windmill" },
+    lockChest: { type: "chest", source: "lockChest" },
+    purpleGear: { type: "gear", quality: "purple" },
+    skillRune: { type: "rune", runeId: "backleap_doubleJump" },
+    lore_stationTale1: { type: "lore", loreId: "lore_stationTale1", name: "驿站旧事 1" },
+    lore_mapleBurnerOrigin: { type: "lore", loreId: "lore_mapleBurnerOrigin", name: "焚枫者的来历" },
+    legendaryAffixRecipe: { type: "legendaryRecipe" },
+};
+
+/**
+ * 隐藏宝箱：needs 里有这项能力的宝箱锁点（kind "chest"）平时看不见，开着灵视才显示、才能打开（设计 05 §4.4"看见隐藏宝箱"）。
+ * 判定规则 5.12 定：设计没有单独的隐藏宝箱表，按"要灵视才能到的宝箱"算（长风原的十里亭酒窖）
+ */
+export const HIDDEN_CHEST_ABILITY = "spiritSight";
+
+/** 锁点紫装的随机种子偏移（SEED + 这个值 + 锁点 id 的哈希），和风车宝箱的 WINDMILL_REWARD_SALT 错开（5.12 定） */
+export const SPOT_REWARD_SALT = 0x5120;

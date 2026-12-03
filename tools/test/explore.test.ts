@@ -148,6 +148,21 @@ function makeSight(opts: { mask?: { m: number }; fog?: number; xp?: number[]; no
 }
 const stateOf = (s: SpotSight, id: string) => s.markers.find(m => m.id === id)!.state;
 
+test("LockSpots.markReached：机关完成的锁点算到达（5.C 复核 M2），只记一次，空 id 不记，进存档", () => {
+    const locks = new LockSpots(spotsFixture());
+    assert.equal(locks.hasReached("far_swim"), false);
+    assert.equal(locks.markReached("far_swim"), true);
+    assert.equal(locks.hasReached("far_swim"), true);
+    assert.equal(locks.markReached("far_swim"), false);           // 已经到过
+    assert.equal(locks.markReached(""), false);
+    assert.equal(locks.reachedCount, 1);
+    locks.update({ x: 140, z: 0 });                                 // 再走到也不重复记
+    assert.equal(locks.reachedCount >= 1, true);
+    const back = new LockSpots(spotsFixture());
+    back.deserialize(locks.serialize());
+    assert.equal(back.hasReached("far_swim"), true);
+});
+
 test("看见：可见距离 130.5 米内、射线没被挡的才算；山脊后面的看不见；0.5 秒检查一次（帧 dt 累计）", () => {
     const seen: string[] = [];
     const { sight } = makeSight();

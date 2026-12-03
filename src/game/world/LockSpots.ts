@@ -67,6 +67,17 @@ export class LockSpots implements Persistent<LockSpotsSave> {
         }
     }
 
+    /**
+     * 不靠走到、由机关完成的锁点（5.11 雷石激活、避雷针首次引雷；5.C 复核必须修 M2）：记为到达并发 reachSpot，和走到一样。
+     * 已经到过的不重复发，返回 false；id 为空也返回 false。不检查能力（能打开机关就说明能力够了）
+     */
+    markReached(id: string): boolean {
+        if (!id || this.reached.has(id)) return false;
+        this.reached.add(id);
+        events.emit("reachSpot", { spotId: id });
+        return true;
+    }
+
     /** 带着能力 mask 时 id 这个锁点可不可达；没有这个锁点返回 false */
     isReachable(id: string, mask: number, staminaMax = Infinity): boolean {
         for (const s of this.spots) if (s.id === id) return spotReachable(s, mask, staminaMax);

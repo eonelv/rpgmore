@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="rpgskl01">
+  <resources>
+    <component id="s6a0001" name="SkillRender.xml" path="/" exported="true"/>
+    <component id="s6a0002" name="SkillSlotRender.xml" path="/" exported="true"/>
+    <component id="s6a0003" name="SkillUI.xml" path="/" exported="true"/>
+    <image id="s6a0010" name="icon_skill_scatter.png" path="/img/" exported="true"/>
+    <image id="s6a0011" name="icon_skill_pierce.png" path="/img/" exported="true"/>
+    <image id="s6a0012" name="icon_skill_tripwire.png" path="/img/" exported="true"/>
+    <image id="s6a0013" name="icon_skill_homing.png" path="/img/" exported="true"/>
+    <image id="s6a0014" name="icon_skill_arrowRain.png" path="/img/" exported="true"/>
+    <image id="s6a0015" name="icon_skill_quake.png" path="/img/" exported="true"/>
+    <image id="s6a0016" name="icon_skill_shadow.png" path="/img/" exported="true"/>
+    <image id="s6a0017" name="icon_skill_elemBurst.png" path="/img/" exported="true"/>
+    <image id="s6a0018" name="icon_skill_barrage.png" path="/img/" exported="true"/>
+    <image id="s6a0019" name="icon_skill_windWalk.png" path="/img/" exported="true"/>
+    <image id="s6a001a" name="icon_skill_eagleEye.png" path="/img/" exported="true"/>
+    <component id="s6b0001" name="RuneRender.xml" path="/" exported="true"/>
+    <image id="s6b0010" name="icon_rune_arrowRain_a.png" path="/img/" exported="true"/>
+    <image id="s6b0011" name="icon_rune_arrowRain_b.png" path="/img/" exported="true"/>
+    <image id="s6b0012" name="icon_rune_arrowRain_c.png" path="/img/" exported="true"/>
+    <image id="s6b0013" name="icon_rune_backleap_a.png" path="/img/" exported="true"/>
+    <image id="s6b0014" name="icon_rune_backleap_b.png" path="/img/" exported="true"/>
+    <image id="s6b0015" name="icon_rune_backleap_c.png" path="/img/" exported="true"/>
+    <image id="s6b0016" name="icon_rune_barrage_a.png" path="/img/" exported="true"/>
+    <image id="s6b0017" name="icon_rune_barrage_b.png" path="/img/" exported="true"/>
+    <image id="s6b0018" name="icon_rune_barrage_c.png" path="/img/" exported="true"/>
+    <image id="s6b0019" name="icon_rune_eagleEye_a.png" path="/img/" exported="true"/>
+    <image id="s6b001a" name="icon_rune_eagleEye_b.png" path="/img/" exported="true"/>
+    <image id="s6b001b" name="icon_rune_eagleEye_c.png" path="/img/" exported="true"/>
+    <image id="s6b001c" name="icon_rune_elemBurst_a.png" path="/img/" exported="true"/>
+    <image id="s6b001d" name="icon_rune_elemBurst_b.png" path="/img/" exported="true"/>
+    <image id="s6b001e" name="icon_rune_elemBurst_c.png" path="/img/" exported="true"/>
+    <image id="s6b001f" name="icon_rune_homing_a.png" path="/img/" exported="true"/>
+    <image id="s6b0020" name="icon_rune_homing_b.png" path="/img/" exported="true"/>
+    <image id="s6b0021" name="icon_rune_homing_c.png" path="/img/" exported="true"/>
+    <image id="s6b0022" name="icon_rune_pierce_a.png" path="/img/" exported="true"/>
+    <image id="s6b0023" name="icon_rune_pierce_b.png" path="/img/" exported="true"/>
+    <image id="s6b0024" name="icon_rune_pierce_c.png" path="/img/" exported="true"/>
+    <image id="s6b0025" name="icon_rune_quake_a.png" path="/img/" exported="true"/>
+    <image id="s6b0026" name="icon_rune_quake_b.png" path="/img/" exported="true"/>
+    <image id="s6b0027" name="icon_rune_quake_c.png" path="/img/" exported="true"/>
+    <image id="s6b0028" name="icon_rune_scatter_a.png" path="/img/" exported="true"/>
+    <image id="s6b0029" name="icon_rune_scatter_b.png" path="/img/" exported="true"/>
+    <image id="s6b002a" name="icon_rune_scatter_c.png" path="/img/" exported="true"/>
+    <image id="s6b002b" name="icon_rune_shadow_a.png" path="/img/" exported="true"/>
+    <image id="s6b002c" name="icon_rune_shadow_b.png" path="/img/" exported="true"/>
+    <image id="s6b002d" name="icon_rune_shadow_c.png" path="/img/" exported="true"/>
+    <image id="s6b002e" name="icon_rune_tripwire_a.png" path="/img/" exported="true"/>
+    <image id="s6b002f" name="icon_rune_tripwire_b.png" path="/img/" exported="true"/>
+    <image id="s6b0030" name="icon_rune_tripwire_c.png" path="/img/" exported="true"/>
+    <image id="s6b0031" name="icon_rune_windWalk_a.png" path="/img/" exported="true"/>
+    <image id="s6b0032" name="icon_rune_windWalk_b.png" path="/img/" exported="true"/>
+    <image id="s6b0033" name="icon_rune_windWalk_c.png" path="/img/" exported="true"/>
+  </resources>
+  <publish/>
+</packageDescription>

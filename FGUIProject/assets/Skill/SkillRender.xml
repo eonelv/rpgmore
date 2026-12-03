@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="300,100" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="equipped" pages="0,no,1,yes" selected="0"/>
+  <displayList>
+    <graph id="n1_s6a0" name="bg" xy="0,0" size="300,100" type="rect" lineSize="1" lineColor="#ff3a4650" fillColor="#ff1b2228" corner="6">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <graph id="n2_s6a0" name="equipFrame" xy="0,0" size="300,100" type="rect" lineSize="2" lineColor="#ff5ccb5f" fillColor="#00000000" corner="6">
+      <gearDisplay controller="equipped" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <loader id="n3_s6a0" name="icon" xy="10,18" size="64,64" align="center" vAlign="middle" fill="scale"/>
+    <text id="n4_s6a0" name="skillName" xy="84,8" size="206,22" fontSize="15" color="#ece4d0" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+    <text id="n5_s6a0" name="info" xy="84,30" size="206,20" fontSize="12" color="#f1cd5a" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+    <richtext id="n6_s6a0" name="desc" xy="84,52" size="206,44" fontSize="12" color="#a59f8e" leading="2" align="left" vAlign="top" autoSize="none" text=""/>
+  </displayList>
+</component>

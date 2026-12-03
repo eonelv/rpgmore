@@ -205,12 +205,10 @@ export const ELEMENTS: Readonly<Partial<Record<ElementId, ElementDef>>> = {
 };
 
 /**
- * Q 键切换的顺序（无 → 风 → 火 → 无）。
- * 冰、雷已经有数据，但还没放进这个顺序：阶段 3 的测试断言"冰即使在解锁集合里也跳过"
- * （当时冰没有数据）。首杀解锁由 5.9 接线，接线时把冰、雷加到火的后面，并改那条断言。
- * 测试和 DEBUG 要直接用冰、雷时，给 PlayerCombat.unlocked 放进对应 id，再把顺序补上
+ * Q 键切换的顺序（无 → 风 → 火 → 冰 → 雷 → 无）。没解锁的跳过：冰 = 寒潭蛟首杀、雷 = 雷翼苍鹏首杀（5.9），
+ * 按 Abilities 注入 PlayerCombat.unlocked（批次 C 接线把冰、雷加进来）
  */
-export const ELEMENT_CYCLE: readonly ElementId[] = ["none", "wind", "fire"];
+export const ELEMENT_CYCLE: readonly ElementId[] = ["none", "wind", "fire", "ice", "thunder"];
 
 /**
  * 默认已解锁的元素：阶段 3 先全部解锁（风、火），方便测试和验收。

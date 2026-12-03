@@ -75,7 +75,7 @@ import {
 import { ChunkSpawnGate } from "./MonsterBrain";
 import { ChaseDirector, MonsterPlayerState } from "./MonsterControl";
 import { SpawnTimers } from "./SpawnTimers";
-import { BehaviorEnv, CompositeBehavior, SporeBehavior, canBeHit, createBehavior } from "./behaviors/Behaviors";
+import { BehaviorEnv, CompositeBehavior, SporeBehavior, canBeHit, createBehavior, flyHeight } from "./behaviors/Behaviors";
 
 export type { MonsterPlayerState };
 
@@ -149,6 +149,9 @@ interface PoisonCloud {
  * - 场景里摆放的刷怪点（SpawnPoint 组件）：中心所在的块加载时生成
  * - 野外随机怪：每个块按种子确定生成 0~2 只（刷怪点可以关掉所在块的随机怪）
  */
+/** 影分身吸引仇恨的半径（米）。设计 04 只说"吸引仇恨"，没给范围，接线定 */
+const DECOY_LURE_RADIUS = 15;
+
 export class MonsterManager implements TargetSource {
     /** 活着的怪物（箭的目标、小地图、寻路线都读它）。死亡动画中的怪物在 dying 里 */
     readonly monsters: Monster[] = [];
@@ -295,6 +298,11 @@ export class MonsterManager implements TargetSource {
             this.nextId++, stats, this.telegraphs, p.spawnId, p.slot, p.elite);
         // 行为插件（5.8）：按 def.behavior 建，多种行为用 + 合成。null = 普通怪，和 5.0 之前一样
         monster.behavior = createBehavior(def, this.behaviorEnv);
+        // 普通飞行怪（5.8 / 5.9 接线）：模型抬到飞行高度（Mover.syncNode 读 airY）。俯冲时插件自己改 height
+        if (flyHeight(monster.behavior) > 0) {
+            const b = monster.behavior;
+            monster.airY = () => groundY(monster.pos.x, monster.pos.z) + flyHeight(b);
+        }
         this.monsters.push(monster);
         if (p.elite) {
             this.elites++;
@@ -475,6 +483,7 @@ export class MonsterManager implements TargetSource {
         this.summonByOwner.delete(m.id);
         this.summons.delete(m);
         this.mirrorOwner.delete(m);
+        this.luredWindup.delete(m);
     }
 
     /**
@@ -506,6 +515,18 @@ export class MonsterManager implements TargetSource {
      * 不注入时插件只改怪物自己的 mods，不产生外部效果。每只怪各建一份插件（有冷却状态，不能共用）
      */
     behaviorEnv: BehaviorEnv = {};
+
+    /**
+     * 诱饵位置（5.6a 影分身，接线加）：不为 null 时，离它 DECOY_LURE_RADIUS 米内的怪把追击、攻击目标换成它。
+     * 被引走的怪扑咬、冲锋、投石打的是分身，不伤主角；自爆照常按主角位置判断。为 null（默认）时和以前完全一样
+     */
+    lure: (() => Vec2 | null) | null = null;
+
+    /**
+     * 前摇开始时被分身引走的怪（5.C 第二次复核建议 1、2）：出手时按这个记录判断打的是不是分身，
+     * 分身中途消失也不会打到主角。攻击结束（brain.attack 变回 null）或回收时移出
+     */
+    private readonly luredWindup = new Set<Monster>();
 
     /** 现在是不是夜晚、是不是雷暴（5.8：水鬼只在夜晚刷、雷鸟只在雷暴刷）。不注入时按"不是"，这两种怪不刷 */
     nightNow: (() => boolean) | null = null;
@@ -619,10 +640,22 @@ export class MonsterManager implements TargetSource {
     update(dt: number, player: Vec2) {
         this.purgeAfterLoad();
         this.refill(player);
+        const decoy = this.lure ? this.lure() : null;
         for (let i = 0; i < this.monsters.length; i++) {
             const m = this.monsters[i];
-            const act = this.director.step(m, dt, player, this.paths);
-            if (act === "biteHit") this.bite(m);
+            const lured = !!decoy && (m.pos.x - decoy.x) * (m.pos.x - decoy.x) + (m.pos.z - decoy.z) * (m.pos.z - decoy.z) <= DECOY_LURE_RADIUS * DECOY_LURE_RADIUS;
+            // 被分身引走：前摇不提醒主角（否则主角翻滚白拿完美闪避，5.C 复核 M1）
+            const act = this.director.step(m, dt, lured ? decoy! : player, this.paths, !lured);
+            // 自爆按主角真实位置算伤害（selfDestruct），被引走也照常提醒（5.C 第二次复核建议 1）。自爆的即将命中时间只看前摇，和距离、石头飞行无关
+            if (lured && m.windupStarted && m.brain.attack === "explode" && this.director.onWindup) this.director.onWindup(m.brain.hitDelay(0, () => 0));
+            // 前摇开始时记下打的是不是分身（5.C 第二次复核建议 1、2）：出手时分身已经消失，也按开始时算，
+            // 不会出现"没提醒过、却打主角"的扑咬、投石、冲锋。前摇中途才被引走的，出手时打分身
+            if (m.windupStarted) { if (lured) this.luredWindup.add(m); else this.luredWindup.delete(m); }
+            const onDecoy = lured || this.luredWindup.has(m);
+            if (m.brain.attack === null) this.luredWindup.delete(m);   // 攻击结束（冲锋要等冲刺完）
+            if (onDecoy && (act === "biteHit" || act === "chargeHit")) { /* 打在分身上 */ }
+            else if (onDecoy && act === "throw") { const t = m.takeTelegraph(); if (t) t.release(); }   // 不扔石头，预警圈收起
+            else if (act === "biteHit") this.bite(m);
             else if (act === "throw") this.throwRock(m, player);
             else if (act === "chargeHit") this.chargeHit(m);
             else if (act === "explode") { this.selfDestruct(m, player); i--; continue; }   // 从 monsters 里移走了

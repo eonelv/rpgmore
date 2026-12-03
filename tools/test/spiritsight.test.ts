@@ -59,6 +59,45 @@ test("灵息耗尽自动关闭：20 点灵息开着跑 4 秒，扣到 0 并自�
   assert.deepEqual(w.got, [true, false]);
 });
 
+test("grant：原本关着，免费 5 秒到期自动关；期间不扣灵息", () => {
+  const ss = new SpiritSight();
+  const stamina = fakeStamina(100);
+  ss.setStamina(stamina);
+  ss.grant(5);
+  assert.equal(ss.active, true);
+  ss.update(6);
+  assert.equal(ss.active, false);
+  assert.equal(stamina.value, 100);
+});
+
+test("grant：主角已经手动开着，免费期到了不关，之后接着每秒扣 5 灵息（5.C 复核 S6）", () => {
+  const ss = new SpiritSight();
+  const stamina = fakeStamina(100);
+  ss.setStamina(stamina);
+  ss.toggle();
+  ss.grant(5);
+  ss.update(6);
+  assert.equal(ss.active, true);
+  assert.equal(stamina.value, 100);
+  ss.update(1);
+  assert.equal(stamina.value, 95);
+  assert.equal(ss.active, true);
+});
+
+test("grant：免费期内手动关掉，再开按正常规则耗灵息，之后到期也不会被关", () => {
+  const ss = new SpiritSight();
+  const stamina = fakeStamina(100);
+  ss.setStamina(stamina);
+  ss.grant(5);
+  ss.toggle();                    // 手动关
+  assert.equal(ss.active, false);
+  ss.toggle();                    // 再开：耗灵息
+  ss.update(1);
+  assert.equal(stamina.value, 95);
+  ss.update(10);
+  assert.equal(ss.active, true);
+});
+
 test("灵息已经是 0 时 toggle 打不开，也不发事件", () => {
   const ss = new SpiritSight();
   ss.setStamina(fakeStamina(0));

@@ -36,6 +36,7 @@ export const ACTION_HELP: readonly { action: InputAction; text: string }[] = [
     { action: "bag", text: "背包" },
     { action: "character", text: "角色（属性、装备、能力）" },
     { action: "talent", text: "天赋（10 级起每级 1 点）" },
+    { action: "skills", text: "换技能、装符文（脱战时）" },
     { action: "menu", text: "关闭最上层的面板" },
 ];
 

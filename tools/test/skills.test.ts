@@ -36,7 +36,8 @@ test("技能表：散射 1 级 6 秒 5 × 80% 60°；后跃射击 5 级 8 秒 20
     near(bl.mul, 2, EPS);
     assert.equal(bl.leapDist, 8);
     assert.ok(bl.leapTime > 0);
-    assert.equal(SKILLS.length, 2, "阶段 3 只有两个技能");
+    // 5.6a 补齐设计 04 §3.2 的 12 个主动技能（原来断言"阶段 3 只有两个技能"，改为 12；其余 10 个的数值在 skills5.test.ts）
+    assert.equal(SKILLS.length, 12, "设计 04 §3.2 共 12 个主动技能");
     assert.equal(new Set(SKILLS.map(s => s.id)).size, SKILLS.length);
     assert.equal(skillDef("nope"), undefined);
     assert.equal(skillDef(null), undefined);

@@ -145,6 +145,8 @@ export class DodgeControl {
     readonly incoming = new IncomingHits();
     /** 缓冲的翻滚请求还剩多久有效（秒） */
     private buffer = 0;
+    /** 这次翻滚不扣灵息（5.6a 风行；组装根注入，默认 false） */
+    costFree: () => boolean = () => false;
 
     constructor(private stamina: Stamina) { }
 
@@ -159,7 +161,7 @@ export class DodgeControl {
         if (this.motion.active) return "busy";
         if (drawing) { this.buffer = DODGE_BUFFER_TIME; return "buffered"; }
         this.buffer = 0;
-        if (!this.stamina.tryUse(DODGE_STAMINA_COST)) return "noStamina";
+        if (!this.costFree() && !this.stamina.tryUse(DODGE_STAMINA_COST)) return "noStamina";
         this.motion.start(dx, dz);
         return this.incoming.consumeWithin(PERFECT_DODGE_WINDOW) ? "perfect" : "started";
     }

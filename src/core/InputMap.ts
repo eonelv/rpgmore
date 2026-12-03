@@ -35,7 +35,7 @@ import { DEFAULT_TAP_RULE, NativePointerLike, PointerKind, PointerRouter, TapRul
  */
 export type Action = "move" | "attack" | "charge" | "dodge" | "skill1" | "skill2" | "skill3"
     | "ultimate" | "element" | "potion" | "interact" | "spiritSight" | "mount" | "map" | "lockOn" | "menu"
-    | "sprint" | "bag" | "character" | "jump" | "talent";
+    | "sprint" | "bag" | "character" | "jump" | "talent" | "skills";
 
 /**
  * 只在开发和排查时用的动作，不进入正式键位表（设计 19 没有它们）。
@@ -48,7 +48,7 @@ export type DebugAction = "debugFar" | "debugPeak"
 export type InputAction = Action | DebugAction;
 
 /** blocked（面板打开）期间仍然有效的动作：开关面板和菜单的键（关面板要能用同一个键） */
-export const PANEL_ACTIONS: readonly InputAction[] = ["bag", "character", "menu", "map", "talent"];
+export const PANEL_ACTIONS: readonly InputAction[] = ["bag", "character", "menu", "map", "talent", "skills"];
 
 /**
  * 触屏控件需要提供的接口（ui/TouchControls 满足它）。

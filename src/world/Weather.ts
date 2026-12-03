@@ -375,6 +375,16 @@ export class Weather {
     /** 视野倍数（5.8 花粉致盲，组装根按剩余时间设，到时设回 1）：雾的起点和过渡长度 × 它 */
     sightMul = 1;
     /**
+     * 局部雾（5.11 迷雾林雾区，game/world/FogZones.apply 每帧写）：浓度 0~1，0 = 不变（和 5.11 之前完全一样）。
+     * 浓度 k 时，起雾距离从原目标值往 localFogStart 走 k 的比例、过渡长度往 localFogRange 走 k 的比例；
+     * 原目标值已经比它们近（夜晚、雾天）的分量不动。乘在时段、天气、冷色调之后，花粉致盲之前，平滑照旧
+     */
+    localFog = 0;
+    /** 局部雾的起雾距离（米），localFog = 1 时的目标值 */
+    localFogStart = 0;
+    /** 局部雾的过渡长度（米），localFog = 1 时的目标值 */
+    localFogRange = 0;
+    /**
      * 当前天气（任务 4.2）。null = 不乘（和 4.2 之前完全一样）。
      * 注入后：粒子强度 = 天气基准（地貌）× 当前天气，雾全白距离 × 能见度，环境光 × 天气系数，天气变了 20 秒平滑过渡
      */
@@ -473,6 +483,13 @@ export class Weather {
             const k = SPIRIT_SIGHT_TINT;
             tg[0] *= k[0]; tg[1] *= k[1]; tg[2] = Math.min(1, tg[2] * k[2]);
             tg[5] *= k[0]; tg[6] *= k[1]; tg[7] = Math.min(1, tg[7] * k[2]);
+        }
+        // 局部雾（5.11 雾区）：只往更近拉，不推远
+        const lf = this.localFog;
+        if (lf > 0) {
+            const k = lf > 1 ? 1 : lf;
+            if (tg[3] > this.localFogStart) tg[3] += (this.localFogStart - tg[3]) * k;
+            if (tg[4] > this.localFogRange) tg[4] += (this.localFogRange - tg[4]) * k;
         }
         // 视野倍数（5.8 花妖的花粉致盲）：和天气能见度一样乘在起雾和过渡长度上，平滑照旧。1 = 不变
         if (this.sightMul !== 1) { tg[3] *= this.sightMul; tg[4] *= this.sightMul; }

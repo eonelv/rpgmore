@@ -166,6 +166,22 @@ import { SpiritSight } from "./game/world/SpiritSight";
 import { Ultimate } from "./game/combat/Ultimate";
 import { UltimateEffects } from "./game/combat/UltimateEffects";
 import { EnvElements } from "./game/combat/EnvElements";
+import { Runes } from "./game/combat/Runes";
+import { CellActions } from "./game/world/CellActions";
+import { FOG_ZONES, MECHANISMS, STORM_BOLT_MUL } from "./data/Mechanisms";
+import { FogZones } from "./game/world/FogZones";
+import { Shrines, shrineActivatedText } from "./game/explore/Shrines";
+import { SpotRewards, spotRewardText } from "./game/explore/SpotRewards";
+import { LOOT_SALT, newDropResult, rollSourceDrop } from "./data/Drops";
+import { SPOT_REWARD_SALT } from "./data/Explore";
+import { bossKey } from "./data/Bosses";
+import { Mechanisms, stormBoltRoll } from "./game/world/Mechanisms";
+import { ARROW_BURN_RADIUS, ARROW_FREEZE_RADIUS, ARROW_SMASH_RADIUS } from "./data/World";
+import type { SkillFxKind } from "./game/combat/Skills";
+import { runeDef } from "./data/Runes";
+import { areaAt } from "./world/Areas";
+import { SkillPanelHost } from "./eone/game/module/skill/SkillPanelHost";
+import { SkillUI } from "./eone/game/module/skill/SkillUI";
 import { ultimateDef } from "./data/Ultimates";
 import type { Monster } from "./game/actors/Monster";
 import { groundY, setChunkStamp, setHeightHook, spawnWorldPoint } from "./world/WorldGen";
@@ -205,6 +221,21 @@ export class Game {
         talentStatBonus(this.talents));
     /** 砍树等世界改动的存档和过期（2.5） */
     private worldEdits: WorldEdits;
+    /** 元素箭和首领改格子（3.2 的 CellActions，批次 C 接线）：带 WorldEdits，烧灌木 30 分钟长回、藤蔓墙永久 */
+    private cellActions: CellActions;
+    /** 首领临时藤蔓墙（5.9 古藤之母）：格子 "gx,gz" → 原类型。烧掉、收回时恢复，不进存档 */
+    private bossWalls = new Map<string, { gx: number; gz: number; before: number }>();
+    /** 局部浓雾（5.11）：风箭吹散、首领后散去 */
+    private fogZones: FogZones;
+    /** 机关（5.11）：风车气流、上升气流、雷石、避雷针、冰封急流 */
+    private mechanisms: Mechanisms;
+    /** 急流冲力（复用，不 new） */
+    private tmpFlow = { x: 0, z: 0 };
+    private unregisterFog: (() => void) | null = null;
+    /** 神龛（5.12）：激活后灵息上限 +20 */
+    private shrines: Shrines;
+    /** 锁点奖励（5.12）：宝箱、紫装、剧情碎片、符文 */
+    private spotRewards: SpotRewards;
     /** 生存循环（1.7）：生命上限随等级、脱战回血、药瓶、死亡和复活、遗落标记 */
     private life: PlayerLife;
     private deathMarkerView: DeathMarkerView;
@@ -290,6 +321,8 @@ export class Game {
     private abilities: Abilities;
     /** 灵视（5.2）：V 键开关，开着时每秒 5 灵息，灵桥和灵门可走。不存档，读档默认关 */
     private spiritSight = new SpiritSight();
+    /** 符文（5.6b）：获得和装备；SkillSystem.runes 读它 */
+    private runes = new Runes();
     /** 台地（5.10）：高度钩子和小地图共用；5.18 摆进场景后才有内容 */
     private terraces!: TerraceRegistry;
     /** 铺了灵桥的块坐标（5.10），成对存放；昼夜切换时重建 */
@@ -464,7 +497,20 @@ export class Game {
         this.particles = new ParticlePool(scene, camera);
         // 元素状态（3.4）：箭命中时叠层。用 wrap 包一层，扣血仍由 MonsterManager 做，不要在 damage 里再调 onHit（会叠两次）
         this.status = new ElementStatus(this.monsters);
-        this.arrows = new ArrowManager(scene, this.nav, this.status.wrap(this.monsters), this.particles);
+        // 雷暴天雷箭命中 20% 引落雷，额外 300% 雷伤（设计 07 §4.1，5.11 接线）。只对怪物、只对箭本身的命中（附带伤害 elementStacks = 0 不算）
+        const arrowHits = this.status.wrap(this.monsters);
+        const boltRng = new SeededRng(SEED + 5111);
+        this.arrows = new ArrowManager(scene, this.nav, {
+            get targets() { return arrowHits.targets; },
+            damage: (t, amount, hit) => {
+                arrowHits.damage(t as Monster, amount, hit);
+                if (!hit || hit.element !== "thunder" || !(hit.elementStacks! > 0) || t.dead) return;
+                if ((t as { stats?: unknown }).stats === undefined) return;   // 矿脉、机关这类只给箭的目标不引雷
+                if (!stormBoltRoll(this.weatherState.id, hit.element, boltRng.next())) return;
+                this.status.strike(t as Monster, STORM_BOLT_MUL, "thunder");
+                this.boltFx(t.pos.x, t.pos.z);
+            },
+        }, this.particles);
         // 冰雷元素和反应（5.3）：雷弹射的随机数、雷暴天（雷云 10 秒）、火旋前进方向（主角朝向）、雷箭射水面导电
         const statusRng = new SeededRng(SEED + 5303);
         this.status.rng = () => statusRng.next();
@@ -578,7 +624,8 @@ export class Game {
         this.combat.riding = () => this.mount.riding || this.taming.active;
         this.travel = new DebugTravel(this.player, this.navigator);
         this.movement = new PlayerMovement(this.player, this.input, this.cameraRig, this.navigator);
-        this.movement.speedMul = this.weatherState.moveSpeedMul;
+        // 暴风雪移速（4.2）× 风行（5.6a）
+        this.movement.speedMul = () => this.weatherState.moveSpeedMul() * this.combat.skills.moveSpeedMul;
         this.movement.sprintParams = () => this.mount.sprint();   // 骑马冲刺 ×1.4、每秒 8 灵息（4.7）
         this.playerInput = new PlayerInput(this.input, this.cameraRig, this.navigator, this.chop, this.combat,
             this.travel, this.minimap, blocked);
@@ -596,8 +643,15 @@ export class Game {
         this.input.bind("skill3", this, () => this.combat.castSkill(2));
         // 散射一次射 5 支，音效按释放算一次，不接每支箭的 onArrowFired
         this.combat.skills.onCast = () => this.audio.play("arrowRelease");
+        // 技能（5.6a 接线）：脱战才能换，换完刷新面板并存档；风行翻滚不耗灵息；散射的多元素符文按已获得的元素
+        this.combat.skills.inCombat = () => !this.life.outOfCombat;
+        this.combat.skills.onLoadoutChanged = () => { this.refreshFguiPanels(); events.emit("saveRequested", { reason: "skill" }); };
+        this.combat.skills.elementsOwned = () => this.abilities.list();
+        this.player.setDodgeCostFree(() => this.combat.skills.dodgeFree);
         // 主角倒地时追击的怪全部放弃（1.10a）
         this.monsters.playerState = this.player;
+        // 影分身吸引仇恨（5.6a 接线）
+        this.monsters.lure = () => this.combat.skills.decoyPos;
         // 战斗规则（批次 B）：箭伤 resolver、扑咬和石头的无敌判断、怪物前摇提醒主角、升级后更新怪物看到的主角属性
         this.rules = new CombatRules(this.player, this.monsters, this.combat, this.playerStatsNow);
         // 元素（3.4）：燃烧和火旋的伤害走同一套公式；风蚀的增伤算进箭伤
@@ -607,7 +661,8 @@ export class Game {
         this.monsters.onWindup = t => this.rules.warnIncoming(t);
         // 昼夜对战斗（4.1）：夜晚普通怪攻击 +15%，黄昏主角暴击率 +5%（都现读时钟）
         this.monsters.monsterAtkMul = this.dayNight.monsterAtkMul;
-        this.rules.critBonus = this.dayNight.critBonus;
+        // 黄昏暴击（4.1）+ 鹰眼（5.6a）
+        this.rules.critBonus = () => this.dayNight.critBonus() + this.combat.skills.critBonus;
         // 天气对战斗（4.2）：元素增伤加进增伤合计、雾天仇恨距离 ×0.6、雨天燃烧减半；暴风雪移速 −15%
         this.rules.weatherBonus = this.weatherState.weatherBonus;
         // 骑乘时仇恨距离再 ×0.7（4.7，设计 06 §4）
@@ -652,6 +707,27 @@ export class Game {
                 },
                 pauseEnergy: on => { this.combat.energy.paused = on; },
             }, () => ultRng.next());
+            // 技能的范围伤害（5.6a 接线）：和大招同一写法，但不算重击（不吃 3 米击退和重顿帧）；用自己的临时对象，不和大招共用
+            const skillShot = { ...hitShot };
+            const skillInfo = { ...hitInfo, heavy: false, dir: { x: 0, z: 0 } };
+            const stamina = player.stamina;
+            this.combat.skills.host = {
+                get targets() { return monsters.targets; },
+                hit: (t, mul, element, stacks, dx, dz) => {
+                    const m = t as Monster;
+                    skillShot.skillMul = mul; skillShot.element = element; skillShot.elementStacks = stacks;
+                    const r = this.rules.resolveArrow(m, skillShot);
+                    skillInfo.amount = r.amount; skillInfo.crit = r.crit;
+                    skillInfo.dir.x = dx; skillInfo.dir.z = dz;
+                    skillInfo.element = element; skillInfo.elementStacks = stacks;
+                    hitTarget.damage(m, r.amount, skillInfo);
+                },
+                elementState: t => this.status.stateOf(t as Monster),
+                consumeElement: t => this.status.consume(t as Monster),
+                applyElement: (t, element, stacks) => this.status.onElementHit(t as Monster, element, stacks),
+                restoreStamina: n => { stamina.value = Math.min(stamina.max, stamina.value + n); },
+                fx: (kind, x, z) => this.skillFx(kind, x, z),
+            };
         }
         // 5.4：再生词缀被燃烧阻止。按怪物 id 查燃烧剩余时间
         this.monsters.burning = id => {
@@ -673,6 +749,26 @@ export class Game {
             // 营火旁才能免费重置：野外篝火未实现，用家园营火（和制作台口径一致，见 craft 的 stationLevel）
             atCampfire: () => this.home.atHome(this.player.pos.x, this.player.pos.z) && this.home.level("campfire") >= 1,
         };
+        // 符文（5.6b 接线）：首领首杀固定给、精英 5%（区域按死亡位置，rng 确定性）、锁点奖励（5.12 接线时接 grant）
+        {
+            const runes = this.runes;
+            this.combat.skills.runes = runes;
+            runes.inCombat = () => !this.life.outOfCombat;
+            runes.onGranted = id => {
+                const d = runeDef(id);
+                this.toast.event(`获得符文：${d ? d.name : id}（按 U 装备）`);
+                events.emit("saveRequested", { reason: "rune" });
+            };
+            runes.onChanged = () => { this.refreshFguiPanels(); events.emit("saveRequested", { reason: "rune" }); };
+            events.on("bossKilled", this, e => { if (e.first) runes.grantBoss(e.bossId); });
+            const runeRng = new SeededRng(SEED + 5606);
+            events.on("monsterKilled", this, e => { if (e.elite) runes.rollElite(areaAt(e.pos.x, e.pos.z), runeRng.next()); });
+            SkillPanelHost.deps = {
+                skills: this.combat.skills, level: () => this.progression.level, inCombat: () => !this.life.outOfCombat, runes,
+            };
+            // 升级：新技能解锁、第 3 槽开放，面板要刷新
+            events.on("levelUp", this, () => this.refreshFguiPanels());
+        }
         // 加点、重置后：天赋改了静态属性。CombatRules 缓存了主角属性（暴击、精通等），要重算；再刷新面板、请求保存
         events.on("talentChanged", this, () => {
             this.rules.refresh();
@@ -818,6 +914,7 @@ export class Game {
         this.input.bind("bag", this, () => this.toggleUI(FunID.BAG));
         this.input.bind("character", this, () => this.toggleUI(FunID.CHARACTER));
         this.input.bind("talent", this, () => this.toggleUI(FunID.TALENT));
+        this.input.bind("skills", this, () => this.toggleUI(FunID.SKILL));
         // Esc：先关 FGUI 界面，再关最上层的旧面板；都没有时什么都不做
         this.input.bind("menu", this, () => { if (!this.closeFguiPanels()) Panel.closeTop(); });
         this.input.bind("map", this, () => { this.closeFguiPanels(); Panel.closeAll(); });    // M：先关面板，PlayerInput 照常开关地图
@@ -976,6 +1073,7 @@ export class Game {
         };
         this.life.onRevive = () => {
             this.navigator.cancel();
+            this.combat.skills.clearEffects();   // 陷阱、箭雨、分身等不留在死亡地点（5.6a 集成说明，5.C 复核 S4）
             this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
             // 镜头直接对准复活点，不从死亡地点插值过去（1.10b，计划修订 #68）
             this.cameraRig.snap(this.player.pos);
@@ -986,6 +1084,59 @@ export class Game {
         this.cellEdits = new CellEdits(this.nav, this.chunks, this.minimap, this.navigator, this.monsters);
         // 世界改动存档和过期长回（2.5）：要在 CellEdits 之后创建（CellEdits 先把 nav.onCellChanged 转成事件）
         this.worldEdits = new WorldEdits(this.nav, this.clock, { player: this.player, monsters: this.monsters.monsters });
+        // 元素箭改地形（设计 05 §4.8，批次 C 接线补上 3.2 以来缺的调用点）：火烧灌木和藤蔓墙、冰冻水面、满蓄破岩
+        this.cellActions = new CellActions(this.nav, this.worldEdits);
+        this.cellActions.iceMul = this.weatherState.iceMul;   // 雪天冰面 ×2（4.2）
+        // 雾区和机关（5.11 接线）
+        {
+            const bossDefeated = (id: string) => this.bosses.records.defeated(id);
+            for (const e of FogZones.check(FOG_ZONES)) console.warn("[雾区] " + e);
+            for (const e of Mechanisms.check(MECHANISMS)) console.warn("[机关] " + e);
+            this.fogZones = new FogZones(FOG_ZONES, { weather: () => this.weatherState.id, bossDefeated });
+            this.mechanisms = new Mechanisms({
+                defs: MECHANISMS,
+                env: { weather: () => this.weatherState.id, hour: () => this.clock.hour, bossDefeated },
+                arrows: this.monsters, cells: this.nav, freezer: this.cellActions, fog: this.fogZones,
+            });
+            const m = this.mechanisms;
+            m.onHint = (_def, need) => this.toast.event(need === "thunder" ? "没有反应：要用雷箭" : "没有反应：要用风箭");
+            m.onUpdraft = () => this.toast.event("一股气流升了起来：滑翔进去能升高");
+            // 机关完成的锁点算到达（5.11 集成说明第 4 条；5.C 复核 M2）：SpotRewards 按 hasReached 发奖
+            m.onActivated = def => {
+                this.toast.event("机关打开了");
+                if (def.spot) this.lockSpots.markReached(def.spot);
+                events.emit("saveRequested", { reason: "mechanism" });
+            };
+            m.onRodStruck = (def, first) => {
+                this.boltFx(def.x, def.z);
+                if (!first) return;
+                if (def.spot) this.lockSpots.markReached(def.spot);
+                events.emit("saveRequested", { reason: "mechanism" });
+            };
+            m.onRapidsFrozen = () => this.toast.event("急流冻住了");
+            this.unregisterFog = registerReadout("雾区", () => this.fogZones.describe(this.player.pos.x, this.player.pos.z));
+        }
+        this.arrows.onImpact = (x, z, element, heavy) => this.arrowTerrain(x, z, element, heavy);
+        // 首领机制要的世界入口（5.9 接线）
+        this.bosses.bossEnv = {
+            rootPlayer: t => this.player.root(t),
+            playerRooted: () => this.player.rooted,
+            isStorm: () => this.weatherState.id === "storm",
+            spiritSightActive: () => this.spiritSight.active,
+            grantSpiritSight: sec => this.spiritSight.grant(sec),
+            freezeLake: (x, z, r) => this.forCells(x, z, r, (gx, gz) => { this.cellActions.apply("freeze", gx, gz); }),
+            shatterLake: (x, z, r) => this.forCells(x, z, r, (gx, gz) => { this.cellActions.apply("melt", gx, gz); }),
+            playerOnIce: () => this.nav.kind(Math.floor(this.player.pos.x / CELL), Math.floor(this.player.pos.z / CELL)) === Cell.Ice,
+            raiseVineWall: cells => {
+                for (const c of cells) {
+                    const k = c.gx + "," + c.gz, from = this.nav.kind(c.gx, c.gz);
+                    if (from === Cell.VineWall || this.bossWalls.has(k)) continue;   // 场景里本来就是墙的不动
+                    this.bossWalls.set(k, { gx: c.gx, gz: c.gz, before: from });
+                    this.nav.setCellTemp(c.gx, c.gz, Cell.VineWall);
+                }
+            },
+            lowerVineWall: cells => { for (const c of cells) this.restoreBossWall(c.gx + "," + c.gz); },
+        };
 
         // 时间和存档
         this.saves.register(this.clock);
@@ -1009,6 +1160,11 @@ export class Game {
         this.saves.register(this.crafting);
         this.saves.register(this.mount);
         this.saves.register(this.ultimate);   // 大招（5.7）：当前装备的大招和能量
+        this.saves.register(this.combat.skills.bar);   // 技能槽（5.6a，saveKey "skills"）
+        this.saves.register(this.runes);               // 符文（5.6b，saveKey "runes"）
+        this.saves.register(this.mechanisms);          // 机关（5.11，saveKey "mechanisms"）：激活的雷石、引过雷的避雷针
+        this.saves.register(this.shrines);             // 神龛（5.12，saveKey "shrines"）
+        this.saves.register(this.spotRewards);         // 锁点奖励（5.12，saveKey "spotRewards"）
         // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
         const inset = RenderDebugPanel.reservedHeight();
         const hudModel = new HudModel(this.quests, !!this.touch, inset, Laya.stage.width, Laya.stage.height);
@@ -1054,6 +1210,43 @@ export class Game {
             fogEnd: () => this.weather.fogEnd,   // 可见距离跟当前天气的雾（3.9 复核建议 4，4.2）
         });
         this.spotSight.onUnlockHint = text => this.toast.event(text);
+        // 神龛和锁点奖励（5.12 接线）：走到已到达的锁点中心附近发奖；背包满、回调失败下次走进来重试
+        {
+            const reached = (id: string) => this.lockSpots.hasReached(id);
+            this.shrines = new Shrines({ spots: locks.all, reached, stamina: this.player.stamina });
+            this.shrines.onActivated = (_id, max) => { this.toast.event(shrineActivatedText(max)); events.emit("saveRequested", { reason: "shrine" }); };
+            const drop = newDropResult();
+            this.spotRewards = new SpotRewards({
+                spots: locks.all, reached, sightActive: () => this.spiritSight.active,
+                sink: {
+                    chest: (spot, source) => {
+                        rollSourceDrop(source, areaLevelAt(spot.x, spot.z), bossKey(spot.id), 0, SEED + LOOT_SALT, drop);
+                        this.loot.dropResult(drop, spot.x, spot.z);   // 掉在地上：背包满也能领
+                        this.toast.event("宝箱打开了");
+                        return true;
+                    },
+                    gear: (spot, quality) => {
+                        if (this.inventory.full) { this.toast.pickupText("背包已满，先腾出位置再开宝箱"); return false; }
+                        const level = Math.max(ITEM_LEVEL_MIN, Math.min(ITEM_LEVEL_MAX, this.progression.level));
+                        const item = generateItem(new SeededRng(SEED + SPOT_REWARD_SALT + bossKey(spot.id)), {
+                            uid: this.inventory.allocUid(), level, quality,
+                        });
+                        if (!this.inventory.addItem(item)) return false;
+                        this.toast.pickup(item.templateId, itemName(item), 1);
+                        this.toast.event(`宝箱打开了：得到 ${level} 级${QUALITIES[item.quality].name}${SLOTS[item.slot].name}「${itemName(item)}」，在背包里`);
+                        events.emit("itemGained", { id: item.templateId, count: 1, source: "chest" });
+                        return true;
+                    },
+                    lore: () => true,   // 提示在 onClaimed 里出
+                    rune: runeId => this.runes.grant(runeId),   // 提示在 runes.onGranted 里出
+                    // 传说词条图纸：没有图纸系统，不给（领了就没了，等系统做好再发）
+                },
+            });
+            this.spotRewards.onClaimed = (_id, r) => {
+                if (r.type === "lore") this.toast.event(spotRewardText(r));
+                events.emit("saveRequested", { reason: "spotReward" });
+            };
+        }
         this.sealHint = new SealHint({ spots: locks.all, mask: () => this.abilities.mask(), reached: id => this.lockSpots.hasReached(id) });
         this.sealHint.onHint = text => this.toast.event(text);
         // 当前建议：条件都现读，每秒算一次；结果变了改任务栏下面那一行（说明面板自己读 list）
@@ -1091,6 +1284,7 @@ export class Game {
         this.waystones.onCastCancel = r => this.toast.event(teleportBlockText(r));
         this.waystones.onTeleport = (x, z) => {
             this.navigator.cancel();
+            this.combat.skills.clearEffects();   // 5.C 复核 S4：分身不在原地继续吸引仇恨
             this.chop.cancel();
             this.player.teleport(x, z);
             this.chunks.warmUp(x, z);
@@ -1102,6 +1296,7 @@ export class Game {
         // 家园（4.5）：开放、建成、休息、回家读条
         const landAt = (x: number, z: number) => {
             this.navigator.cancel();
+            this.combat.skills.clearEffects();   // 5.C 复核 S4
             this.chop.cancel();
             this.player.teleport(x, z);
             this.chunks.warmUp(x, z);
@@ -1325,6 +1520,8 @@ export class Game {
         this.hudModel.setAdvice(this.advice.top ? this.advice.top.text : "");
         // 读档前块预热刷出的、存档里还在复活计时的怪，立即收回（2.6）
         this.monsters.purgeAfterLoad();
+        // 读档后技能效果从零开始（5.6a 集成说明，5.C 复核 S4）
+        this.combat.skills.clearEffects();
 
         this.ready = true;
     }
@@ -1383,6 +1580,18 @@ export class Game {
             this.taming.update(gdt, 0, 0);
         }
         this.mount.update(gdt);
+        // 机关（5.11）：滑翔进上升气流升高；游泳时急流冲着走（目标格还是水才冲，不会被冲上岩石）
+        this.fogZones.update(gdt);
+        this.mechanisms.update(gdt);
+        {
+            const up = this.mechanisms.updraftLift(gdt, p.pos.x, p.pos.z, p.locomotion === "glide", p.airHeight <= 0);
+            if (up > 0) p.liftGlide(up);
+            const f = this.tmpFlow;
+            if (p.locomotion === "swim" && this.mechanisms.currentAt(p.pos.x, p.pos.z, f)) {
+                const nx = p.pos.x + f.x * gdt, nz = p.pos.z + f.z * gdt;
+                if (this.nav.kind(Math.floor(nx / CELL), Math.floor(nz / CELL)) === Cell.Water) p.pull(nx - p.pos.x, nz - p.pos.z);
+            }
+        }
         const lift = this.mount.riding || this.taming.active ? MOUNT_RIDE_HEIGHT : 0;
         if (p.rideLift !== lift) { p.rideLift = lift; p.syncNode(); }
         // 驯服中不砍树、不射箭（攻击键、点地寻路的结果都不处理）
@@ -1394,6 +1603,8 @@ export class Game {
         this.home.update(gdt, dt);                              // 家园（4.5）：营火补药、回家读条和冷却（现实时间）
         this.paths.update();
         this.lockSpots.update(p.pos, this.abilities.mask());   // 能力不够时走到也不算到达（#102）
+        this.shrines.update();                                 // 神龛（5.12）：到达过的激活、灵息上限
+        this.spotRewards.update(p.pos.x, p.pos.z);             // 锁点奖励（5.12）
         this.discovery.update(p.pos.x, p.pos.z);
         this.spotSight.update(dt, p.pos.x, p.pos.z);
         this.sealHint.update(dt, p.pos.x, p.pos.z);
@@ -1464,6 +1675,7 @@ export class Game {
         }
         this.dayNight.update(p.pos.x, p.centerY, p.pos.z);   // 用上一帧推进后的时钟，晚一帧无所谓
         this.weatherState.update(p.pos.x, p.pos.z);
+        this.fogZones.apply(this.weather, p.pos.x, p.pos.z);   // 局部雾（5.11）要在 weather.update 之前写
         this.weather.update(dt, p.pos.x, p.pos.z);
         if (this.exploreFog) this.exploreFog.update(dt, p.pos.x, p.pos.z);   // 雾色用这一帧天气的
         this.musicRouter.update();   // 音乐（4.10）：区域、首领、战斗层、夜晚
@@ -1494,6 +1706,7 @@ export class Game {
         // 跳过时间：现实 1 秒再推进游戏 60 秒（1 分钟）。只动游戏时钟，玩法 dt 不变
         if (this.skipTimeOn()) this.clock.advance(60 * dt);
         this.worldEdits.update(dt);
+        this.cellActions.update(dt);   // 临时冰面到时融化（真实 dt，CellActions 注释）
         // 这一帧的阻挡通知（砍树后格子不会变成阻挡，长回树会）合并成一次（#88 ①）
         this.cellEdits.flush();
         this.saves.addPlayTime(dt);
@@ -1502,6 +1715,79 @@ export class Game {
         // 刷怪点复活计时（2.6），真实 dt
         this.monsters.timers.tick(dt);
         this.bosses.records.tick(dt);   // 首领复活计时（3.6），真实 dt
+    }
+
+    /** 圆 (x, z, r 米) 覆盖的格子（格子中心在圆内；落点所在格总算） */
+    private forCells(x: number, z: number, r: number, fn: (gx: number, gz: number) => void) {
+        const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+        const g0 = Math.floor((x - r) / CELL), g1 = Math.floor((x + r) / CELL);
+        const h0 = Math.floor((z - r) / CELL), h1 = Math.floor((z + r) / CELL);
+        for (let gx = g0; gx <= g1; gx++) {
+            for (let gz = h0; gz <= h1; gz++) {
+                const dx = (gx + 0.5) * CELL - x, dz = (gz + 0.5) * CELL - z;
+                if ((gx === cx && gz === cz) || dx * dx + dz * dz <= r * r) fn(gx, gz);
+            }
+        }
+    }
+
+    /** 首领临时藤蔓墙恢复原类型（还是藤蔓墙时；已经被改成别的就只忘掉记录） */
+    private restoreBossWall(k: string): boolean {
+        const w = this.bossWalls.get(k);
+        if (!w) return false;
+        this.bossWalls.delete(k);
+        if (this.nav.kind(w.gx, w.gz) === Cell.VineWall) this.nav.setCellTemp(w.gx, w.gz, w.before);
+        return true;
+    }
+
+    /**
+     * 箭落地 / 停在目标上（ArrowManager.onImpact）：元素箭对格子的作用（设计 05 §4.8、§4.1、§4.5）。
+     * 火：落点 ARROW_BURN_RADIUS 内烧（首领临时墙恢复原样、不写永久改动）；冰：ARROW_FREEZE_RADIUS 内冻水；
+     * 满蓄（或完美射击）且已获得破岩：ARROW_SMASH_RADIUS 内碎裂岩。能不能射这种元素由 Q 键的解锁判断，这里不再查
+     */
+    private arrowTerrain(x: number, z: number, element: string, heavy: boolean) {
+        if (element === "fire") {
+            this.forCells(x, z, ARROW_BURN_RADIUS, (gx, gz) => {
+                if (this.restoreBossWall(gx + "," + gz)) return;
+                // 火化冰（设计 05 §4.8；5.C 复核 S7）：冰箭冻出的冰面、首领冻湖都能化开
+                if (this.nav.kind(gx, gz) === Cell.Ice) this.cellActions.apply("melt", gx, gz);
+                else this.cellActions.apply("burn", gx, gz);
+            });
+        } else if (element === "ice") {
+            // 主角脚下的格子不冻（游泳时被冻在冰里，5.C 复核 S3）
+            const pgx = Math.floor(this.player.pos.x / CELL), pgz = Math.floor(this.player.pos.z / CELL);
+            this.forCells(x, z, ARROW_FREEZE_RADIUS, (gx, gz) => {
+                if (gx === pgx && gz === pgz) return;
+                this.cellActions.apply("freeze", gx, gz);
+            });
+        }
+        if (heavy && this.abilities.has("breakRock")) {
+            this.forCells(x, z, ARROW_SMASH_RADIUS, (gx, gz) => { this.cellActions.apply("smash", gx, gz); });
+        }
+        // 机关（5.11）：风箭吹雾、雷暴天雷箭引避雷针、冰箭冻急流
+        this.mechanisms.arrowImpact(x, z, element);
+    }
+
+    /** 落雷表现（避雷针、雷暴引雷）：和天罚同一套粒子 */
+    private boltFx(x: number, z: number) {
+        const y = groundY(x, z);
+        this.particles.emit("glow", x, y + 1, z, 0, 0, 0, 0.25, 2.5);
+        for (let i = 0; i < 10; i++) this.particles.burst("spark", x, y + 0.5, z, 6, 0.35, 0.3, 3, 8);
+    }
+
+    /** 技能、符文的表现（5.6a / 5.6b 接线）：先用通用粒子；分身模型、陷阱模型等等美术资源 */
+    private skillFx(kind: SkillFxKind, x: number, z: number) {
+        const y = groundY(x, z);
+        switch (kind) {
+            case "quake": case "burst": case "mineExploded": case "decoyBlast": case "skyStrike":
+                this.particles.emit("glow", x, y + 1, z, 0, 0, 0, 0.25, 2.5);
+                for (let i = 0; i < 6; i++) this.particles.burst("spark", x, y + 0.5, z, 6, 0.35, 0.3, 3, 8);
+                break;
+            case "trapTriggered": case "rainWave": case "echo":
+                this.particles.burst("spark", x, y + 0.3, z, 6, 0.35, 0.3, 3, 8);
+                break;
+            default:
+                this.particles.emit("glow", x, y + 0.5, z, 0, 0, 0, 0.2, 1.2);
+        }
     }
 
     /** 交互键在 (x, z) 该不该给驯马：有够近的野马，而且结果不是 owned / busy / far（这几种不占键） */
@@ -1532,7 +1818,7 @@ export class Game {
     /** 关掉开着的 FGUI 界面；返回有没有关掉 */
     private closeFguiPanels(): boolean {
         let closed = false;
-        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT]) {
+        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT, FunID.SKILL]) {
             const ui = UIMgr.ins.getUI(id);
             if (!ui || !ui.isOpenning()) continue;
             UIMgr.ins.closeUI(id);
@@ -1546,11 +1832,12 @@ export class Game {
         (UIMgr.ins.getUI(FunID.BAG) as BagUI | undefined)?.refresh();
         (UIMgr.ins.getUI(FunID.CHARACTER) as CharacterUI | undefined)?.refresh();
         (UIMgr.ins.getUI(FunID.TALENT) as TalentUI | undefined)?.refresh();
+        (UIMgr.ins.getUI(FunID.SKILL) as SkillUI | undefined)?.refresh();
     }
 
     /** 舞台坐标 (x, y) 落在开着的 FGUI 界面上（手机：面板开着时点面板外的背包按钮才算切换） */
     private fguiHit(x: number, y: number): boolean {
-        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT]) {
+        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT, FunID.SKILL]) {
             const ui = UIMgr.ins.getUI(id);
             const v = ui && ui.isOpenning() ? ui.displayObject : null;
             if (!v) continue;
@@ -1562,6 +1849,10 @@ export class Game {
 
     /** 依次销毁各系统（start 没完成时部分系统还没创建，所以都用 ?.） */
     destroy() {
+        // 机关撤掉箭靶、注销读数；局部雾归零（5.11）
+        if (this.mechanisms) this.mechanisms.destroy();
+        if (this.unregisterFog) { this.unregisterFog(); this.unregisterFog = null; }
+        if (this.weather) this.weather.localFog = 0;
         this.destroyed = true;
         this.ready = false;
         this.saveNotices?.destroy();

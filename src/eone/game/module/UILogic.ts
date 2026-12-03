@@ -14,6 +14,10 @@ import { DialogUI } from "./dialog/DialogUI";
 import { ChoiceRender } from "./dialog/ChoiceRender";
 import { TalentUI } from "./talent/TalentUI";
 import { TalentRender } from "./talent/TalentRender";
+import { SkillUI } from "./skill/SkillUI";
+import { SkillRender } from "./skill/SkillRender";
+import { SkillSlotRender } from "./skill/SkillSlotRender";
+import { RuneRender } from "./skill/RuneRender";
 
 /**
  * UILogic - 注册 FGUI 界面和 Render（应用启动时一次）。
@@ -34,6 +38,7 @@ export class UILogic extends LogicBase {
         UIMgr.ins.registerUI(FunID.CHARACTER, CharacterUI);
         UIMgr.ins.registerUI(FunID.DIALOG, DialogUI);
         UIMgr.ins.registerUI(FunID.TALENT, TalentUI);
+        UIMgr.ins.registerUI(FunID.SKILL, SkillUI);
         fgui.UIObjectFactory.setExtension(UIConst.ITEM_RENDER, ItemRender);
         fgui.UIObjectFactory.setExtension(UIConst.MATERIAL_RENDER, MaterialRender);
         fgui.UIObjectFactory.setExtension(UIConst.STAT_RENDER, StatRender);
@@ -41,6 +46,9 @@ export class UILogic extends LogicBase {
         fgui.UIObjectFactory.setExtension(UIConst.CHOICE_RENDER, ChoiceRender);
         fgui.UIObjectFactory.setExtension(UIConst.QUEST_RENDER, QuestRender);
         fgui.UIObjectFactory.setExtension(UIConst.TALENT_RENDER, TalentRender);
+        fgui.UIObjectFactory.setExtension(SkillUI.SKILL_RENDER, SkillRender);
+        fgui.UIObjectFactory.setExtension(SkillUI.SLOT_RENDER, SkillSlotRender);
+        fgui.UIObjectFactory.setExtension(SkillUI.RUNE_RENDER, RuneRender);
         this.setReady();
     }
 }

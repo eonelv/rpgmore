@@ -158,6 +158,17 @@ export class Locomotion {
     get inWater(): boolean { return this.phase === "swim" || (this.phase === "ground" && this.wet); }
     /** 离地高度（米） */
     get airHeight(): number { return this.air; }
+
+    /**
+     * 上升气流把滑翔中的主角抬高 m 米（5.11 接线）。只在滑翔阶段生效，其他阶段忽略。
+     * 落差起点跟着抬高：之后收伞下落，摔伤从新的高度算
+     */
+    lift(m: number) {
+        if (this.phase !== "glide" || !(m > 0)) return;
+        this.y += m;
+        this.air += m;
+        if (this.y > this.fallFromY) this.fallFromY = this.y;
+    }
     /** 空中的绝对高度（米）；不在空中时为 -Infinity（Mover.airY 用：取它和地面高度的较大值） */
     get airY(): number { return this.phase === "glide" || this.phase === "fall" ? this.y : -Infinity; }
     /** 正在自由下落（没展开滑翔） */

@@ -7,7 +7,7 @@ const { regClass, property, runInEditor } = Laya;
  * 首领巢穴（任务 3.6，照 editor/SpawnPoint.ts、TownArea.ts 的写法）。在 IDE 里新建一个 Sprite3D 节点挂上这个组件，
  * 拖到巢穴中心（风车岗、晚枫亭）。
  * - 只用节点的 X/Z 坐标，高度自动贴地
- * - 属性：首领 id（下拉，data/Bosses 的 BOSSES）、巢穴半径（25~40 米，设计 09 §5.1）
+ * - 属性：首领 id（下拉，data/Bosses 的 BOSSES）、巢穴半径（25~40 米，设计 09 §5.1）、避雷石起始角度（5.9，只有雷翼苍鹏用）
  * - 编辑器里显示：首领配色的圆圈 = 巢穴范围（主角进圈开战），中心竖柱，从中心到东南西北的四条线（摆出口时参考）
  * - 运行时由组装根收集（editor/BossCollector），交给 game/actors/BossController；组装根还要对每个巢穴调用
  *   game/world/AreaLevel 的 setBossLair(x, z)，让巢穴附近的怪物等级取区域上限
@@ -24,6 +24,10 @@ export class BossLair extends Laya.Script {
         tips: "主角进入这个圈开战、出口关闭（设计 09 §5.1：25~40 米）" })
     radius = 30;
 
+    @property({ type: Number, caption: "避雷石起始角度（度）", min: 0, max: 360, step: 5,
+        tips: "5.9：只有雷翼苍鹏用。避雷石按 data/Bosses 的 stones 均匀摆在巢穴里，第 1 块在这个角度（0 = 正东 +X，逆时针转向 +Z）" })
+    stoneAngle = 0;
+
     private gizmo: Laya.PixelLineSprite3D | null = null;
     private drawnKey = "";
 
@@ -34,6 +38,7 @@ export class BossLair extends Laya.Script {
             bossId: this.bossId,
             x: p.x, z: p.z,
             radius: Math.min(BOSS_LAIR_RADIUS_MAX, Math.max(BOSS_LAIR_RADIUS_MIN, this.radius)),
+            stoneAngle: this.stoneAngle,
         };
     }
 

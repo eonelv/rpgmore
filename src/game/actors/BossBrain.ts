@@ -11,6 +11,8 @@
  * - 一次伤害最多把生命打到下一阶段的阈值（不会一箭跳过整个阶段），这一下之后进入 transition；正在前摇的技能取消
  * - 狂暴：战斗满 5 分钟起，攻击每 30 秒 +20%（data/Bosses 的 enrageMul），阶段切换期间也计时
  * - 失败（主角死亡）或脱战：reset()，回满血、回到第 1 阶段、idle
+ * - 首领机制（5.9，game/actors/bosses/）可以设 immune（潜在水里、在空中盘旋：伤害一律忽略）和 atkMulExt（雷暴 ×1.5），
+ *   以及给 HUD 血条看的 mirrors、airborne、diving；reset() 时都恢复默认
  *
  * 计时都用帧 dt 累计（计划修订 #83）：战斗内（技能、无敌、狂暴、火焰区域）用敌人 dt（edt），复活计时用真实 dt。
  * 帧循环里不 new：命中结果、火焰区域都复用预分配的对象。
@@ -75,6 +77,19 @@ export class BossBrain {
     resolved: BossSkillDef | null = null;
     /** 距离下一个技能的间隔还剩多久（秒） */
     gapLeft = 0;
+    /**
+     * 机制无敌（5.9）：首领机制设置（寒潭蛟潜在水里、雷翼苍鹏在空中盘旋）。为 true 时 damage() 什么都不扣。
+     * 和阶段切换的无敌（transition）是两回事：不影响状态、技能、计时。默认 false，3.6 的两个首领从来不设
+     */
+    immune = false;
+    /** 机制给的攻击倍数（5.9，雷翼苍鹏雷暴天 1.5），和狂暴相乘。默认 1 */
+    atkMulExt = 1;
+    /** 场上的镜像数（5.9 镜中客，机制设置；HUD 血条读，ui/BossBar 的 BossBarTarget.mirrors） */
+    mirrors = 0;
+    /** 在空中盘旋（5.9 雷翼苍鹏，打不着；BossBarTarget.airborne） */
+    airborne = false;
+    /** 正在俯冲（5.9 雷翼苍鹏，可以反击；BossBarTarget.diving） */
+    diving = false;
 
     /** 每个技能的冷却剩余（秒） */
     private cds: Record<string, number> = {};
@@ -93,6 +108,8 @@ export class BossBrain {
     get invulnerable(): boolean { return this.state === "transition"; }
     /** 攻击倍数（狂暴）：没在战斗时为 1 */
     get enrage(): number { return this.fighting ? enrageMul(this.fightTime) : 1; }
+    /** 打主角时的攻击倍数 = 狂暴 × 机制倍数（5.9）。3.6 的首领机制倍数恒为 1，和 enrage 相同 */
+    get attackMul(): number { return this.enrage * this.atkMulExt; }
     /** 已经狂暴 */
     get enraged(): boolean { return this.fighting && this.fightTime >= BOSS_ENRAGE_START; }
     /** 当前技能前摇的进度 0~1；没在放技能时为 0 */
@@ -113,14 +130,14 @@ export class BossBrain {
     }
 
     /**
-     * 受到伤害。只在 fight 时有效（idle、transition、dead 一律忽略）。
+     * 受到伤害。只在 fight 时有效（idle、transition、dead 一律忽略）；机制无敌（immune，5.9）时也忽略。
      * 跨过下一阶段的阈值时生命停在阈值上，进入 transition（无敌 2 秒），正在前摇的技能取消；
      * 最后一个阶段生命归零时 dead
      */
     damage(amount: number): BossHitResult {
         const r = this.hit;
         r.dealt = 0; r.phaseChanged = false; r.killed = false; r.cancelled = null;
-        if (this.state !== "fight" || !(amount > 0)) return r;
+        if (this.state !== "fight" || this.immune || !(amount > 0)) return r;
         const before = this.hp;
         let hp = before - amount;
         const last = BOSS_PHASE_THRESHOLDS.length - 1;
@@ -206,6 +223,11 @@ export class BossBrain {
         this.resolved = null;
         this.gapLeft = 0;
         this.cursor = 0;
+        this.immune = false;
+        this.atkMulExt = 1;
+        this.mirrors = 0;
+        this.airborne = false;
+        this.diving = false;
         for (const id in this.cds) this.cds[id] = 0;
     }
 

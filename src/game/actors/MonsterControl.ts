@@ -196,8 +196,11 @@ export class ChaseDirector {
         this.slots = slots ?? new ChaseSlots(() => capsFor(quality.tier).chasers);
     }
 
-    /** 推进一只怪一帧，返回它这一帧的动作（交给 MonsterManager 算伤害、扔石头） */
-    step<P>(m: DirectedMonster<P>, dt: number, player: Vec2, paths: P): MonsterAction {
+    /**
+     * 推进一只怪一帧，返回它这一帧的动作（交给 MonsterManager 算伤害、扔石头）。
+     * notifyWindup = false：这一帧开始前摇也不通知 onWindup（5.6a 影分身吸引仇恨：打的是分身，主角翻滚不该算完美闪避，5.C 复核必须修 M1）
+     */
+    step<P>(m: DirectedMonster<P>, dt: number, player: Vec2, paths: P, notifyWindup = true): MonsterAction {
         const dx = player.x - m.pos.x, dz = player.z - m.pos.z;
         const dist = Math.sqrt(dx * dx + dz * dz);
         const playerDead = this.playerState ? this.playerState.dead : false;
@@ -209,7 +212,7 @@ export class ChaseDirector {
         if (m.brain.wantsChase(seen, m.homeDist, playerDead, onWalkable)) granted = this.slots.want(m.id);
         else this.slots.release(m.id);
         const act = m.update(dt, player, dist, paths, granted, onWalkable);
-        if (m.windupStarted && this.onWindup) this.onWindup(m.brain.hitDelay(dist, this.rockFlight));
+        if (notifyWindup && m.windupStarted && this.onWindup) this.onWindup(m.brain.hitDelay(dist, this.rockFlight));
         return act;
     }
 

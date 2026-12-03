@@ -670,6 +670,19 @@ test("ChaseDirector：前摇开始那一帧通知即将命中时间（扑咬 0.6
     near(got[1], 1.75, 1e-9);
 });
 
+test("ChaseDirector：notifyWindup = false 时前摇开始也不通知（5.C 复核 M1：被影分身引走的怪不提醒主角）", () => {
+    const got: number[] = [];
+    const d = new ChaseDirector(LAND, new ChaseSlots(8));
+    d.onWindup = t => got.push(t);
+    const biter = new FakeMonster(1, { x: 1.5, z: 0 });
+    d.step(biter, 0.016, { x: 0, z: 0 }, null, false);
+    assert.equal(biter.windupStarted, true);                         // 前摇照常开始
+    assert.equal(got.length, 0);                                     // 只是不通知
+    const other = new FakeMonster(2, { x: 1.5, z: 0 });
+    d.step(other, 0.016, { x: 0, z: 0 }, null);                     // 默认参数照旧通知
+    assert.equal(got.length, 1);
+});
+
 test("ChaseDirector：默认名额上限按画质档位（低档 6）", () => {
     quality.set("low");
     try {
@@ -772,6 +785,59 @@ test("接线：onWindup 收到的即将命中时间：狼扑咬 0.6 秒，小恶
     near(got[0].t, 0.4 + 0.55 + got[0].d / 15, 1e-6);
     assert.ok(got[0].t > 0.95);                                      // 一定比只算前摇（0.4）长
     i.mm.destroy();
+}));
+
+test("分身吸引（5.C 第二次复核建议 4）：被引走的狼扑咬打分身，不提醒主角、不伤主角（主角和分身站在一起）", () => withFakeLaya(() => {
+    const r = rig("wolf", 3, 1);
+    const hurts: number[] = [], winds: number[] = [];
+    r.mm.hurtPlayer = d => hurts.push(d);
+    r.mm.onWindup = t => winds.push(t);
+    const spot = { x: 4, z: 1 };
+    r.mm.lure = () => spot;
+    tick(r, spot, 180);
+    assert.deepEqual(hurts, []);
+    assert.deepEqual(winds, []);
+    r.mm.destroy();
+}));
+
+test("分身吸引（5.C 第二次复核建议 1）：被引走的枫叶精自爆照常提醒（即将命中 1 秒），主角在爆炸范围内照样受伤", () => withFakeLaya(() => {
+    const r = rig("mapleSprite", 3, 1);
+    const hurts: number[] = [], winds: number[] = [];
+    r.mm.hurtPlayer = d => hurts.push(d);
+    r.mm.onWindup = t => winds.push(t);
+    const spot = { x: 4, z: 1 };
+    r.mm.lure = () => spot;
+    tick(r, { x: 4.5, z: 1 }, 180);
+    assert.equal(winds.length, 1);
+    near(winds[0], 1.0, 1e-9);
+    assert.equal(hurts.length, 1);
+    r.mm.destroy();
+}));
+
+test("分身吸引（5.C 第二次复核建议 2）：投石前摇开始时被引走、出手前分身消失：不扔石头，预警圈收起；之后的投石照常提醒并扔向主角", () => withFakeLaya(() => {
+    const r = rig("imp", 3, 1);
+    const imp = r.mm.monsters[0];
+    let throws = 0;
+    const winds: number[] = [];
+    r.mm.onThrow = () => throws++;
+    r.mm.onWindup = t => winds.push(t);
+    const player = { x: 12, z: 1 };
+    let decoy: { x: number; z: number } | null = { x: 12, z: 1 };
+    r.mm.lure = () => decoy;
+    let f = 0;
+    while (imp.brain.attack !== "throw" && f++ < 300) tick(r, player);
+    assert.equal(imp.brain.attack, "throw", "被引走时开始投石前摇");
+    assert.deepEqual(winds, []);                                     // 打分身：不提醒
+    decoy = null;                                                    // 分身消失
+    f = 0;
+    while (imp.brain.attack !== null && f++ < 120) tick(r, player);
+    assert.equal(imp.brain.attack, null);
+    assert.equal(throws, 0, "开始时打的是分身，出手时不扔向主角");
+    assert.equal(imp.takeTelegraph(), null, "预警圈已经收起");
+    tick(r, player, 300);                                            // 之后不再被引走：照常提醒、扔石头
+    assert.ok(winds.length >= 1);
+    assert.ok(throws >= 1);
+    r.mm.destroy();
 }));
 
 /** 跑 seconds 秒，记录追击次数、放弃次数、每次从走到最近处到放弃的时间 */

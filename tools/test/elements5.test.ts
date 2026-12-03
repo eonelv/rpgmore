@@ -456,11 +456,10 @@ test("湿：燃烧跳伤打到湿的目标上火伤 −50%", () => {
 
 // ---------------- CombatRules 接线 ----------------
 
-test("Q 键：冰、雷有数据，但还没放进切换顺序（默认未解锁）", () => {
-    // 阶段 3 的测试断言"冰即使在解锁集合里也跳过"，所以 ELEMENT_CYCLE 暂时不含冰、雷。
-    // 首杀解锁由 5.9 接线，接线时把顺序补上
-    assert.equal(nextElement("fire", DEFAULT_UNLOCKED_ELEMENTS), "none");
-    assert.equal(nextElement("none", new Set(["ice", "thunder"])), "none", "顺序里没有，解锁了也切不到");
+test("Q 键：冰、雷在切换顺序里，默认未解锁（首杀解锁，批次 C 接线）", () => {
+    assert.equal(nextElement("fire", DEFAULT_UNLOCKED_ELEMENTS), "none", "默认只有风、火");
+    assert.equal(nextElement("none", new Set(["ice", "thunder"])), "ice", "解锁后能切到冰");
+    assert.equal(nextElement("ice", new Set(["ice", "thunder"])), "thunder");
     assert.equal(elementDef("ice")!.slow!.mul, 0.2, "冰已经有数据");
     assert.equal(elementDef("thunder")!.chainChance, 0.15, "雷已经有数据");
 });

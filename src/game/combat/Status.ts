@@ -574,6 +574,12 @@ export class ElementStatus {
         this.secondary(t, mul, s.burnElement);
     }
 
+    /** 对目标打一下附带伤害（skillMul 倍率、element 元素；不暴击、不叠层、不击退）。5.11 雷暴落雷用 */
+    strike(target: StatusTarget, skillMul: number, element: string) {
+        if (target.dead) return;
+        this.secondary(target, skillMul, element);
+    }
+
     /** 附带伤害：算伤害（加上目标的风蚀增伤和环境元素修正），交给 host（elementStacks = 0） */
     private secondary(t: StatusTarget, skillMul: number, element: string) {
         const bonus = this.damageTakenBonus(t) + this.envDamageMod(t, element);
@@ -833,6 +839,15 @@ export class ElementStatus {
             dist[j] = d;
         }
         return out.length;
+    }
+
+    /** 清掉目标的元素层数和叠满状态（5.6a 元素爆发引爆后）。燃烧、冰冻、减速不动 */
+    consume(target: { id?: number }) {
+        const s = typeof target.id === "number" ? this.byId.get(target.id) : undefined;
+        if (!s) return;
+        s.element = NO_ELEMENT; s.stacks = 0; s.stackLeft = 0;
+        s.fullElement = NO_ELEMENT; s.fullLeft = 0;
+        this.look(s);
     }
 
     /** 显示：叠满状态显示为 3 层，否则按层数；没有层数但在燃烧时显示 1 层燃烧的元素。只在变化时调用 showElement */

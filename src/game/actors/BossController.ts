@@ -18,14 +18,22 @@
  * dt：update(dt) 用敌人 dt（edt，和 MonsterManager 一致，子弹时间里首领也变慢）；复活计时 records.tick(dt) 用真实 dt。
  * 帧循环里不 new：命中结果、预警圈（自己的 TelegraphPool）、安全区标记、召唤物槽位都预分配；
  * 生成本体和召唤物时新建 Monster 对象（和 MonsterManager 一样，只在生成时，模型走对象池）。
+ *
+ * 5.9（只加入口，3.6 的两个首领没有机制，所有新分支都不进，行为不变）：阶段 5 的四个首领各有一个机制
+ * （game/actors/bosses/，纯逻辑），这里为它建一个 MechHost（包一层本体、预警圈池、蓝色标记、镜像），并在这些地方调用：
+ * 开战后每帧 update、5.9 新技能种类的开始和结算、技能能不能放（usable）、本体被打（onBodyHit）、镜像被打和咬中（onDecoyHit / onDecoyBite）、
+ * 生成本体（onSpawn）、战斗结束（reset）。打主角的攻击倍数改读 BossBrain.attackMul（= 狂暴 × 机制倍数，3.6 的首领等于 enrage）。
+ * 世界改动、定身、灵视、天气经 bossEnv（组装根注入）交给机制。
  */
 import { registerReadout } from "../../core/Debug";
 import { events } from "../../core/GameEvents";
 import { Pool } from "../../core/Pool";
+import { SeededRng } from "../../core/Rng";
 import {
     BOSS_DESPAWN_PAD, BOSS_DROP_SALT, BOSS_EXPLODE_WINDUP, BOSS_HOLD, BOSS_ID_BASE, BOSS_LEAVE_PAD, BOSS_MINION_MAX, BOSS_SAFE_NEAR,
     BOSS_SAFE_RING, BOSS_SPAWN_PAD, BOSS_TELEGRAPH_MAX, BOSS_WANDER_RADIUS, BOSS_DASH_STOP,
     BossDef, BossLairInfo, BossSkillDef, bossDef,
+    BOSS_DECOY_MAX, BOSS_MARKER_BASE, BOSS_MECH_SALT, bossKey,
 } from "../../data/Bosses";
 import { DropResult, LOOT_SALT, newDropResult } from "../../data/Drops";
 import { MONSTER_POOL_FREE_MAX } from "../../data/Monsters";
@@ -42,6 +50,8 @@ import { Stats, monsterStats } from "../combat/Stats";
 import { BossBrain, BossRecords, FireZones, FireZone, bossStats, inCircle, infernoHits, rollBossDrop, safeZones } from "./BossBrain";
 import { MonsterModel, createMonsterModel, makeMat } from "../../world/MonsterModels";
 import { Monster } from "./Monster";
+import type { BossEnv, BossMechanic, MechBody, MechHost } from "./bosses/BossMechanic";
+import { createMechanic } from "./bosses/Mechanics";
 
 /** 外部目标的注册方（MonsterManager 满足） */
 export interface BossTargetHost {
@@ -112,6 +122,9 @@ class SafeMarkers {
 
     hideAll() { for (const n of this.nodes) n.active = false; }
 
+    /** 收起第 i 个（5.9，首领机制的标记）；没建过时什么都不做 */
+    hide(i: number) { const n = this.nodes[i]; if (n) n.active = false; }
+
     destroy() {
         for (const n of this.nodes) n.destroy(true);
         this.nodes.length = 0;
@@ -130,6 +143,16 @@ interface Minion {
     /** 自爆：引爆计时（秒）；< 0 = 还没开始引爆 */
     fuse: number;
     tele: Telegraph | null;
+}
+
+/** 一个镜像（5.9 镜中客） */
+interface Decoy {
+    m: Monster | null;
+    /** 注销箭的目标；隐藏（灵视下）时为 null，箭穿过去、自动瞄准不选它 */
+    unregister: (() => void) | null;
+    /** 被打中时的回调和命中反馈（放镜像时建一次，隐藏后重新注册时复用） */
+    onHit: (() => void) | null;
+    reactor: HitReactor | null;
 }
 
 /** 一个巢穴的首领战 */
@@ -153,12 +176,21 @@ class Encounter {
     safeCount = 0;
     readonly minions: Minion[] = [];
     readonly zones = new FireZones<Telegraph>();
+    /** 首领机制（5.9）；3.6 的首领为 null */
+    mech: BossMechanic | null = null;
+    /** 给机制的操作（有机制时才建） */
+    host: MechHost | null = null;
+    /** 镜像槽位（5.9，预分配） */
+    readonly decoys: Decoy[] = [];
+    /** 本体离地高度（米，5.9 雷翼苍鹏；本体的 airY 读它） */
+    air = 0;
 
     constructor(readonly lair: BossLairInfo, readonly def: BossDef) {
         this.stats = bossStats(def);
         this.atkStats = { ...this.stats };
         this.brain = new BossBrain(def, this.stats.maxHp);
         for (let i = 0; i < BOSS_MINION_MAX; i++) this.minions.push({ m: null, skill: null, stats: null, unregister: null, fuse: -1, tele: null });
+        for (let i = 0; i < BOSS_DECOY_MAX; i++) this.decoys.push({ m: null, unregister: null, onHit: null, reactor: null });
     }
 
     /** 活着的召唤物数 */
@@ -176,6 +208,8 @@ export class BossController {
     onDrop: BossDropHandler | null = null;
     /** 阶段切换（无敌开始）时调用：phase 是新阶段 0~2。组装根可以接演出（镜头、提示） */
     onPhase: ((bossId: string, phase: number) => void) | null = null;
+    /** 首领机制用的外部能力（5.9，组装根注入：定身、灵视、天气、冻湖、藤蔓墙，见 docs/进度/5.9.md）。不注入时对应效果不发生 */
+    bossEnv: BossEnv = {};
 
     readonly records: BossRecords;
     private encounters: Encounter[] = [];
@@ -201,6 +235,7 @@ export class BossController {
     private ticking: Encounter | null = null;
     private readonly usable = (s: BossSkillDef): boolean => {
         const e = this.ticking;
+        if (e && e.mech && !e.mech.usable(s, e.host!)) return false;
         if (!e || s.kind !== "summon") return true;
         return e.minionCount + (s.count ?? 0) <= BOSS_MINION_MAX;
     };
@@ -221,6 +256,10 @@ export class BossController {
             if (this.encounters.some(e => e.def.id === def.id)) { console.warn(`[Boss] 首领 "${def.id}" 有多个巢穴，只用第一个`); continue; }
             const e = new Encounter(lair, def);
             e.zones.onRemove = z => { if (z.visual) z.visual.release(); };
+            // 首领机制（5.9）：随机序列每个首领一条（SEED + BOSS_MECH_SALT，stream = 首领 id 的哈希）
+            const rng = new SeededRng(SEED + BOSS_MECH_SALT, bossKey(def.id));
+            e.mech = createMechanic(def, () => rng.next());
+            if (e.mech) e.host = this.makeHost(e);
             this.encounters.push(e);
             for (const id of Object.keys(def.skills)) {
                 const s = def.skills[id];
@@ -281,6 +320,7 @@ export class BossController {
         this.driveBody(e, dt, p);
         if (b.fighting) {
             this.driveSkills(e, dt, p);
+            if (e.mech) { e.mech.update(dt, e.host!); this.driveDecoys(e, dt, p); }
             this.driveMinions(e, dt, p);
             const mul = e.zones.update(dt, p.x, p.z);
             if (mul > 0) this.hit(e, mul, e.body ? e.body.pos : p);
@@ -338,6 +378,9 @@ export class BossController {
                 break;
             case "summon":
                 break;   // 嚎叫（前摇里本体停下），没有伤害区
+            default:
+                if (e.mech) e.mech.startSkill(s, e.host!);   // 5.9 的新技能种类
+                break;
         }
         if (s.skillMul > 0 && this.onWindup) this.onWindup(s.windup);
     }
@@ -372,6 +415,9 @@ export class BossController {
             case "summon":
                 this.summon(e, s);
                 break;
+            default:
+                if (e.mech) e.mech.resolveSkill(s, e.host!);   // 5.9 的新技能种类
+                break;
         }
         this.clearTeles(e);
     }
@@ -387,7 +433,7 @@ export class BossController {
         if (!this.hurtPlayer || this.player.dead) return;
         const a = e.atkStats;
         a.level = stats.level;
-        a.atk = stats.atk * e.brain.enrage;
+        a.atk = stats.atk * e.brain.attackMul;   // 狂暴 × 机制倍数（5.9；3.6 的首领机制倍数为 1，等于 enrage）
         const dmg = calc({ attacker: a, defender: this.defender(), side: "monsterHitsPlayer", rand: Math.random, skillMul }).amount;
         this.hurtPlayer(dmg, from);
     }
@@ -499,6 +545,11 @@ export class BossController {
         e.body = m;
         e.reactor = { flash: sec => m.flash(sec), knockback: () => { } };
         e.unregister = this.host.registerTarget(m, (amount, hit) => this.bodyHurt(e, amount, hit), e.reactor);
+        if (e.mech) {
+            e.air = 0;
+            m.airY = () => e.air > 0 ? groundY(m.pos.x, m.pos.z) + e.air : -Infinity;   // 5.9 雷翼苍鹏离地
+            e.mech.onSpawn(e.host!);
+        }
     }
 
     /** 本体被打中：交给 BossBrain（阶段、无敌、死亡），同步 Monster 的生命，发 monsterHit；打死时结算击杀 */
@@ -520,6 +571,7 @@ export class BossController {
             m.flash(e.brain.invulnLeft);
             if (this.onPhase) this.onPhase(e.def.id, e.brain.phase);
         }
+        if (e.mech && !r.killed) e.mech.onBodyHit(r.dealt, e.host!);
         if (r.killed) this.kill(e, dir);
     }
 
@@ -554,6 +606,8 @@ export class BossController {
         e.safeCount = 0;
         e.zones.clear();
         for (const s of e.minions) this.releaseMinion(s, false);
+        if (e.mech) e.mech.reset(e.host!);
+        for (let i = 0; i < e.decoys.length; i++) this.removeDecoy(e, i, false);
         if (e.closed) {
             e.closed = false;
             if (this.onLair) this.onLair(e.def.id, false, e.lair);
@@ -566,6 +620,113 @@ export class BossController {
         e.body = null;
         e.unregister = null;
         e.reactor = null;
+    }
+
+    // ---------------- 首领机制（5.9） ----------------
+
+    /** 给机制的操作（每个有机制的巢穴建一次，闭包只在这里建） */
+    private makeHost(e: Encounter): MechHost {
+        const self = this;
+        const body: MechBody = {
+            get pos() { return e.body ? e.body.pos : e.lair; },
+            hold() { if (e.body) e.body.brain.stagger(BOSS_HOLD); },
+            place(x: number, z: number, snap: boolean) {
+                const m = e.body;
+                if (!m) return;
+                let tx = x, tz = z;
+                if (snap) {
+                    const w = self.walkableNear(x, z);
+                    if (!w) return;
+                    tx = w.x; tz = w.z;
+                }
+                m.cancelPath();
+                m.pos.x = tx; m.pos.z = tz;
+                m.syncNode();
+            },
+            setAir(h: number) { e.air = h > 0 ? h : 0; },
+            setVisible(v: boolean) { if (e.body && e.body.node.active !== v) e.body.node.active = v; },
+            addAbilities(mask: number) { if (e.body) e.body.mods.abilities |= mask; },
+        };
+        return {
+            lair: e.lair,
+            player: this.player.pos,
+            brain: e.brain,
+            get body() { return e.body ? body : null; },
+            get env() { return self.bossEnv; },
+            skillTele(x: number, z: number, r: number) {
+                const t = self.telegraphs.show(x, z, r);
+                if (!t) return;
+                const i = e.teles.indexOf(null);
+                if (i >= 0) e.teles[i] = t; else e.teles.push(t);
+            },
+            tele: (x, z, r) => this.telegraphs.show(x, z, r),
+            marker: (i, x, z, r) => this.safeMarkers.show(BOSS_MARKER_BASE + i, x, z, r),
+            hideMarker: i => this.safeMarkers.hide(BOSS_MARKER_BASE + i),
+            hitPlayer: (mul, from) => this.hit(e, mul, from),
+            hurtBody: amount => this.bodyHurt(e, amount),
+            spawnDecoy: (i, x, z) => this.spawnDecoy(e, i, x, z),
+            removeDecoy: (i, shatter) => this.removeDecoy(e, i, shatter),
+            decoyPos: i => { const d = e.decoys[i]; return d && d.m ? d.m.pos : null; },
+            setDecoyVisible: (i, v) => this.setDecoyVisible(e, i, v),
+        };
+    }
+
+    /** 放第 i 个镜像：本体的外观和属性，注册成箭的目标，被打转给机制（不扣血、不发事件） */
+    private spawnDecoy(e: Encounter, i: number, x: number, z: number): boolean {
+        const d = e.decoys[i];
+        if (!d || !e.body) return false;
+        this.removeDecoy(e, i, false);
+        const pos = this.walkableNear(x, z);
+        if (!pos) return false;
+        const m = this.newMonster("boss_" + e.def.id, e.def.body, pos, e.lair, e.stats, BOSS_WANDER_RADIUS);
+        m.hp = e.brain.hp;
+        d.m = m;
+        d.reactor = { flash: sec => m.flash(sec), knockback: () => { } };
+        d.onHit = () => { if (e.mech && d.m === m) e.mech.onDecoyHit(i, e.host!); };
+        d.unregister = this.host.registerTarget(m, d.onHit, d.reactor);
+        return true;
+    }
+
+    /**
+     * 显示或隐藏第 i 个镜像（灵视下看不见镜像）。隐藏时同时注销箭的目标（箭穿过去、自动瞄准不选它，
+     * 否则灵视下自动瞄准会锁到看不见的镜像上吃反伤），显示时重新注册。只在切换时注册、注销
+     */
+    private setDecoyVisible(e: Encounter, i: number, v: boolean) {
+        const d = e.decoys[i];
+        if (!d || !d.m || d.m.dead) return;
+        if (d.m.node.active !== v) d.m.node.active = v;
+        if (v && !d.unregister && d.onHit) d.unregister = this.host.registerTarget(d.m, d.onHit, d.reactor ?? undefined);
+        else if (!v && d.unregister) { d.unregister(); d.unregister = null; }
+    }
+
+    /** 收起第 i 个镜像；shatter = 播死亡动画（碎掉）后回收 */
+    private removeDecoy(e: Encounter, i: number, shatter: boolean) {
+        const d = e.decoys[i];
+        if (!d || !d.m) return;
+        const m = d.m;
+        if (shatter) {
+            if (!m.node.active) m.node.active = true;
+            m.die(null);
+            this.dying.push({ m, unregister: d.unregister });
+        } else {
+            this.recycle(m, d.unregister);
+        }
+        d.m = null;
+        d.unregister = null;
+        d.onHit = null;
+        d.reactor = null;
+    }
+
+    /** 镜像：和本体一样追击、普通扑咬（咬中时交给机制按 biteMul 结算） */
+    private driveDecoys(e: Encounter, dt: number, p: Vec2) {
+        for (let i = 0; i < e.decoys.length; i++) {
+            const m = e.decoys[i].m;
+            if (!m) continue;
+            const dist = Math.hypot(p.x - m.pos.x, p.z - m.pos.z);
+            const act = m.update(dt, p, dist, this.paths, true, this.nav.walkableWorld(p.x, p.z));
+            if (m.windupStarted && this.onWindup) this.onWindup(m.brain.windupTime);
+            if (act === "biteHit" && e.mech) e.mech.onDecoyBite(i, e.host!);
+        }
     }
 
     // ---------------- 工具 ----------------
@@ -619,7 +780,7 @@ export class BossController {
             const b = e.brain;
             parts.push(`${e.def.name}：${e.body ? b.state : "未生成"}` +
                 (b.fighting ? ` 阶段 ${b.phase + 1} 生命 ${Math.ceil(b.hp)}/${b.maxHp} 战斗 ${Math.floor(b.fightTime)}s 狂暴 ×${b.enrage.toFixed(1)}` +
-                    ` 召唤 ${e.minionCount} 火区 ${e.zones.count}` : ""));
+                    ` 召唤 ${e.minionCount} 火区 ${e.zones.count}` + (e.mech ? ` ${e.mech.describe()}${b.immune ? " 无敌" : ""}` : "") : ""));
         }
         return `${parts.join("；")} 预警圈 ${this.telegraphs.describe()} 记录 ${this.records.describe()}`;
     }

@@ -426,9 +426,16 @@ test("Q 键：无 → 风 → 火 → 无；跳过未解锁的元素", () => {
     assert.equal(nextElement("fire", fireOnly), "none");
     const none = new Set<string>();
     assert.equal(nextElement("none", none), "none");
-    assert.equal(nextElement("ice", all), "none", "不在顺序里的从头找");
+    assert.equal(nextElement("earth", all), "none", "不在顺序里的从头找");
+    assert.equal(nextElement("bogus", new Set(["bogus"])), "none", "没有数据的元素即使在集合里也跳过");
+    // 冰、雷（5.9 首杀解锁，批次 C 接线进循环）
     const iceListed = new Set(["ice"]);
-    assert.equal(nextElement("none", iceListed), "none", "没有数据的元素即使在集合里也跳过");
+    assert.equal(nextElement("none", iceListed), "ice", "冰解锁后进 Q 键循环");
+    const four = new Set(["wind", "fire", "ice", "thunder"]);
+    assert.equal(nextElement("fire", four), "ice");
+    assert.equal(nextElement("ice", four), "thunder");
+    assert.equal(nextElement("thunder", four), "none");
+    assert.equal(nextElement("fire", all), "none", "冰、雷没解锁时火之后回到无");
 });
 
 test("PlayerCombat.cycleElement / refreshElement：按 unlocked 跳过，收回时退回无元素", async () => {
