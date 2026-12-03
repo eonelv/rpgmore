@@ -8,9 +8,15 @@ import { MAX_REALM } from "../../../../data/Balance";
 import { MAX_TRACKED } from "../../../../data/Quests";
 import { NO_ELEMENT, elementDef, elementUsable } from "../../../../data/Elements";
 import { TOUCH_BUTTONS, TOP_RIGHT_BUTTONS } from "../../../../data/Input";
+import { ULTIMATE_SLOT_LEVEL } from "../../../../data/Ultimates";
 import {
-    HUD_ELEMENTS, SKILL_ICONS, WHEEL_ACTIONS, WHEEL_ICONS, bigMapRect, cooldownFraction, cooldownLabel, cooldownLabelKey, hpFraction, keyLabel,
+    HUD_ELEMENTS, UltButtonState, WHEEL_ACTIONS, WHEEL_ICONS, bigMapRect, cooldownFraction, cooldownLabel, cooldownLabelKey, hpFraction, iconIsPath,
+    keyLabel, skillIconKey, ultButtonState, ultimateIconKey, wheelVisible,
 } from "../../../../ui/HudData";
+import {
+    LOCO_HINT, STAMINA_RING_COLOR, STAMINA_RING_LOW_COLOR, StaminaRingFade, locoHintKind, locoHintRect, staminaRingFraction, staminaRingLow,
+    staminaRingPos, staminaRingWanted,
+} from "../../../../ui/HudLoco";
 import {
     HudCircle, HudRect, closeMapRect, minimapRect, pcMenuLayout, pcWheelLayout, placeRect, portraitRect, rectsOverlap, ringRect, statusLayout, weatherRect,
 } from "../../../../ui/HudLayout";
@@ -31,6 +37,12 @@ interface Wheel {
     hi: fgui.GObject;
     keyBg: fgui.GObject;
     key: fgui.GTextField;
+    /** 大招能量满时的发光圈（5.17） */
+    glow: fgui.GObject;
+    /** 布局给的显隐（不在这个布局里、被大地图盖住时为 false）；实际显示还要看 wheelVisible（灵视键获得后才出现） */
+    laid: boolean;
+    shownVisible: boolean;
+    shownGlow: boolean;
     /** 当前圆（舞台像素）；null = 这个布局里没有它（隐藏） */
     place: HudCircle | null;
     /** 上次显示的状态（变了才改） */
@@ -49,6 +61,8 @@ interface Wheel {
  * - 电脑：小地图左边一列按钮（地图、背包、角色、说明），右下技能盘（攻击、技 1~3、翻滚、喝药、坐骑、元素点），点了 = 按快捷键
  * - 手机：按钮的手指判定还在 ui/TouchControls（摇杆、按住、多指），这里只按同样的圆画出来，不接点击
  * - 任务栏：标题（点击折叠）、任务条（QuestRender）、当前建议行（点击打开说明面板）。状态在 ui/HudModel
+ * - 5.17：大招键（能量遮罩、满了发光、10 级前上锁）、灵视键（获得后出现、开着金圈）、游泳攀爬滑翔时头顶的灵息圈、
+ *   滑翔攀爬的操作提示（ui/HudLoco）；数据从 HudHost.deps 的可选字段读，没注入时不显示
  *
  * 位置全部按舞台大小在代码里摆（ui/HudLayout、ui/QuestTracker 的纯函数），组件铺满舞台、自身不挡点击。
  * 数据从 HudHost.deps 读，每帧 update 只在显示内容变化时改文字和图片。
@@ -64,8 +78,10 @@ export class MainHudUI extends CoreUI {
     private static readonly MENU_ICONS: Readonly<Record<string, string>> = { bag: "bag", help: "quest" };
     private static readonly MENU_NAMES: Readonly<Record<string, string>> = { bag: "btnBag", help: "btnHelp" };
     private static readonly WHEEL_IDS: readonly string[] = [
-        "attack", "skill1", "skill2", "skill3", "dodge", "potion", "mount", "chop", "bag", "element",
+        "attack", "skill1", "skill2", "skill3", "dodge", "potion", "mount", "chop", "bag", "element", "ultimate", "spirit",
     ];
+    /** 大招能量满时状态区能量条的颜色（平时是图本身的颜色） */
+    private static readonly ULT_FULL_COLOR = "#ffe9a8";
 
     private _root: fgui.GComponent;
     private _status: fgui.GComponent;
@@ -102,6 +118,15 @@ export class MainHudUI extends CoreUI {
     /** 元素点上次显示的状态（能用、选中） */
     private _pipShown: string[] = [];
 
+    private _ringBg: fgui.GObject;
+    private _staminaRing: fgui.GImage;
+    private _locoHint: fgui.GTextField;
+    private _locoHintBg: fgui.GObject;
+    private _ringFade = new StaminaRingFade();
+    /** 灵息圈位置的计算结果（复用，不每帧 new） */
+    private _ringPos = { x: 0, y: 0 };
+    private _head = { x: 0, y: 0 };
+    private _ultState: UltButtonState = { style: 2, mask: 0, full: false };
     private _ghost = new GhostBar();
     private _spiritFade = new FullFade();
     private _lastMaxHp = NaN;
@@ -162,6 +187,14 @@ export class MainHudUI extends CoreUI {
         for (const id of MainHudUI.WHEEL_IDS) {
             this._wheels.push(this.bindWheel(id, ui.getChild("w_" + id).asButton));
         }
+        this._ringBg = ui.getChild("staminaRingBg");
+        this._staminaRing = ui.getChild("staminaRing").asImage;
+        this._staminaRing.fillMethod = fgui.FillMethod.Radial360;
+        this._staminaRing.fillOrigin = fgui.FillOrigin.Top;
+        this._staminaRing.fillClockwise = true;
+        this._locoHint = ui.getChild("locoHint").asTextField;
+        this._locoHintBg = ui.getChild("locoHintBg");
+        this._ringFade = new StaminaRingFade();
         for (let i = 0; i < 3; i++) {
             const p = ui.getChild("elem" + i).asButton;
             p.data = i;
@@ -228,6 +261,7 @@ export class MainHudUI extends CoreUI {
         }
         this.updateStatus(dt);
         this.updateWheels();
+        this.updateLoco(dt);
         this.updateDistances();
         this.setText(this._place, "place", this._bigMap ? UIString.HUD_CLOSE_MAP : deps.place());
         this.setText(this._weather, "weather", deps.weather());
@@ -293,6 +327,12 @@ export class MainHudUI extends CoreUI {
         this._spiritFill.fillAmount = st.max > 0 ? st.value / st.max : 0;
         const e = d.energy;
         this._ultFill.fillAmount = e.max > 0 ? e.value / e.max : 0;
+        // 5.17：能量满了能量条变亮（大招键同时发光）
+        const ultFull = e.max > 0 && e.value >= e.max;
+        if (this._shown.ultFull !== ultFull) {
+            this._shown.ultFull = ultFull;
+            this._ultFill.color = ultFull ? MainHudUI.ULT_FULL_COLOR : "#ffffff";
+        }
         const g = d.progress;
         const xf = xpFraction(g, MAX_REALM);
         this._expFill.fillAmount = xf;
@@ -321,7 +361,8 @@ export class MainHudUI extends CoreUI {
         return {
             id, btn, style: btn.getController("style"), icon: btn.getChild("icon").asLoader, cd, cdText: btn.getChild("cdText").asTextField,
             lvReq: btn.getChild("lvReq").asTextField, caption: btn.getChild("caption").asTextField, hi: btn.getChild("hi"),
-            keyBg: btn.getChild("keyBg"), key: btn.getChild("title").asTextField, place: null,
+            keyBg: btn.getChild("keyBg"), key: btn.getChild("title").asTextField, place: null, glow: btn.getChild("glow"),
+            laid: false, shownVisible: false, shownGlow: false,
             shownStyle: -1, shownStep: -1, shownLabel: -1, shownCaption: "", shownIcon: "",
         };
     }
@@ -329,8 +370,19 @@ export class MainHudUI extends CoreUI {
     private updateWheels(): void {
         const d = HudHost.deps;
         const touch = d.model.touch;
+        const spiritOwned = !!d.spiritSight && d.spiritSight.owned();
         for (const w of this._wheels) {
             if (!w.place) {
+                continue;
+            }
+            // 灵视键获得灵视后才出现（5.17）：显隐变了才改，同时告诉 HudModel（电脑上点那个位置不算点按钮）
+            const vis = w.laid && wheelVisible(w.id, spiritOwned);
+            if (w.shownVisible !== vis) {
+                w.shownVisible = vis;
+                w.btn.visible = vis;
+                d.model.setWheelHidden(w.id, !wheelVisible(w.id, spiritOwned));
+            }
+            if (!vis) {
                 continue;
             }
             const slot = w.id.indexOf("skill") === 0 ? Number(w.id.slice(5)) - 1 : -1;
@@ -338,6 +390,21 @@ export class MainHudUI extends CoreUI {
             let iconKey = WHEEL_ICONS[w.id] || "";
             let step = 0;
             let label = 0;
+            let glow = false;
+            if (w.id === "ultimate") {
+                // 大招键：遮罩盖住没充满的部分，满了金圈发光；大招槽没开时上锁写开放等级（没注入时按没开处理）
+                const st = d.ultimate ? ultButtonState(d.ultimate, this._ultState) : null;
+                style = st ? st.style : 2;
+                step = st ? Math.ceil(st.mask * MainHudUI.MASK_STEPS) : 0;
+                glow = !!st && st.full;
+                iconKey = style === 2 ? "lock" : ultimateIconKey(d.ultimate ? d.ultimate.id : null);
+                if (w.shownStyle !== style) {
+                    w.lvReq.text = style === 2 ? UIString.fmt(UIString.HUD_LV_REQ, ULTIMATE_SLOT_LEVEL) : "";
+                }
+            } else if (w.id === "spirit") {
+                // 灵视键：开着时金圈
+                style = d.spiritSight && d.spiritSight.active ? 0 : 1;
+            }
             if (w.id === "element") {
                 // 元素键（只有手机有）：图标是当前元素，"无"时空着
                 const el = d.element();
@@ -348,7 +415,7 @@ export class MainHudUI extends CoreUI {
                 const open = sk.slotUnlocked(slot);
                 const sid = d.skillId(slot);
                 style = open ? 1 : 2;
-                iconKey = open ? (sid ? SKILL_ICONS[sid] || "" : "") : "lock";
+                iconKey = open ? skillIconKey(sid) : "lock";
                 const left = open ? sk.cooldownLeft(slot) : 0;
                 step = Math.ceil(cooldownFraction(left, sk.cooldownTotal(slot)) * MainHudUI.MASK_STEPS);
                 label = cooldownLabelKey(left);
@@ -362,7 +429,12 @@ export class MainHudUI extends CoreUI {
             }
             if (w.shownIcon !== iconKey) {
                 w.shownIcon = iconKey;
-                w.icon.url = iconKey ? UIConst.hudIcon(iconKey) : "";
+                // 5.6a 的新技能、大招用素材图（gen/icons/skill/），路径直接给 GLoader
+                w.icon.url = !iconKey ? "" : iconIsPath(iconKey) ? iconKey : UIConst.hudIcon(iconKey);
+            }
+            if (w.shownGlow !== glow) {
+                w.shownGlow = glow;
+                w.glow.visible = glow;
             }
             if (w.shownStep !== step) {
                 w.shownStep = step;
@@ -410,6 +482,62 @@ export class MainHudUI extends CoreUI {
         }
         const def = TOUCH_BUTTONS.find(b => b.id === id) || TOP_RIGHT_BUTTONS.find(b => b.id === id);
         return HudHost.label(id) || (def ? def.label : "");
+    }
+
+    // ── 灵息圈、操作提示（5.17） ──
+
+    private updateLoco(dt: number): void {
+        const d = HudHost.deps;
+        const loco = d.loco;
+        const st = d.player.stamina;
+        // 灵息圈：游泳、攀爬、滑翔时在头顶，离开后淡出；大地图开着时不画
+        const a = loco && !this._bigMap ? this._ringFade.update(dt, staminaRingWanted(loco.locomotion)) : 0;
+        if (this._shown.ringAlpha !== a) {
+            this._shown.ringAlpha = a;
+            this._ringBg.visible = this._staminaRing.visible = a > 0;
+            this._ringBg.alpha = this._staminaRing.alpha = a;
+        }
+        if (a > 0) {
+            const head = d.headScreen && d.headScreen(this._head) ? this._head : null;
+            const p = staminaRingPos(this._W, this._H, head, this._ringPos);
+            if (this._shown.ringX !== p.x || this._shown.ringY !== p.y) {
+                this._shown.ringX = p.x;
+                this._shown.ringY = p.y;
+                this._ringBg.setXY(p.x, p.y);
+                this._staminaRing.setXY(p.x, p.y);
+            }
+            this._staminaRing.fillAmount = staminaRingFraction(st.value, st.max);
+            const low = staminaRingLow(st.value, st.max);
+            if (this._shown.ringLow !== low) {
+                this._shown.ringLow = low;
+                this._staminaRing.color = low ? STAMINA_RING_LOW_COLOR : STAMINA_RING_COLOR;
+            }
+        }
+        // 操作提示：种类变了才换字
+        const kind = loco && !this._bigMap && !d.player.dead ? locoHintKind(loco, st.value, !!d.canGlide && d.canGlide()) : LOCO_HINT.none;
+        if (this._shown.locoKind === kind) {
+            return;
+        }
+        this._shown.locoKind = kind;
+        const on = kind !== LOCO_HINT.none;
+        this._locoHint.visible = this._locoHintBg.visible = on;
+        if (on) {
+            this._locoHint.text = this.locoHintText(kind, d.model.touch);
+        }
+    }
+
+    private locoHintText(kind: number, touch: boolean): string {
+        const key = touch ? UIString.HUD_LOCO_KEY_TOUCH : keyLabel("dodge");
+        switch (kind) {
+            case LOCO_HINT.glideOpen:
+                return UIString.fmt(UIString.HUD_LOCO_GLIDE_OPEN, key);
+            case LOCO_HINT.glideClose:
+                return UIString.fmt(UIString.HUD_LOCO_GLIDE_CLOSE, key);
+            case LOCO_HINT.climb:
+                return UIString.fmt(UIString.HUD_LOCO_CLIMB, key);
+            default:
+                return UIString.HUD_LOCO_CLIMB_TIRED;
+        }
     }
 
     // ── 任务栏 ──
@@ -528,6 +656,7 @@ export class MainHudUI extends CoreUI {
             const c = circles.find(x => x.id === w.id);
             w.place = c ? { id: c.id, x: c.x, y: c.y, r: c.r } : null;
             if (!c) {
+                w.laid = false;
                 w.btn.visible = false;
                 continue;
             }
@@ -536,7 +665,12 @@ export class MainHudUI extends CoreUI {
             // WheelBtn 的 downEffect = scale，FGUI 会把轴心设到中心（不当锚点）：缩放绕中心，左上角往外多出 pivot × 80 × (1 − k)。
             // 按轴心算，按钮中心才落在 c 上（以前按左上角算，攻击键 k ≈ 2 时画面比命中圆偏左上约 40 像素）
             w.btn.setXY(c.x - 40 * k - w.btn.pivotX * 80 * (1 - k), c.y - 40 * k - w.btn.pivotY * 80 * (1 - k));
-            w.btn.visible = !hide({ x: c.x - c.r, y: c.y - c.r, w: c.r * 2, h: c.r * 2 });
+            w.laid = !hide({ x: c.x - c.r, y: c.y - c.r, w: c.r * 2, h: c.r * 2 });
+            // 真正的显隐在 updateWheels 里按 wheelVisible 定（灵视键获得前藏着）
+            const shown = wheelVisible(w.id, !!d.spiritSight && d.spiritSight.owned());
+            w.btn.visible = w.laid && shown;
+            w.shownVisible = w.btn.visible;
+            d.model.setWheelHidden(w.id, !shown);
             w.btn.touchable = !touch;
             const action = WHEEL_ACTIONS[w.id];
             const key = touch || !action ? "" : keyLabel(w.id === "attack" ? "attack" : action);
@@ -556,6 +690,13 @@ export class MainHudUI extends CoreUI {
             w.shownStyle = -1;
             w.shownCaption = "\u0000";
         }
+        // 操作提示条（5.17）：新手引导操作提示的上方
+        const lh = locoHintRect(W, H, touch, d.model.inset);
+        this._locoHintBg.setXY(lh.x, lh.y);
+        this._locoHintBg.setSize(lh.w, lh.h);
+        this._locoHint.setXY(lh.x, lh.y);
+        this._locoHint.setSize(lh.w, lh.h);
+        this._shown.locoKind = -1;
         for (let i = 0; i < this._pips.length; i++) {
             const p = this._pips[i];
             const c = touch ? null : circles.find(x => x.id === "elem" + i);

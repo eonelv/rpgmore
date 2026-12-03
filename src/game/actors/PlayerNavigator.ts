@@ -16,6 +16,12 @@ export class PlayerNavigator {
     /** 目标点上的黄色标记 */
     private marker: Laya.MeshSprite3D;
 
+    /**
+     * 寻路用的能力掩码（5.13，可选）。不注入时用主角自己的 abilities。
+     * 骑乘时组装根注入 mountAbilityMask：灵鹤加游泳位，其他坐骑去掉游泳、攀爬位，不往会下马的地方规划
+     */
+    pathAbilities: (() => number) | null = null;
+
     constructor(scene: Laya.Scene3D, private player: Player, private paths: PathService) {
         this.marker = new Laya.MeshSprite3D(Laya.PrimitiveMesh.createCylinder(0.5, 0.1, 12));
         const mm = new Laya.BlinnPhongMaterial();
@@ -66,6 +72,8 @@ export class PlayerNavigator {
             p.path = r.ok ? r.points : [];
             p.partial = r.ok && r.partial;
             if (!r.ok) { p.finalTarget = null; this.marker.active = false; }
-        }, p.abilities ? p.abilities() : 0);   // 主角的能力（游泳、攀爬…）现读，读档后不用刷新
+        // 主角的能力（游泳、攀爬…）现读，读档后不用刷新。
+        // 5.13：pathAbilities 有注入时用它（骑乘时按坐骑寻路：灵鹤加游泳位，其他坐骑去掉会下马的地方）
+        }, this.pathAbilities ? this.pathAbilities() : (p.abilities ? p.abilities() : 0));
     }
 }

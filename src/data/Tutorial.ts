@@ -9,7 +9,9 @@
  * 触发规则和"只出一次"在 game/quest/Tutorial（TutorialManager）；这里只放数据，不依赖 Laya（实现计划 §2.1）。
  *
  * 3.10 只放 #110 ② 列的项；阶段 4 补上天气（4.2）、钓鱼（4.4）、宝箱、草药、家园、驯马、召唤坐骑（4.11）。
- * 铁匠送弓、风车吊篮、小溪地形、§4 的大多数机制仍然不放。
+ * 阶段 5（任务 5.16，设计 21 §4、05 §5.4）补上：游泳、攀爬、滑翔、灵视、冰箭、雷箭、第一次元素反应、
+ * 第一次获得天赋点、大招能量满、获得符文、装备符文、获得能力时的演示横幅。
+ * 铁匠送弓、风车吊篮、小溪地形、§4 的夜晚、雷暴、环境伤害、强化、稀有素材、观天石仍然不放。
  * 文字按设计 21 §3 的意思写，尽量一行说完。
  */
 import type { TouchButtonId } from "./Input";
@@ -71,11 +73,21 @@ export const TUTORIAL_REVISIT_ABILITY = "wind";
  * - enterHome：进入家园圈（家园开放后；查询 TutorialOptions.atHome）
  * - stableBuilt：马厩建成（4.11；组装根在 Home.onBuilt 的 id 为 stable 时转 notify）
  * - tamed：驯服成功（4.11；组装根在 Taming.onTamed 时转 notify）
+ * - abilityGained：获得一项世界能力（5.16；组装根把 GameEvents 的 abilityGained 转 notify，带上能力 id）。
+ *   游泳、攀爬、滑翔、灵视、冰箭、雷箭各出一条操作提示；演示横幅由 TutorialManager 在同一次获得时另出（不走触发器）
+ * - reaction：第一次触发元素反应（5.16；组装根把 reaction 事件转 notify，带上 kind）
+ * - talentPoint：第一次获得天赋点（5.16；查询 TutorialOptions.talentPoints，组装根接 talentPoints(level, realm)，
+ *   点数从 0 变成大于 0 时出。重置清零后再获得也只出这一次）
+ * - ultimateFull：大招能量第一次满（5.16；查询 TutorialOptions.ultimateFull，组装根接 Ultimate.full。
+ *   没有"能量满"事件，和 lowHp 一样用查询。槽没开（10 级前）时查询应返回 false）
+ * - runeGained：第一次获得符文（5.16；查询 TutorialOptions.runeCount，组装根接 Runes.ownedCount，从 0 变大时出）
+ * - runeEquipped：第一次装备符文（5.16；组装根把 runeEquipped 在 runeId 不为 null 时转 notify）
  */
 export type TutorialTrigger =
     | "newGame" | "idle" | "wolfNear" | "boarNear" | "eliteNear" | "telegraph" | "enterTown" | "nearWaystone"
     | "gearGained" | "levelUp" | "spotSeen" | "placeLit" | "lowHp" | "enterLair" | "revisit" | "death" | "weatherChanged"
-    | "nearWater" | "nearChest" | "nearHerb" | "enterHome" | "stableBuilt" | "tamed";
+    | "nearWater" | "nearChest" | "nearHerb" | "enterHome" | "stableBuilt" | "tamed"
+    | "abilityGained" | "reaction" | "talentPoint" | "ultimateFull" | "runeGained" | "runeEquipped";
 
 /** 提示级别（见文件头） */
 export type TutorialLevel = "intro" | "op" | "major" | "event";
@@ -99,6 +111,11 @@ export interface TutorialDef {
     readonly minLevel?: number;
     /** 触发前玩家已经做过 action 对应的操作（例如狼来之前已经射过箭）：不出，照样记为已触发 */
     readonly skipIfKnown?: boolean;
+    /**
+     * 5.16：这条提示对应的能力 id（abilityGained 用，data/Abilities 的 AbilityId）。
+     * 不填 = 任何能力都出
+     */
+    readonly ability?: string;
 }
 
 /** 提示表（顺序 = 同一次检查里多条同时满足时的先后） */
@@ -175,11 +192,66 @@ export const TUTORIALS: readonly TutorialDef[] = [
     { id: "weather", trigger: "weatherChanged", level: "event",
         pc: "天气变了：天气会改变元素伤害，例如下雨时火伤降低、雷伤提高；聚落里的观天石能看接下来的天气",
         touch: "天气变了：天气会改变元素伤害，例如下雨时火伤降低、雷伤提高；聚落里的观天石能看接下来的天气", button: null, action: null },
+
+    // 阶段 5 的提示不放在这张表里：fishing.test.ts 锁死了"weather 是最后一项"。
+    // 5.16 的 13 条在下面的 TUTORIALS_5，game/quest/Tutorial 把两张表拼起来用。
 ];
 
-/** 按 id 查提示；没有返回 undefined */
+/**
+ * 阶段 5 的提示（任务 5.16，设计 21 §4、05 §5.4）。单独一张表：
+ * fishing.test.ts 断言 TUTORIALS 的最后一项是 weather，4.11 的覆盖清单也按那张表的 id 锁死，
+ * 所以新项不加进 TUTORIALS。顺序 = 同一次检查里多条同时满足时的先后。
+ */
+export const TUTORIALS_5: readonly TutorialDef[] = [
+    // 获得游泳（明月湖，渔夫"湖底的网"）：灵息条说明（设计 21 §4"获得游泳"）
+    { id: "swim", trigger: "abilityGained", level: "op", ability: "swim",
+        pc: "获得游泳：游进深水会消耗灵息，左上角的灵息条见底就会溺水，游回岸边恢复",
+        touch: "获得游泳：游进深水会消耗灵息，左上角的灵息条见底就会溺水，游回岸边恢复", button: null, action: "move" },
+    // 获得攀爬（迷雾林，古藤之母首杀）：对着陡坡持续往上推（设计 05 §4.2"持续推 0.3 秒开始"）
+    { id: "climb", trigger: "abilityGained", level: "op", ability: "climb",
+        pc: "获得攀爬：对着陡坡按住前进键往上爬，空格蹬墙跳开；攀爬消耗灵息，雨天耗得更快",
+        touch: "获得攀爬：对着陡坡推摇杆往上爬，点翻滚蹬墙跳开；攀爬消耗灵息，雨天耗得更快", button: null, action: "move" },
+    // 获得滑翔（苍龙岭，摘星峰老人）：离地 6 米以上按住空格展开（设计 05 §4.3；空格在空中不再是翻滚，见 5.1 集成说明）
+    { id: "glide", trigger: "abilityGained", level: "op", ability: "glide",
+        pc: "获得滑翔：从高处跳下，离地 6 米以上按住空格展开翅膀，松开落下；滑翔消耗灵息",
+        touch: "获得滑翔：从高处跳下，离地 6 米以上按住翻滚展开翅膀，松开落下；滑翔消耗灵息", button: "dodge", action: "dodge" },
+    // 获得灵视（栖霞谷，镜中客首杀）：V 键开关（设计 19 §2.1）。手机高亮灵视键（5.17 已进触屏按钮表）
+    { id: "spirit", trigger: "abilityGained", level: "op", ability: "spiritSight",
+        pc: "获得灵视：按 V 开关。开着时能看见灵桥、灵门和藏起来的东西，每秒消耗灵息",
+        touch: "获得灵视：点灵视键开关。开着时能看见灵桥、灵门和藏起来的东西，每秒消耗灵息", button: "spirit", action: "spiritSight" },
+    // 冰箭、雷箭（寒潭蛟、雷翼苍鹏首杀）：和风箭的 element 提示同一条操作（Q 切换）
+    { id: "iceArrow", trigger: "abilityGained", level: "op", ability: "ice",
+        pc: "获得冰箭：按 Q 切换过去，射水面能冻成冰面走过去，叠满冰层会冻结敌人",
+        touch: "获得冰箭：点元素键切换过去，射水面能冻成冰面走过去，叠满冰层会冻结敌人", button: "element", action: "element" },
+    { id: "thunderArrow", trigger: "abilityGained", level: "op", ability: "thunder",
+        pc: "获得雷箭：按 Q 切换过去，能弹射到附近的敌人，射水面会导电",
+        touch: "获得雷箭：点元素键切换过去，能弹射到附近的敌人，射水面会导电", button: "element", action: "element" },
+    // 第一次元素反应（设计 21 §4"拿到第二种元素后第一次触发反应"：反应名称 + 一句话说明）。
+    // 文字按反应 id 取 REACTION_HINTS；pc / touch 是表里没有的反应的兜底
+    { id: "reaction", trigger: "reaction", level: "event",
+        pc: "触发了元素反应", touch: "触发了元素反应", button: null, action: null },
+    // 第一次获得天赋点（设计 21 §4"天赋面板高亮"；10 级起每级 1 点，data/Talents 的 talentPoints）
+    { id: "talent", trigger: "talentPoint", level: "op",
+        pc: "获得了天赋点：按 T 打开天赋面板，给一个天赋加点",
+        touch: "获得了天赋点：点天赋面板，给一个天赋加点", button: null, action: "talent" },
+    // 大招能量第一次满（设计 21 §4"大招键高亮，能量条说明"；槽 10 级开放，data/Ultimates 的 ULTIMATE_SLOT_LEVEL）。
+    // 手机高亮大招键（5.17 已进触屏按钮表）
+    { id: "ultimate", trigger: "ultimateFull", level: "op",
+        pc: "大招能量满了：按 R 释放。能量靠命中、受击和极限闪避积攒，放完清零",
+        touch: "大招能量满了：点大招键释放。能量靠命中、受击和极限闪避积攒，放完清零", button: "ultimate", action: "ultimate" },
+    // 第一次获得符文、第一次装备符文（设计 04 §3.4：符文装在技能上改变技能效果；面板是 U 键，5.6a / 5.6b）
+    { id: "rune", trigger: "runeGained", level: "event",
+        pc: "获得了符文：按 U 打开技能面板，装到对应的技能上",
+        touch: "获得了符文：点技能面板，装到对应的技能上", button: null, action: null },
+    { id: "runeEquip", trigger: "runeEquipped", level: "event",
+        pc: "符文装上了：这个技能的效果变了，技能图标上能看到",
+        touch: "符文装上了：这个技能的效果变了，技能图标上能看到", button: null, action: null },
+];
+
+/** 按 id 查提示（两张表都查）；没有返回 undefined */
 export function tutorialDef(id: string): TutorialDef | undefined {
     for (const d of TUTORIALS) if (d.id === id) return d;
+    for (const d of TUTORIALS_5) if (d.id === id) return d;
     return undefined;
 }
 
@@ -192,10 +264,65 @@ export const REVISIT_SPOT_NAMES: Readonly<Record<string, string>> = {
 export const REVISIT_SPOT_FALLBACK = "地图上的金色问号";
 
 /**
+ * 第一次元素反应的说明（任务 5.16，设计 21 §4"反应名称 + 一句话说明"）。
+ * key 是 data/Elements 的反应 id；名字从反应表取，这里只放一句话。不在表里的反应只用名字
+ */
+export const REACTION_HINTS: Readonly<Record<string, string>> = {
+    /** 火 + 冰：本次伤害翻倍 */
+    melt: "本次伤害翻倍",
+    /** 火 + 风：移动的火焰旋风 */
+    firestorm: "火借风势卷成旋风，一路烧过去",
+    /** 火 + 雷：爆炸 */
+    detonate: "炸开一大片",
+    /** 冰 + 雷：解冻再补一次伤害 */
+    shatter: "冰块碎开，再补一次伤害",
+    /** 冰 + 风：范围减速 */
+    frostwind: "寒风刮过，周围的敌人都慢了下来",
+    /** 雷 + 风：持续落雷 */
+    thundercloud: "头顶聚起雷云，不停落雷",
+};
+
+/**
+ * 获得能力时的演示横幅文字（任务 5.16，设计 05 §5.4"获得 · 攀爬"）。
+ * key 是 data/Abilities 的能力 id；只放阶段 5 新获得的 6 项（风箭、火箭由 3.10 的 revisit、element 提示，不重复）。
+ * 横幅是重大横幅（5 秒、点击关闭），操作的详细说明在各自的操作提示里
+ */
+export const ABILITY_DEMOS: Readonly<Record<string, string>> = {
+    swim: "获得 · 游泳：游进深水会消耗灵息，见底就会溺水",
+    climb: "获得 · 攀爬：对着陡坡按住前进就能爬上去",
+    glide: "获得 · 滑翔：从高处跳下，按住空格展开翅膀",
+    spiritSight: "获得 · 灵视：按 V 开关，能看见平时看不见的东西",
+    ice: "获得 · 冰箭：射水面冻成冰面，叠满冰层冻结敌人",
+    thunder: "获得 · 雷箭：弹射到附近的敌人，射水面会导电",
+};
+
+/** 会出演示横幅的能力（ABILITY_DEMOS 的 key，给触发判断用） */
+export const ABILITY_DEMO_IDS: readonly string[] = Object.keys(ABILITY_DEMOS);
+
+/**
  * 首杀后的重大横幅文字（设计 21 §3 35:00："有 1 处地方现在可以去了"：风车顶的宝箱）。
  * count = 这项能力让多少个还没到过的锁点变成能去；name = 最近那个的叫法。count ≤ 0 时 null（不出）
  */
 export function revisitText(count: number, name: string): string | null {
     if (!(count > 0)) return null;
     return `有 ${count} 处地方现在可以去了：${count > 1 ? "最近的是" : ""}${name}`;
+}
+
+/**
+ * 第一次元素反应的提示文字（任务 5.16，设计 21 §4）。
+ * name = 反应的显示名（data/Elements 的 ReactionDef.name）；kind 不在 REACTION_HINTS 里时只说名字。
+ * name 为空时 null（不出）
+ */
+export function reactionText(kind: string, name: string): string | null {
+    if (!name) return null;
+    const hint = REACTION_HINTS[kind];
+    return hint ? `${name}：${hint}` : name;
+}
+
+/**
+ * 获得能力时的演示横幅文字（任务 5.16，设计 05 §5.4）。
+ * ability 不在 ABILITY_DEMOS 里时 null（不出：风箭、火箭和还没做演示的能力）
+ */
+export function abilityDemoText(ability: string): string | null {
+    return ABILITY_DEMOS[ability] || null;
 }

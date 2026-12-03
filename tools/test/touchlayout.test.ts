@@ -59,9 +59,9 @@ function check(name: string, W: number, H: number, inset: number) {
     }
 }
 
-test("右上按钮组：只有背包（角色面板改成点头像打开）", () => {
+test("右上按钮组：背包和灵视（5.17；角色面板改成点头像打开）", () => {
     const ids = layoutTouchButtons(1334, 750).filter(p => p.group === "topRight").map(p => p.id).sort();
-    assert.deepEqual(ids, ["bag"]);
+    assert.deepEqual(ids, ["bag", "spirit"]);
 });
 
 for (const [name, W, H] of SCREENS) {

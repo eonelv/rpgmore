@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="760,600" opaque="true">
+  <displayList>
+    <component id="n1_m5d0" name="frame" src="r3ecc2f" fileName="PanelFrame.xml" xy="0,0" pkg="rpgcmn01" size="760,600">
+      <relation target="" sidePair="width-width,height-height"/>
+      <Label title="坐 骑"/>
+    </component>
+    <text id="n2_m5d0" name="stableInfo" xy="28,40" size="704,28" fontSize="15" color="#f1cd5a" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <text id="n3_m5d0" name="hint" xy="28,68" size="704,22" fontSize="12" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="点一只已驯服的坐骑，设为当前坐骑（按 X 召唤的那只）"/>
+    <list id="n4_m5d0" name="mountList" xy="28,98" size="704,440" overflow="scroll" scroll="vertical" scrollBar="hidden" defaultItem="ui://rpgmnt01m5d0001" autoClearItems="true" lineGap="8" selectionMode="none"/>
+    <text id="n5_m5d0" name="status" xy="28,550" size="704,32" fontSize="13" color="#ffb347" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text=""/>
+    <component id="n6_m5d0" name="btnClose" src="r4c9a2a" fileName="BtnClose.xml" xy="726,-14" pkg="rpgcmn01"/>
+  </displayList>
+</component>

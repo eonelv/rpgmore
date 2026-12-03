@@ -208,12 +208,14 @@ test("ride：驯服成功后直接骑上（不走召唤）；没有这只坐骑�
 test("存档：只存拥有的坐骑和毛色；骑乘状态不存；坏档和不认识的 id 丢掉，毛色截到范围", () => {
     const s = mkMount();
     ride(s);
-    assert.deepEqual(s.m.serialize(), { v: 1, owned: { horse: 0 } });
+    // 5.13 存档格式 2 加了当前坐骑 cur（原来断言 { v: 1, owned: { horse: 0 } }），格式 1 仍能读（下一行）
+    assert.deepEqual(s.m.serialize(), { v: 2, owned: { horse: 0 }, cur: "horse" });
     s.m.deserialize({ v: 1, owned: { horse: 9, dragon: 1 } });
     assert.equal(s.m.riding, false);
     assert.equal(s.m.coatOf("horse"), 2);
     assert.deepEqual(s.m.ownedIds, ["horse"]);
-    s.m.deserialize({ v: 2, owned: { horse: 0 } });
+    // 5.13：格式 2 是现在的格式，不认识的格式改用 3（原来用 v: 2）
+    s.m.deserialize({ v: 3, owned: { horse: 0 } });
     assert.equal(s.m.has("horse"), false);
     s.m.deserialize({ v: 1, owned: [] as any });
     assert.equal(s.m.has("horse"), false);

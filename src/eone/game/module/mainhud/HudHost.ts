@@ -1,5 +1,6 @@
 import type { InputAction } from "../../../../core/InputMap";
-import type { SkillBarView } from "../../../../ui/HudData";
+import type { HudSpiritView, HudUltimateView, SkillBarView } from "../../../../ui/HudData";
+import type { HudLocoView } from "../../../../ui/HudLoco";
 import type { HudModel } from "../../../../ui/HudModel";
 import type { HudEnergyView, HudLifeView, HudPlayerView, HudProgressView, HudWalletView } from "../../../../ui/HudViews";
 import type { QuestDistanceSource } from "../../../../ui/QuestTracker";
@@ -33,6 +34,17 @@ export interface HudDeps {
     /** 说明按钮、点当前建议行 */
     onHelp: () => void;
     onAdviceClick: () => void;
+    // ── 5.17（可选：组装根注入之前，对应的东西不显示，见 docs/进度/5.17.md 集成说明） ──
+    /** 大招（能量、当前大招、槽开没开）：大招键的能量遮罩、满了发光、槽没开时上锁 */
+    ultimate?: HudUltimateView | null;
+    /** 灵视（开关、获得没有）：灵视键获得后才出现，开着时金圈 */
+    spiritSight?: HudSpiritView | null;
+    /** 主角的移动状态：游泳、攀爬、滑翔时头顶的灵息圈，滑翔、攀爬的操作提示 */
+    loco?: HudLocoView | null;
+    /** 有没有滑翔能力（空中够高时提示"展开滑翔"） */
+    canGlide?: () => boolean;
+    /** 主角头顶的舞台坐标（写进 out）；在屏幕外或算不出时返回 false。没注入时灵息圈放在屏幕中间偏上 */
+    headScreen?: (out: { x: number; y: number }) => boolean;
 }
 
 /** 界面打开后注册给 HudHost 的每帧刷新 */

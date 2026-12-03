@@ -19,7 +19,7 @@ import {
 import type { EventArea } from "./kit/Toast";
 
 /** 电脑技能盘上可以点的圆（手机的按钮由 ui/TouchControls 判定） */
-const PC_CLICKABLE = ["attack", "skill1", "skill2", "skill3", "dodge", "potion", "mount", "chop", "element"];
+const PC_CLICKABLE = ["attack", "skill1", "skill2", "skill3", "dodge", "potion", "mount", "chop", "element", "ultimate", "spirit"];
 
 export class HudModel {
     /** 提示卡片区变了 */
@@ -37,6 +37,8 @@ export class HudModel {
     private _lastArea = "";
     /** 主界面另外能点的矩形（地名牌、头像），由界面在排版时设 */
     private _taps: readonly HudRect[] = [];
+    /** 现在藏着的技能盘按钮（灵视键获得灵视前，5.17）：点它的位置不算点在按钮上 */
+    private _hiddenWheels: string[] = [];
 
     constructor(private src: QuestTrackerSource, readonly touch: boolean, readonly inset: number, W: number, H: number) {
         this._W = W;
@@ -120,6 +122,16 @@ export class HudModel {
         this._taps = rects;
     }
 
+    /** 技能盘按钮藏起来 / 显示（主界面在显隐变化时调，5.17） */
+    setWheelHidden(id: string, hidden: boolean): void {
+        const i = this._hiddenWheels.indexOf(id);
+        if (hidden && i < 0) {
+            this._hiddenWheels.push(id);
+        } else if (!hidden && i >= 0) {
+            this._hiddenWheels.splice(i, 1);
+        }
+    }
+
     /** 舞台坐标 (x, y) 在主界面能点的东西上 */
     hitTest(x: number, y: number): boolean {
         const r = this.trackerRects();
@@ -138,7 +150,7 @@ export class HudModel {
         }
         for (const c of pcWheelLayout(this._W, this._H, this.inset)) {
             const pip = c.id.indexOf("elem") === 0 && Number(c.id.slice(4)) < HUD_ELEMENTS.length;
-            if (PC_CLICKABLE.indexOf(c.id) < 0 && !pip) {
+            if ((PC_CLICKABLE.indexOf(c.id) < 0 && !pip) || this._hiddenWheels.indexOf(c.id) >= 0) {
                 continue;
             }
             if ((x - c.x) ** 2 + (y - c.y) ** 2 <= c.r * c.r) {

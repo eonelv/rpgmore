@@ -187,12 +187,17 @@ export class UltimateEffects {
         const d = this.dashPlan;
         if (d) {
             this.dashT += dt;
+            // 主角实际冲过的距离（起点到当前位置在冲刺方向上的投影，5.17 / 批次 B 复核建议 8）：
+            // 撞墙提前停下时不再往前推，墙后的怪不受伤
+            const sx = Math.sin(d.heading), sz = Math.cos(d.heading);
+            const pp = h.playerPos;
+            const travelled = Math.max(0, Math.min(d.dist, (pp.x - this.dashFrom.x) * sx + (pp.z - this.dashFrom.z) * sz));
             for (const t of this.snapshot()) {
                 if (t.dead || this.dashHit.has(t.id)) continue;
                 if (!onPhoenixPath(d, this.dashFrom, t.pos.x, t.pos.z)) continue;
-                // 只打主角已经冲过的那一段：目标在起点方向上的投影不超过已经走过的距离
-                const along = (t.pos.x - this.dashFrom.x) * Math.sin(d.heading) + (t.pos.z - this.dashFrom.z) * Math.cos(d.heading);
-                if (along > d.dist * Math.min(1, this.dashT / d.time) + (t.hitRadius ?? 0)) continue;
+                // 只打主角已经冲过的那一段：目标在起点方向上的投影不超过实际走过的距离
+                const along = (t.pos.x - this.dashFrom.x) * sx + (t.pos.z - this.dashFrom.z) * sz;
+                if (along > travelled + (t.hitRadius ?? 0)) continue;
                 this.dashHit.add(t.id);
                 h.hit(t, d.mul, "fire", 0, Math.sin(d.heading), Math.cos(d.heading));
                 if (!t.dead) h.burn(t);

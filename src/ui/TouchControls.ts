@@ -47,8 +47,10 @@ export interface ButtonPlace {
  * @param W 舞台宽 @param H 舞台高 @param _bottomInset 底部留给 DEBUG 面板的高度。面板入口（GM 键）在左下角，右下组不再让它（参数留着，调用方不用改）
  * 右下组：R = 屏幕短边 × BUTTON_R_FRAC，攻击键中心 (W − ATTACK_INSET·R, H − ATTACK_INSET·R)。
  * 右上组：原点 (W − TOP_RIGHT_ANCHOR.right, TOP_RIGHT_ANCHOR.top)，dx、dy、r 同样以 R 为单位
+ * @param extra、extraTop 额外的右下组、右上组按钮（测试用：还没进 data/Input 表的按钮先按同样的规则检查位置，5.17）；运行时不传
  */
-export function layoutTouchButtons(W: number, H: number, _bottomInset = 0): ButtonPlace[] {
+export function layoutTouchButtons(W: number, H: number, _bottomInset = 0, extra: readonly TouchButtonDef[] = [],
+    extraTop: readonly TouchButtonDef[] = []): ButtonPlace[] {
     const R = Math.min(W, H) * BUTTON_R_FRAC;
     const ax = W - R * ATTACK_INSET, ay = H - R * ATTACK_INSET;
     const ox = W - TOP_RIGHT_ANCHOR.right, oy = TOP_RIGHT_ANCHOR.top;
@@ -57,7 +59,9 @@ export function layoutTouchButtons(W: number, H: number, _bottomInset = 0): Butt
         for (const d of defs) out.push({ id: d.id, group, x: cx + d.dx * R, y: cy + d.dy * R, r: d.r * R });
     };
     add(TOUCH_BUTTONS, "attack", ax, ay);
+    if (extra.length > 0) add(extra, "attack", ax, ay);
     add(TOP_RIGHT_BUTTONS, "topRight", ox, oy);
+    if (extraTop.length > 0) add(extraTop, "topRight", ox, oy);
     return out;
 }
 
@@ -79,6 +83,8 @@ const ALL_BUTTONS: readonly TouchButtonDef[] = [...TOUCH_BUTTONS, ...TOP_RIGHT_B
 
 interface Btn {
     id: TouchButton; label: string; x: number; y: number; r: number; view: Laya.Sprite; text: Laya.Text; held: number | null;
+    /** 现在显示（shown 回调的结果，5.17） */
+    on: boolean;
     /** 开关面板的按钮（动作在 PANEL_ACTIONS 里）：suspended 时也响应，用来关面板（2.7b） */
     panelKey: boolean;
     /** 操作提示高亮（3.10，highlight） */
@@ -135,6 +141,11 @@ export class TouchControls {
      * 照常调 onPress，再点一次背包按钮就能关背包；按在面板本体上的不算（竖屏时面板盖住了按钮，点的是面板里的东西）
      */
     panelHit: (x: number, y: number) => boolean = () => false;
+    /**
+     * 按钮现在显示吗（5.17）：不显示的按钮不画、按不到，正按着的立即松开。组装根设成 ui/HudData 的 wheelVisible
+     * （灵视键获得灵视后才出现）。每帧 update 里读
+     */
+    shown: (id: string) => boolean = () => true;
 
     private root = new Laya.Sprite();
     private stickBase = new Laya.Sprite();
@@ -174,7 +185,7 @@ export class TouchControls {
             view.addChild(text);
             view.visible = showButtons;
             this.root.addChild(view);
-            this.buttons.push({ id, label, x: 0, y: 0, r: 0, view, text, held: null, panelKey: PANEL_ACTIONS.indexOf(action) >= 0 });
+            this.buttons.push({ id, label, x: 0, y: 0, r: 0, view, text, held: null, on: true, panelKey: PANEL_ACTIONS.indexOf(action) >= 0 });
         }
         Laya.stage.addChild(this.root);
         this.root.zOrder = UI_Z.touch;   // 1.8：图层顺序见 ui/Layers
@@ -279,12 +290,28 @@ export class TouchControls {
      * @param dt 真实时间（秒）
      */
     update(dt: number) {
+        this.syncShown();
         const holding = this.stickId !== null;
         this.stickIdle = holding ? 0 : this.stickIdle + dt;
         const a = stickAlpha(this.stickAlphaNow, holding, this.stickIdle, dt);
         if (a === this.stickAlphaNow) return;
         this.stickAlphaNow = a;
         this.applyStickAlpha();
+    }
+
+    /** 按 shown 更新按钮显隐：藏起来的按钮不画；正按着的松开（手指记录保留，但 role 改成 cam，抬起时不算点击） */
+    private syncShown() {
+        for (const b of this.buttons) {
+            const on = this.shown(b.id);
+            if (on === b.on) continue;
+            b.on = on;
+            b.view.visible = this.showButtons && on;
+            if (on || b.held === null) continue;
+            const f = this.fingers.get(b.held);
+            if (f) { f.role = "cam"; f.btn = undefined; f.moved = true; }
+            b.held = null;
+            this.drawButton(b);
+        }
     }
 
     /** 摇杆整体的不透明度（测试用） */
@@ -311,7 +338,7 @@ export class TouchControls {
 
     private buttonAt(x: number, y: number): Btn | null {
         for (const b of this.buttons)
-            if ((x - b.x) ** 2 + (y - b.y) ** 2 <= (b.r * 1.15) ** 2) return b;
+            if (b.on && (x - b.x) ** 2 + (y - b.y) ** 2 <= (b.r * 1.15) ** 2) return b;
         return null;
     }
 

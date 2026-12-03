@@ -51,6 +51,11 @@
     <image id="r5fc80d" name="hud_thunder.png" path="/img/" exported="true"/>
     <image id="rf57f8f" name="hud_lock.png" path="/img/" exported="true"/>
     <image id="r009813" name="hud_gold.png" path="/img/" exported="true"/>
+    <image id="r517a01" name="hud_eye.png" path="/img/" exported="true"/>
+    <image id="r517a02" name="stamina_ring.png" path="/img/" exported="true"/>
+    <image id="r517a03" name="stamina_ring_bg.png" path="/img/" exported="true"/>
+    <image id="r517a04" name="hud_star.png" path="/img/" exported="true"/>
+    <image id="r517a05" name="ring_ult.png" path="/img/" exported="true"/>
   </resources>
   <publish/>
 </packageDescription>

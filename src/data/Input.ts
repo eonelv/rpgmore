@@ -11,7 +11,8 @@ import type { InputAction, InputBindings } from "../core/InputMap";
 
 /** 触屏按钮 id：右下角操作区（TOUCH_BUTTONS）和右上角小地图下方（TOP_RIGHT_BUTTONS）两组（位置和外观在 ui/TouchControls） */
 export type TouchButtonId = "attack" | "chop" | "dodge" | "potion" | "bag"
-    | "skill1" | "skill2" | "skill3" | "mount" | "element";
+    | "skill1" | "skill2" | "skill3" | "mount" | "element"
+    | "ultimate" | "spirit";   // 5.17：大招（技能圈左边）、灵视（右上角背包左边）
 
 /** 一个触屏按钮：按下触发的动作、按钮 id、按钮上的文字 */
 export interface TouchButtonDef {
@@ -47,6 +48,8 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     { action: "mount", id: "mount", label: "坐骑", dx: -6.2, dy: 1.13, r: 0.55 },
     { action: "interact", id: "chop", label: "砍树", dx: -4.85, dy: 1.13, r: 0.55 },
     { action: "element", id: "element", label: "元素", dx: -3.5, dy: 1.13, r: 0.55 },
+    // 大招（5.17，设计 19 §2.2）：技能圈左边，比技能键稍大。10 级前显示锁（ui/HudData 的 ultButtonState）
+    { action: "ultimate", id: "ultimate", label: "大招", dx: -3.3, dy: -1.45, r: 0.6 },
 ];
 
 /**
@@ -67,6 +70,8 @@ export const TOP_RIGHT_BUTTONS: readonly TouchButtonDef[] = [
     // 上缘离原点 0.1R（离小地图下边 10 + 0.1R 像素），右缘离舞台右边 10 + 0.1R。
     // 角色面板没有按钮：点左上角头像打开（FGUI 主界面的 portraitHit）
     { action: "bag", id: "bag", label: "背包", dx: -0.65, dy: 0.65, r: 0.55 },
+    // 灵视（5.17）：背包左边，获得灵视后才出现（TouchControls.shown 用 wheelVisible）。交互键旁边放不下，见 docs/进度/5.17.md
+    { action: "spiritSight", id: "spirit", label: "灵视", dx: -2.0, dy: 0.65, r: 0.55 },
 ];
 
 /** 默认键位：InputMap 读取的完整输入表 */
@@ -91,6 +96,7 @@ export const INPUT_BINDINGS: InputBindings = {
         { action: "character", keys: ["C"] },         // 角色面板（2.7a）
         { action: "talent", keys: ["T"] },            // 天赋面板（5.5）
         { action: "skills", keys: ["U"] },            // 换技能、符文面板（5.6a / 5.6b）
+        { action: "mountPanel", keys: ["N"] },        // 坐骑面板（5.13）：选当前坐骑、看马厩容量
         { action: "menu", keys: ["ESCAPE"] },         // 菜单（设计 19 §2.1）。阶段 2 没有菜单：先关最上层的面板（2.7b，计划修订 #92 ②）
         { action: "debugFar", keys: ["G"] },          // DEBUG：去远方 / 去山顶，只有键盘（4.7 去掉了触屏键，位置给坐骑键）
         { action: "debugPeak", keys: ["H"] },

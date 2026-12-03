@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="rpgmnt01">
+  <resources>
+    <component id="m5d0001" name="MountItem.xml" path="/" exported="true"/>
+    <component id="m5d0002" name="MountUI.xml" path="/" exported="true"/>
+  </resources>
+  <publish/>
+</packageDescription>

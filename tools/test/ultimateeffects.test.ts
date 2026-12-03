@@ -105,12 +105,26 @@ test("凤翔：以 backward = false 的冲刺入口冲 30 米 0.6 秒、无敌 0
     const [dx, dz, dist, time, inv] = log.dashes[0];
     near(dx, 0, 1e-12); near(dz, 1, 1e-12);
     assert.deepEqual([dist, time, inv], [30, 0.6, 0.6]);
-    fx.update(0.1);   // 走过 5 米：只打到 a
+    // 假主角跟着冲刺走：每 0.1 秒前进 5 米，最多 30 米（伤害按实际走过的距离判定，5.17）
+    const pos = host.playerPos as { x: number; z: number };
+    pos.z = 5; fx.update(0.1);   // 走过 5 米：只打到 a
     assert.deepEqual(log.hits.map(h => h.id), [1]);
-    for (let i = 0; i < 10; i++) fx.update(0.1);
+    for (let i = 0; i < 10; i++) { pos.z = Math.min(30, pos.z + 5); fx.update(0.1); }
     assert.deepEqual(log.hits.map(h => h.id), [1, 2], "每只一次，路径外和身后不打");
     for (const h of log.hits) { assert.equal(h.mul, 8); assert.equal(h.element, "fire"); }
     assert.deepEqual(log.burns, [1, 2]);
+    assert.equal(fx.busy, false);
+});
+
+test("凤翔：撞墙在 8 米处停下时，按实际走过的距离判定，墙前的怪打到、墙后 20 米的怪不受伤（批次 B 复核建议 8）", () => {
+    const near1 = mk(1, 0, 6), far = mk(2, 0, 20);
+    const { host, log } = fakeHost([near1, far]);
+    const fx = new UltimateEffects(host, constRng(0));
+    assert.equal(fx.start("phoenix"), true);
+    const pos = host.playerPos as { x: number; z: number };
+    for (let i = 0; i < 10; i++) { pos.z = Math.min(8, pos.z + 5); fx.update(0.1); }
+    assert.deepEqual(log.hits.map(h => h.id), [1]);
+    assert.deepEqual(log.burns, [1]);
     assert.equal(fx.busy, false);
 });
 

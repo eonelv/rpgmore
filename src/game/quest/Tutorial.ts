@@ -4,6 +4,9 @@
  * 触发来源：
  * - GameEvents：levelUp（升级、5 级技能）、playerDeath（死亡）、itemGained（第一次拿到装备）、bossKilled（首杀狼王 → 回访）、
  *   arrowFired / chargeFull（记下"已经会了"：普攻、蓄力）。
+ *   5.16 起还监听 abilityGained（游泳、攀爬、滑翔、灵视、冰箭、雷箭，以及获得能力时的演示横幅）、
+ *   reaction（第一次元素反应）、talentChanged（第一次获得天赋点）、runeEquipped（第一次装备符文）。
+ *   大招能量满、获得符文没有事件，走注入的查询（ultimateFull、runeCount）。
  * - 组装根注入的查询（结构接口，不 import 别的 game 子目录的类，计划修订 #28）：主角位置、怪物列表、预警圈数量、生命比例、
  *   聚落、风铃石、首领战、锁点和能力。帧 dt 累计到 TUTORIAL_CHECK_INTERVAL（0.25 秒）检查一次，不每帧查。
  * - notify(trigger)：组装根把没有事件的回调转进来（SpotSight.onSeen → "spotSeen"，PlaceDiscovery.onLit → "placeLit"，
@@ -33,11 +36,12 @@ import { events } from "../../core/GameEvents";
 import type { Persistent } from "../../core/Save";
 import { Vec2 } from "../../core/Types";
 import { ABILITY_BITS, AbilityId } from "../../data/Abilities";
+import { REACTIONS } from "../../data/Elements";
 import { itemTemplate } from "../../data/Items";
 import {
-    REVISIT_SPOT_FALLBACK, REVISIT_SPOT_NAMES, TUTORIALS, TUTORIAL_CHECK_INTERVAL, TUTORIAL_IDLE_SECONDS, TUTORIAL_INTRO_SECONDS, TUTORIAL_LOW_HP,
-    TUTORIAL_MOVE_EPS, TUTORIAL_NEAR_RANGE, TUTORIAL_REVISIT_ABILITY, TUTORIAL_REVISIT_BOSS, TUTORIAL_WAYSTONE_RANGE,
-    TutorialDef, TutorialLevel, TutorialTrigger, revisitText,
+    ABILITY_DEMO_IDS, REVISIT_SPOT_FALLBACK, REVISIT_SPOT_NAMES, TUTORIALS, TUTORIALS_5, TUTORIAL_CHECK_INTERVAL, TUTORIAL_IDLE_SECONDS,
+    TUTORIAL_INTRO_SECONDS, TUTORIAL_LOW_HP, TUTORIAL_MOVE_EPS, TUTORIAL_NEAR_RANGE, TUTORIAL_REVISIT_ABILITY, TUTORIAL_REVISIT_BOSS,
+    TUTORIAL_WAYSTONE_RANGE, TutorialDef, TutorialLevel, TutorialTrigger, abilityDemoText, reactionText, revisitText,
 } from "../../data/Tutorial";
 import type { QuestsSave } from "./QuestManager";
 
@@ -104,6 +108,18 @@ export interface TutorialOptions {
     resourceNear?: () => string | null;
     /** 在家园圈里（4.11，Home.atHome；家园没开放时 false）。enterHome 用 */
     atHome?: () => boolean;
+    /**
+     * 未分配的天赋点（5.16，data/Talents 的 talentPoints(level, realm) 减去已花的点）。
+     * talentPoint 用：从 0 变成大于 0 时出一次。不给时不出
+     */
+    talentPoints?: () => number;
+    /**
+     * 大招能量满了没有（5.16，Ultimate.full）。ultimateFull 用。
+     * 槽没开（10 级前）时组装根应返回 false，否则能量满了也放不出
+     */
+    ultimateFull?: () => boolean;
+    /** 持有的符文数量（5.16，Runes.ownedCount）。runeGained 用：从 0 变大时出一次。不给时不出 */
+    runeCount?: () => number;
     /** 开场镜头还在放（CameraRig.introActive）。不给时按 3 秒自己计 */
     introPlaying?: () => boolean;
     /** 不监听 GameEvents（测试直接调 onEvent 系列方法） */
@@ -131,6 +147,13 @@ export interface TutorialSave {
 }
 
 const FORMAT = 1;
+
+/**
+ * 实际使用的提示表：3.10 / 4.x 的 TUTORIALS 在前，5.16 的 TUTORIALS_5 在后。
+ * 分开存是因为 fishing.test.ts 锁死了 TUTORIALS 的最后一项是 weather，不能把新项追加进去。
+ * 顺序 = 同一次检查里多条同时满足时的先后
+ */
+const ALL: readonly TutorialDef[] = TUTORIALS.concat(TUTORIALS_5);
 
 /** 任务存档里有没有进度（读档判断老玩家用）：有完成的任务，或进行中的任务步骤 > 0 / 计数 > 0。新存档自动接的主线第 1 步不算 */
 export function questsStarted(s: Pick<QuestsSave, "active" | "done"> | null | undefined): boolean {
@@ -181,6 +204,18 @@ export class TutorialManager implements Persistent<TutorialSave> {
     private moved = false;
     /** 这次检查时附近的资源种类（resourceNear 的结果） */
     private near: string | null = null;
+    /**
+     * 5.16 的查询结果，每次检查只读一次（和 near 一样）：未分配的天赋点、大招能量满了没有、持有的符文数量。
+     * 天赋点和符文数量记上次的值，只在"从 0 变大"时出提示（读档后本来就有的不出）
+     */
+    private points = 0;
+    private ultFull = false;
+    private runes = 0;
+    private seenPoints = 0;
+    private seenRunes = 0;
+    /** 最近一次获得的能力 id、最近一次触发的反应 id（5.16，notify 带过来的，下一次检查时用） */
+    private gainedAbility = "";
+    private reactionKind = "";
     private show: TutorialShow = { id: "", level: "op", text: "", button: null, action: null };
     private unregister: (() => void)[] = [];
 
@@ -192,6 +227,11 @@ export class TutorialManager implements Persistent<TutorialSave> {
             events.on("bossKilled", this, e => this.onBossKilled(e.bossId, e.first));
             events.on("arrowFired", this, e => this.action(e.charge > 0 ? "charge" : "attack"));
             events.on("chargeFull", this, () => this.action("charge"));
+            // 5.16：获得能力、第一次反应、天赋点、装备符文。大招能量满和获得符文没有事件，走注入的查询
+            events.on("abilityGained", this, e => this.onAbilityGained(e.ability));
+            events.on("reaction", this, e => this.onReaction(e.kind));
+            events.on("talentChanged", this, () => this.pending.add("talentPoint"));
+            events.on("runeEquipped", this, e => { if (e.runeId) this.notify("runeEquipped"); });
         }
         if (!opts.noDebug) {
             this.unregister.push(registerToggle("关闭操作提示", () => !this._enabled, v => { this.enabled = !v; }));
@@ -251,6 +291,22 @@ export class TutorialManager implements Persistent<TutorialSave> {
     /** bossKilled 的处理：首杀狼王时回访（能力在同一个事件里授予，下一次检查时再算锁点） */
     onBossKilled(bossId: string, first: boolean) {
         if (first && bossId === TUTORIAL_REVISIT_BOSS) this.notify("revisit");
+    }
+
+    /**
+     * abilityGained 的处理（5.16）：记下能力 id，下一次检查时出对应的操作提示。
+     * 阶段 5 的 6 项能力（ABILITY_DEMO_IDS）同时出演示横幅（设计 05 §5.4），横幅不走触发器表，这里直接出
+     */
+    onAbilityGained(ability: string) {
+        this.gainedAbility = ability;
+        this.notify("abilityGained");
+        if (ABILITY_DEMO_IDS.indexOf(ability) >= 0) this.demo(ability);
+    }
+
+    /** reaction 的处理（5.16）：记下反应 id，下一次检查时出"反应名称 + 一句话" */
+    onReaction(kind: string) {
+        this.reactionKind = kind;
+        this.notify("reaction");
     }
 
     /** DEBUG"重置引导"：清空记录，下一次 update 按全新存档处理（放开场镜头） */
@@ -318,6 +374,10 @@ export class TutorialManager implements Persistent<TutorialSave> {
         }
         // 附近的资源：每次检查只查一次（宝箱、草药两条共用）
         this.near = o.resourceNear ? o.resourceNear() : null;
+        // 5.16 的查询：天赋点、大招能量、符文数量，每次检查各读一次
+        this.points = o.talentPoints ? o.talentPoints() : 0;
+        this.ultFull = !!o.ultimateFull && o.ultimateFull();
+        this.runes = o.runeCount ? o.runeCount() : 0;
         // 怪物：一次遍历算出三种"遇到"
         let wolf = false, boar = false, elite = false;
         if (o.monsters) {
@@ -331,11 +391,14 @@ export class TutorialManager implements Persistent<TutorialSave> {
                 if (m.elite) elite = true;
             }
         }
-        for (const d of TUTORIALS) {
+        for (const d of ALL) {
             if (this.done.has(d.id)) continue;
             if (this.met(d, wolf, boar, elite)) this.fire(d);
         }
         this.pending.clear();
+        // 记这次的查询值：天赋点和符文只在"从 0 变大"时出，之后再变不再出
+        this.seenPoints = this.points;
+        this.seenRunes = this.runes;
     }
 
     /** d 的触发条件现在满足没有 */
@@ -370,6 +433,12 @@ export class TutorialManager implements Persistent<TutorialSave> {
             case "nearChest": return this.near === "chest";
             case "nearHerb": return this.near === "herb";
             case "enterHome": return !!o.atHome && o.atHome();
+            // 5.16：获得能力只出对应那一条（ability 不填的不出，避免以后加能力时误触发）
+            case "abilityGained": return pend.has("abilityGained") && !!d.ability && d.ability === this.gainedAbility;
+            // 5.16：天赋点、符文数量只在"从 0 变大"时出一次（读档后本来就有的不出）
+            case "talentPoint": return this.points > 0 && this.seenPoints <= 0;
+            case "ultimateFull": return this.ultFull;
+            case "runeGained": return this.runes > 0 && this.seenRunes <= 0;
             default: return pend.has(d.trigger);
         }
     }
@@ -390,12 +459,40 @@ export class TutorialManager implements Persistent<TutorialSave> {
             if (!t) return;
             text = t;
         }
+        // 5.16：第一次反应的文字按反应 id 取（名字来自 data/Elements 的反应表，一句话来自 REACTION_HINTS）。
+        // 事件只带 kind，按 id 查表；表里没有的反应用提示自己的兜底文字
+        if (d.trigger === "reaction") {
+            let name = "";
+            for (const r of REACTIONS) if (r.id === this.reactionKind) { name = r.name; break; }
+            const t = name ? reactionText(this.reactionKind, name) : null;
+            if (t) text = t;
+        }
         const s = this.show;
         s.id = d.id;
         s.level = d.level;
         s.text = text;
         s.button = this.opts.touch ? d.button : null;
         s.action = d.action;
+        if (this.onShow) this.onShow(s);
+    }
+
+    /**
+     * 获得能力时的演示横幅（5.16，设计 05 §5.4"全屏横幅：获得 · 攀爬，演示 3 秒"）。
+     * 不走提示表：横幅和对应的操作提示是同一次获得里的两条，表里一条触发只能出一条。
+     * 文字在 data/Tutorial 的 ABILITY_DEMOS；记进 done（id 为 "demo:<能力>"），读档后不再出
+     */
+    private demo(ability: string) {
+        const text = abilityDemoText(ability);
+        if (!text || !this._enabled) return;
+        const id = `demo:${ability}`;
+        if (this.done.has(id)) return;
+        this.done.add(id);
+        const s = this.show;
+        s.id = id;
+        s.level = "major";
+        s.text = text;
+        s.button = null;
+        s.action = null;
         if (this.onShow) this.onShow(s);
     }
 

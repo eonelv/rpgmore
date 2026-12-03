@@ -19,6 +19,7 @@
       <gearDisplay controller="style" pages="2"/>
     </text>
     <text id="n8_c10c" name="caption" xy="0,50" size="80,22" fontSize="15" color="#ffffff" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="2" text="" bold="true"/>
+    <image id="n12_c10c" name="glow" src="r517a05" fileName="img/ring_ult.png" xy="0,0" visible="false"/>
     <image id="n9_c10c" name="hi" src="r44e51d" fileName="img/ring_hi.png" xy="0,0" visible="false"/>
     <image id="n10_c10c" name="keyBg" src="r88ab1f" fileName="img/key_cap.png" xy="29,62" pkg="rpgcmn01" size="22,20"/>
     <text id="n11_c10c" name="title" xy="20,62" size="40,20" fontSize="12" color="#121b22" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="0" text="" bold="true"/>

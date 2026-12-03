@@ -9,7 +9,7 @@
  * 任务栏的位置仍由 ui/QuestTracker 的 questTrackerLayout 算（电脑上它的顶边是 PC_TRACKER_TOP）。
  */
 
-import { TOUCH_BUTTONS } from "../data/Input";
+import { TOUCH_BUTTONS, TouchButtonDef } from "../data/Input";
 
 /** 一个圆形按钮（舞台像素） */
 export interface HudCircle {
@@ -157,12 +157,16 @@ export function pcWheelScale(W: number): number {
     return Math.max(PC_WHEEL_MIN_SCALE, Math.min(1, W / PC_WHEEL_FULL_W));
 }
 
-/** 电脑技能盘的全部圆（_bottomInset：底部 DEBUG 面板的高度，面板在左下角，技能盘不让它；参数留着，调用方不用改） */
-export function pcWheelLayout(W: number, H: number, _bottomInset = 0): HudCircle[] {
+/**
+ * 电脑技能盘的全部圆（_bottomInset：底部 DEBUG 面板的高度，面板在左下角，技能盘不让它；参数留着，调用方不用改）
+ * extra：额外的按钮（测试用，还没进 data/Input 表的按钮按同样的规则排，5.17）；运行时不传
+ */
+export function pcWheelLayout(W: number, H: number, _bottomInset = 0, extra: readonly TouchButtonDef[] = []): HudCircle[] {
     const R = PC_ATTACK_R * pcWheelScale(W);
     const ax = W - R * PC_ATTACK_INSET;
     const ay = H - R * PC_ATTACK_INSET;
-    return TOUCH_BUTTONS.map(d => ({ id: d.id, x: ax + d.dx * R, y: ay + d.dy * R, r: d.r * R }));
+    const defs = extra.length > 0 ? [...TOUCH_BUTTONS, ...extra] : TOUCH_BUTTONS;
+    return defs.map(d => ({ id: d.id, x: ax + d.dx * R, y: ay + d.dy * R, r: d.r * R }));
 }
 
 /** 两个矩形有没有交集（贴边不算） */

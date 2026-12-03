@@ -104,6 +104,7 @@ import { Minimap } from "./ui/Minimap";
 import { questToastText, trackerEventArea } from "./ui/QuestTracker";
 import { HudModel } from "./ui/HudModel";
 import { BossBar } from "./ui/BossBar";
+import { wheelVisible } from "./ui/HudData";
 import { RenderDebugPanel } from "./ui/RenderDebugPanel";
 import { TouchControls } from "./ui/TouchControls";
 import { UiAssets } from "./ui/kit/Assets";
@@ -120,6 +121,8 @@ import { HudHost } from "./eone/game/module/mainhud/HudHost";
 import { BagUI } from "./eone/game/module/bag/BagUI";
 import { CharacterUI } from "./eone/game/module/character/CharacterUI";
 import { TalentUI } from "./eone/game/module/talent/TalentUI";
+import { MountUI } from "./eone/game/module/mount/MountUI";
+import { MountHost } from "./eone/game/module/mount/MountHost";
 import { ItemRules } from "./ui/panels/PanelData";
 import { CameraRig } from "./world/CameraRig";
 import { ChunkManager } from "./world/ChunkManager";
@@ -152,12 +155,14 @@ import { recipe, recipeName } from "./data/Recipes";
 import { GmGrants } from "./game/GmGrants";
 import { ChopWood } from "./game/world/ChopWood";
 import { CraftPanel } from "./ui/panels/CraftPanel";
-import { Mount } from "./game/actors/Mount";
+import { Mount, snowAtCell, mountAbilityMask } from "./game/actors/Mount";
+import { isEastOuterSea } from "./game/actors/MountFlight";
 import { Taming } from "./game/actors/Taming";
 import { MountRender } from "./world/MountRender";
 import { TamingHud, tamingLayout } from "./ui/TamingHud";
 import {
-    HORSE, HORSE_HERD_X, HORSE_HERD_Z, MOUNT_AGGRO_MUL, MOUNT_RIDE_HEIGHT, dismountText, mountToggleText, tameEndText, tameStartText,
+    HORSE, DEER, WOLF, CRANE, MOUNT_AGGRO_MUL, MOUNT_RIDE_HEIGHT,
+    dismountText, mountToggleText, mountSpecialText, tameEndText, tameStartText,
 } from "./data/Mounts";
 import { PLAYER_SPEED } from "./data/Player";
 import { CELL, Cell, SEED } from "./world/WorldConfig";
@@ -278,10 +283,11 @@ export class Game {
     private gmGrants: GmGrants | null = null;
     /** 砍树得木材（阶段 4 补） */
     private chopWood: ChopWood | null = null;
-    /** 坐骑（4.7，存档 "mounts"）：召唤、骑乘、下马；野生马群和驯服；画面和驯服界面 */
+    /** 坐骑（4.7，存档 "mounts"；5.13 加灵鹿、雪狼、灵鹤）：召唤、骑乘、下马；野生群和驯服；画面和驯服界面 */
     private mount: Mount;
-    private taming: Taming;
-    private mountRender: MountRender;
+    /** 野生群（5.13）：草原马、灵鹿、雪狼、灵鹤各一个，同一时间最多一个在驯服 */
+    private tamings: Taming[] = [];
+    private mountRenders: MountRender[] = [];
     private mountCast: CastBar;
     private tamingHud: TamingHud;
     private readonly tameMove = { x: 0, z: 0, k: 1 };
@@ -541,7 +547,9 @@ export class Game {
         // 主角的 WASD 移动和寻路带能力（游泳等，计划修订 #98 ③）；怪物不带。
         // 灵视（5.2）：能力位里的 spiritSight 表示"已获得"，可走只看开关（批次 B 复核退回 1）：
         // 先去掉已获得的那一位，开着灵视时再加上。没获得时 V 键打不开（见 spiritSight 的 bind）
-        this.player.abilities = () => (this.abilities.mask() & ~ABILITY_BITS.spiritSight) | (this.spiritSight.active ? ABILITY_BITS.spiritSight : 0);
+        // 5.13：骑灵鹤时加游泳位（没有游泳能力也能掠水），其他坐骑和步行原样
+        const baseAbilities = () => (this.abilities.mask() & ~ABILITY_BITS.spiritSight) | (this.spiritSight.active ? ABILITY_BITS.spiritSight : 0);
+        this.player.abilities = () => mountAbilityMask(this.mount.ridingDef, baseAbilities(), false);
         this.spiritSight.setStamina(this.player.stamina);
         // 5.1：下雨时攀爬灵息消耗 ×1.5。和音乐用同一个下雨判定（雨、雷暴都算雨）
         this.player.raining = () => this.weatherState.id === "rain" || this.weatherState.id === "storm";
@@ -562,22 +570,32 @@ export class Game {
             inCombat: () => !this.life.outOfCombat,
             blocked: () => (!!this.dlg && this.dlg.open) || this.anyPanelOpen || this.timeScale.paused,
         });
-        // 坐骑（4.7）：战斗、倒地、钓鱼、驯服用闭包现读（life、taming 后面才建）
+        // 坐骑（4.7；5.13 加灵鹿、雪狼、灵鹤）：战斗、倒地、钓鱼、驯服用闭包现读（life、taming 后面才建）
         this.mount = new Mount({
             pos: this.player.pos, kindAt: (gx, gz) => this.nav.kind(gx, gz), inCombat: () => !this.life.outOfCombat,
-            busy: () => this.player.dead || this.life.downed || this.fishing.active || (!!this.taming && this.taming.active),
+            busy: () => this.player.dead || this.life.downed || this.fishing.active || !!this.taming,
+            // 5.13：雪地、地面高度、灵息、东域外海。雪下宝物的位置还没有数据源（见 docs/进度/5.D-接线.md）
+            snowAt: snowAtCell, groundAt: groundY, stamina: this.player.stamina,
+            outerSea: (x, z) => isEastOuterSea(x, z, this.nav.kind(Math.floor(x / CELL), Math.floor(z / CELL))),
+            treasures: () => [],
         });
         // 5.1：骑乘时状态机走 ride 分支（不进水、不攀爬、不坠落）；和 PlayerCombat.riding 同源
-        this.player.riding = () => this.mount.riding || this.taming.active;
-        this.taming = new Taming({
-            pos: this.player.pos, center: { x: HORSE_HERD_X, z: HORSE_HERD_Z }, def: HORSE,
-            walkable: (x, z) => this.nav.walkableWorld(x, z), stamina: this.player.stamina, inCombat: () => !this.life.outOfCombat,
-            unlocked: () => this.bosses.records.defeated(HORSE.boss), hasStable: () => this.home.level("stable") > 0,
-            owned: () => this.mount.has(HORSE.id),
-            busy: () => this.mount.riding || this.mount.summoning || this.player.dead || this.life.downed || this.fishing.active || this.anyPanelOpen,
-            seed: SEED + 4707,
-        });
-        this.mountRender = new MountRender(scene, HORSE);
+        this.player.riding = () => this.mount.riding || !!this.taming;
+        // 5.13：四种坐骑各一群（位置在 data/Mounts 的 def.herd，5.18 挪进场景时改数据）。
+        // 草原马是第一只，1 级马厩就能养，full 不影响它
+        for (const def of [HORSE, DEER, WOLF, CRANE]) {
+            const d = def;
+            this.tamings.push(new Taming({
+                pos: this.player.pos, center: d.herd, def: d,
+                walkable: (x, z) => this.nav.walkableWorld(x, z), stamina: this.player.stamina, inCombat: () => !this.life.outOfCombat,
+                unlocked: () => this.bosses.records.defeated(d.boss), hasStable: () => this.home.level("stable") > 0,
+                owned: () => this.mount.has(d.id),
+                full: () => !this.mount.canOwnMore(this.home.level("stable")),
+                busy: () => this.mount.riding || this.mount.summoning || this.player.dead || this.life.downed || this.fishing.active || this.anyPanelOpen,
+                seed: SEED + 5130 + this.tamings.length,
+            }));
+            this.mountRenders.push(new MountRender(scene, d));
+        }
         this.chunks.warmUp(this.player.pos.x, this.player.pos.z);
         // 先按出生点的地貌和时段设好雾和环境光（不做时间过渡）
         this.dayNight.update(this.player.pos.x, this.player.centerY, this.player.pos.z);
@@ -587,6 +605,9 @@ export class Game {
 
         this.pathDraw = new PathDebugDraw(scene);
         this.navigator = new PlayerNavigator(scene, this.player, this.paths);
+        // 5.13：点地寻路按坐骑规划（灵鹤加游泳位，其他坐骑去掉游泳、攀爬位，不往会下马的地方规划）。
+        // 格子代价（mountPathCost）要 PathFinder 支持才能接，见 docs/进度/5.D-接线.md
+        this.navigator.pathAbilities = () => mountAbilityMask(this.mount.ridingDef, baseAbilities(), true);
         // 砍树不创建任何节点，提前创建是因为 HUD 要读砍树计数
         this.chop = new ChopController(this.nav, this.player, this.navigator);
         this.hud = new Hud({
@@ -621,7 +642,7 @@ export class Game {
         // 大招（5.7）：复用 PlayerCombat 里的能量累计器（命中、受击、极限闪避已经在那里加能量）
         this.ultimate = new Ultimate(this.combat.energy, this.progression);
         // 骑乘普攻 ×0.7，不能蓄力、技能、翻滚（4.7）；驯服中同样不能翻滚、放技能（普攻在帧循环里整个跳过）
-        this.combat.riding = () => this.mount.riding || this.taming.active;
+        this.combat.riding = () => this.mount.riding || !!this.taming;
         this.travel = new DebugTravel(this.player, this.navigator);
         this.movement = new PlayerMovement(this.player, this.input, this.cameraRig, this.navigator);
         // 暴风雪移速（4.2）× 风行（5.6a）
@@ -915,6 +936,9 @@ export class Game {
         this.input.bind("character", this, () => this.toggleUI(FunID.CHARACTER));
         this.input.bind("talent", this, () => this.toggleUI(FunID.TALENT));
         this.input.bind("skills", this, () => this.toggleUI(FunID.SKILL));
+        // 坐骑面板（5.13）：N 键；选当前坐骑、看马厩容量
+        MountHost.deps = { mount: this.mount, stableLevel: () => this.home.level("stable") };
+        this.input.bind("mountPanel", this, () => this.toggleUI(FunID.MOUNT));
         // Esc：先关 FGUI 界面，再关最上层的旧面板；都没有时什么都不做
         this.input.bind("menu", this, () => { if (!this.closeFguiPanels()) Panel.closeTop(); });
         this.input.bind("map", this, () => { this.closeFguiPanels(); Panel.closeAll(); });    // M：先关面板，PlayerInput 照常开关地图
@@ -962,12 +986,14 @@ export class Game {
         // 观天石（4.2）：场景里摆的，靠近按 E 看本区域接下来 3 段天气
         const weatherStones = WeatherStoneCollector.collect(scene);
         this.input.bind("interact", this, () => {
-            if (this.taming.active) return;   // 驯服中交互键不做任何事（马可能跑到资源点、水边）
+            if (this.taming) return;   // 驯服中交互键不做任何事（坐骑可能跑到资源点、水边）
             const p = this.player.pos, what = interactNow();
             if (what === "windmill") { this.windmill!.open(); return; }
             if (what === "tame") {
-                const r = this.taming.start();
-                const t = tameStartText(r, HORSE, this.taming.cooldown);
+                const tg = this.tameTarget(p.x, p.z);
+                if (!tg) return;
+                const r = tg.start();
+                const t = tameStartText(r, tg.mountDef, tg.cooldown);
                 if (t) this.toast.event(t);
                 if (r === "ok") { this.navigator.cancel(); this.chop.cancel(); this.combat.cancelCharge(); this.playerInput.reset(); }
             }
@@ -1163,8 +1189,7 @@ export class Game {
         this.saves.register(this.combat.skills.bar);   // 技能槽（5.6a，saveKey "skills"）
         this.saves.register(this.runes);               // 符文（5.6b，saveKey "runes"）
         this.saves.register(this.mechanisms);          // 机关（5.11，saveKey "mechanisms"）：激活的雷石、引过雷的避雷针
-        this.saves.register(this.shrines);             // 神龛（5.12，saveKey "shrines"）
-        this.saves.register(this.spotRewards);         // 锁点奖励（5.12，saveKey "spotRewards"）
+        // 神龛、锁点奖励（5.12）在下面创建后再注册（这里还是 undefined）
         // 任务栏、首领血条（3.14）：要在 toast、touch、quests、bosses 之后创建
         const inset = RenderDebugPanel.reservedHeight();
         const hudModel = new HudModel(this.quests, !!this.touch, inset, Laya.stage.width, Laya.stage.height);
@@ -1173,7 +1198,14 @@ export class Game {
         hudModel.onEventArea = a => this.toast.setEventArea(a);
         this.toast.setEventArea(trackerEventArea(hudModel.place));
         Laya.stage.on(Laya.Event.RESIZE, this, this.onHudResize);
-        this.bossBar = new BossBar(this.bosses, !!this.touch, inset);
+        // 首领血条（5.17）：包一层把灵视开关传进去（镜像首领时状态字写"灵视中"）；active 必须一直是本体
+        {
+            const bosses = this.bosses, sight = this.spiritSight;
+            this.bossBar = new BossBar({
+                get active() { return bosses.active; },
+                get spiritSight() { return sight.active; },
+            }, !!this.touch, inset);
+        }
         // 任务指引（3.16）：目标位置只在任务变化、读档后重算，距离每帧算
         this.guide = new QuestGuide({
             quests: this.quests, npcs: npcSpawns, lairs, spot: id => locks.byId(id), spawns: this.spawns.all,
@@ -1185,6 +1217,9 @@ export class Game {
             lairs.map(l => ({ x: l.x, z: l.z, label: BOSSES[l.bossId]?.name })),
         );
         // 主界面（FGUI，eone/game/module/mainhud）：数据每帧现读。点按钮 = 按快捷键（InputMap.trigger 走同一个 fire）
+        // 头顶投影（5.17 灵息圈）：同 Npc.place，Vector3 / Vector4 建一次复用；头顶 = 地面 + 离地高度 + 2 米
+        const sight = this.spiritSight;   // abilities 用上面背包那段已声明的同一个
+        const headWp = new Laya.Vector3(), headSp = new Laya.Vector4(), HEAD_RISE = 2;
         HudHost.deps = {
             model: hudModel, player: this.player, progress: this.progression, wallet: this.wallet, energy: this.combat.energy, life: this.life,
             skills: this.combat.skills, skillId: i => this.combat.skills.bar.skill(i),
@@ -1196,7 +1231,22 @@ export class Game {
             onHelp: () => this.helpPanel.toggle(),
             // 点任务栏下面的建议行：打开说明面板的"当前建议"页（手机上没有"说明"按钮，这是手机的入口）
             onAdviceClick: () => this.helpPanel.openTab(1),
+            // 5.17：大招键、灵视键、灵息圈、滑翔攀爬操作提示
+            ultimate: this.ultimate,
+            spiritSight: { get active() { return sight.active; }, owned: () => abilities.has("spiritSight") },
+            loco: this.player,
+            canGlide: () => abilities.has("glide"),
+            headScreen: out => {
+                const p = this.player.pos;
+                headWp.setValue(p.x, groundY(p.x, p.z) + this.player.airHeight + HEAD_RISE, p.z);
+                this.camera.worldToViewportPoint(headWp, headSp);
+                if (headSp.w <= 0) return false;
+                out.x = headSp.x; out.y = headSp.y;
+                return true;
+            },
         };
+        // 手机按钮显隐（5.17）：灵视键获得灵视后才出现
+        if (this.touch) this.touch.shown = id => wheelVisible(id, abilities.has("spiritSight"));
         UIMgr.ins.openUI(FunID.MAIN_HUD);
         this.npcs.attachLabels(camera, uiLayer("damage"));   // 和伤害数字同层：被 HUD 盖住，鼠标穿透
         // 探索（3.9a）：点亮小地名和首次到达锁点给经验；SpotSight 要在 Abilities 之后创建（"获得能力"提示先出）
@@ -1246,6 +1296,8 @@ export class Game {
                 if (r.type === "lore") this.toast.event(spotRewardText(r));
                 events.emit("saveRequested", { reason: "spotReward" });
             };
+            this.saves.register(this.shrines);             // 神龛（5.12，saveKey "shrines"）
+            this.saves.register(this.spotRewards);         // 锁点奖励（5.12，saveKey "spotRewards"）
         }
         this.sealHint = new SealHint({ spots: locks.all, mask: () => this.abilities.mask(), reached: id => this.lockSpots.hasReached(id) });
         this.sealHint.onHint = text => this.toast.event(text);
@@ -1372,9 +1424,19 @@ export class Game {
         this.banner.onShow = log("place");
         this.castBar = new CastBar(this.waystones, () => castBarLayout(W(), H(), touch, inset));
         this.homeCast = new CastBar(this.home, () => castBarLayout(W(), H(), touch, inset));
-        // 坐骑（4.7）：召唤读条、驯服界面；X 键 / 坐骑按钮召唤或下马
+        // 坐骑（4.7；5.13 加灵鹿、雪狼、灵鹤）：召唤读条、驯服界面；X 键 / 坐骑按钮召唤或下马。
+        // 驯服界面绑"正在驯服的那一群"（同一时间最多一个），没在驯服时用第一群，界面不显示
         this.mountCast = new CastBar(this.mount, () => castBarLayout(W(), H(), touch, inset), "召唤坐骑…");
-        this.tamingHud = new TamingHud(this.taming, () => tamingLayout(W(), H(), touch, inset), touch);
+        // 5.13：代理 view，总是转发给正在驯服的那一群（没在驯服时转发第一群，active 为 false，界面不显示）
+        const curTaming = () => this.taming ?? this.tamings[0];
+        const tamingView = {
+            get active() { return curTaming().active; },
+            get progress() { return curTaming().progress; },
+            get slips() { return curTaming().slips; },
+            get prompt() { return curTaming().prompt; },
+            get miss() { return curTaming().miss; },
+        };
+        this.tamingHud = new TamingHud(tamingView, () => tamingLayout(W(), H(), touch, inset), touch);
         this.input.bind("mount", this, () => {
             // 5.1：游泳、攀爬中不能召唤坐骑（下马、取消召唤不受限）
             if (!this.mount.riding && !this.mount.summoning && !this.player.canSummonMount) {
@@ -1385,22 +1447,40 @@ export class Game {
             if (r === "summon") { this.navigator.cancel(); this.chop.cancel(); this.combat.cancelCharge(); }
             if (r !== "summon" && r !== "dismount") this.toast.event(mountToggleText(r, r === "knocked" ? this.mount.knockLock : this.mount.cooldown));
         });
-        this.mount.onDismounted = reason => {
-            const t = dismountText(reason);
+        // 5.13：下马提示带坐骑（第二个参数是 5.13 新加的，马的文案和原来一样）
+        this.mount.onDismounted = (reason, def) => {
+            const t = dismountText(reason, def ?? HORSE);
             if (t && reason !== "key") this.toast.event(t);
         };
+        this.mount.onBlown = () => this.toast.event("海风太大，灵鹤被吹回了岸边");
+        // 坐骑动作键（5.13）：骑着时空格 = 坐骑动作（灵鹿跳跃、雪狼嗅迹、灵鹤起飞）；PlayerCombat 骑乘时本来就不翻滚
+        this.input.bind("dodge", this, () => {
+            if (!this.mount.riding) return;
+            const p = this.player;
+            let dx = p.moveDirX, dz = p.moveDirZ;
+            if (!dx && !dz) { dx = Math.sin(p.heading); dz = Math.cos(p.heading); }
+            const r = this.mount.special(dx, dz);
+            const t = mountSpecialText(r, this.mount.scentCooldown, this.mount.scentMarks.length);
+            if (t) this.toast.event(t);
+        });
         this.mount.onTamed = () => events.emit("saveRequested", { reason: "tamed" });
-        this.taming.onTamed = (id, coat) => {
-            this.mount.tame(id, coat);
-            this.mount.ride(id);   // 驯服成功直接骑着
-            this.toast.event(tameEndText("ok", HORSE, HORSE.coats[coat]?.name ?? ""));
-        };
-        // 驯服结束：取消驯服中点地图、DEBUG 传送设下的路径（不然结束后主角会自己走开）
-        this.taming.onEnded = r => { this.navigator.cancel(); if (r !== "ok") this.toast.event(tameEndText(r)); };
+        // 5.13：四群各绑自己的回调（def 用局部变量，不串群）
+        for (const t of this.tamings) {
+            const def = t.mountDef;
+            t.onTamed = (id, coat) => {
+                this.mount.tame(id, coat);
+                this.mount.ride(id);   // 驯服成功直接骑着
+                this.toast.event(tameEndText("ok", def, def.coats[coat]?.name ?? ""));
+                this.tutorial.notify("tamed");
+                (UIMgr.ins.getUI(FunID.MOUNT) as MountUI | undefined)?.refresh();
+            };
+            // 驯服结束：取消驯服中点地图、DEBUG 传送设下的路径（不然结束后主角会自己走开）
+            t.onEnded = r => { this.navigator.cancel(); if (r !== "ok") this.toast.event(tameEndText(r, def)); };
+        }
         // 受伤：召唤中打断、骑着时一次超过上限 10% 撞下、驯服中被甩下
         events.on("playerHurt", this, e => {
             this.mount.onHurt(e.dmg, this.player.maxHp);
-            if (e.dmg > 0) this.taming.interrupt("hurt");
+            if (e.dmg > 0) { const tg = this.taming; if (tg) tg.interrupt("hurt"); }
         });
         this.fishingHud = new FishingHud({ view: this.fishing, layout: () => fishingLayout(W(), H(), touch, inset), touch, assets: this.uiAssets });
         this.fishing.onCaught = (id, got, lost) => {
@@ -1418,6 +1498,10 @@ export class Game {
             // 4.11：宝箱、草药（交互范围内能采的那个）、家园圈
             resourceNear: () => { const n = this.resources.nearestInteractable(this.player.pos.x, this.player.pos.z); return n ? n.kind : null; },
             atHome: () => this.home.atHome(this.player.pos.x, this.player.pos.z),
+            // 5.16：第一次获得天赋点、大招能量第一次满（槽没开时不算）、第一次获得符文
+            talentPoints: () => this.talents.available(),
+            ultimateFull: () => this.ultimate.slotOpen() && this.ultimate.full,
+            runeCount: () => this.runes.ownedCount,
         });
         this.tutorial.onShow = t => {
             if (t.level === "op") this.hint.show(t.id, t.text, t.button, t.action);
@@ -1454,9 +1538,12 @@ export class Game {
         }
         // 4.11：马厩第一次建成 → 去驯马；驯服成功 → 召唤坐骑（原有回调保留）
         const onBuilt = this.home.onBuilt;
-        this.home.onBuilt = (id, level) => { if (onBuilt) onBuilt(id, level); if (id === "stable" && level === 1) this.tutorial.notify("stableBuilt"); };
-        const onTamed = this.taming.onTamed;
-        this.taming.onTamed = (id, coat) => { if (onTamed) onTamed(id, coat); this.tutorial.notify("tamed"); };
+        this.home.onBuilt = (id, level) => {
+            if (onBuilt) onBuilt(id, level);
+            if (id === "stable" && level === 1) this.tutorial.notify("stableBuilt");
+            // 5.13：马厩建成 / 升级改了容量，坐骑面板开着时刷新
+            if (id === "stable") (UIMgr.ins.getUI(FunID.MOUNT) as MountUI | undefined)?.refresh();
+        };
         this.saves.register(this.tutorial);
         this.fishing.onNearWater = () => this.tutorial.notify("nearWater");
         // 冰面融化、砍树等改了岸边：钓鱼的水边判断马上重算（4.4 复核建议）
@@ -1565,21 +1652,40 @@ export class Game {
         const gdt = ts.scaled(dt), edt = ts.scaledEnemy(dt);
         const p = this.player;
         // 坐骑（4.7）：速度 = 坐骑速度 × 地形系数（没骑时步行）；驯服中主角跟着马走，不读移动
-        p.speed = this.mount.moveSpeed(PLAYER_SPEED);
-        if (this.taming.active) {
-            if (this.anyPanelOpen || this.dlg.open) this.taming.interrupt("blocked");
+        // 5.13：再乘天气倍数（暴风雪 0.85；骑雪狼不受影响）。步行的暴风雪减速（4.2 留的）也一起接上
+        p.speed = this.mount.moveSpeed(PLAYER_SPEED) * this.mount.weatherSpeedMul(this.weatherState.id);
+        // 5.13：正在驯服的那一群读移动，其他群照常游荡
+        const taming = this.taming;
+        // 坐骑接管（灵鹿跳跃、灵鹤飞行、被海风吹回）：位置由 Mount 改，不调 movement；移动输入换成世界方向传给它转向
+        const takeover = !taming && this.mount.takeover;
+        let mdx = 0, mdz = 0;
+        if (taming) {
+            if (this.anyPanelOpen || this.dlg.open) taming.interrupt("blocked");
             this.input.readMove(this.tameMove);
-            this.taming.update(gdt, this.tameMove.x, this.tameMove.z);
-            const h = this.taming.horse;
-            if (h) p.heading = h.heading;   // 主角朝向跟着马
+            taming.update(gdt, this.tameMove.x, this.tameMove.z);
+            const h = taming.horse;
+            if (h) p.heading = h.heading;   // 主角朝向跟着坐骑
             p.syncNode();
+            p.moveDirX = 0; p.moveDirZ = 0;
+            this.movement.sprinting = false;
+        } else if (takeover) {
+            const mv = this.tameMove;
+            this.input.readMove(mv);
+            if (mv.x || mv.z) {
+                // 同 PlayerMovement：方向相对镜头
+                const yaw = this.cameraRig.yaw, c = Math.cos(yaw), s = Math.sin(yaw);
+                mdx = mv.x * c + mv.z * s; mdz = -mv.x * s + mv.z * c;
+            }
             p.moveDirX = 0; p.moveDirZ = 0;
             this.movement.sprinting = false;
         } else {
             this.movement.update(gdt);
-            this.taming.update(gdt, 0, 0);
+            mdx = p.moveDirX; mdz = p.moveDirZ;
         }
-        this.mount.update(gdt);
+        for (const t of this.tamings) if (t !== taming) t.update(gdt, 0, 0);
+        this.mount.update(gdt, mdx, mdz);
+        if (this.mount.flight.active) p.heading = Math.atan2(this.mount.flight.headingX, this.mount.flight.headingZ);
+        if (takeover || this.mount.takeover) p.syncNode();
         // 机关（5.11）：滑翔进上升气流升高；游泳时急流冲着走（目标格还是水才冲，不会被冲上岩石）
         this.fogZones.update(gdt);
         this.mechanisms.update(gdt);
@@ -1592,10 +1698,11 @@ export class Game {
                 if (this.nav.kind(Math.floor(nx / CELL), Math.floor(nz / CELL)) === Cell.Water) p.pull(nx - p.pos.x, nz - p.pos.z);
             }
         }
-        const lift = this.mount.riding || this.taming.active ? MOUNT_RIDE_HEIGHT : 0;
+        // 5.13：跳跃、飞行时额外抬高（extraLift）
+        const lift = this.mount.riding || !!this.taming ? MOUNT_RIDE_HEIGHT + this.mount.extraLift : 0;
         if (p.rideLift !== lift) { p.rideLift = lift; p.syncNode(); }
         // 驯服中不砍树、不射箭（攻击键、点地寻路的结果都不处理）
-        if (!this.taming.active) {
+        if (!this.taming) {
             this.chop.update(gdt);
             this.playerInput.update();
         }
@@ -1694,7 +1801,12 @@ export class Game {
         this.homeCast.update();
         this.homeRender.update(p.pos.x, p.pos.z);
         // 驯服中画的是马群里那匹马本身（主角在它背上），骑乘节点只在骑着时显示
-        this.mountRender.update(dt, this.taming.horses, this.mount.riding, Math.max(0, this.mount.coatOf(HORSE.id)), p.pos.x, p.pos.z, p.heading);
+        // 5.13：每群各画各的；骑乘节点只在骑着的正是这种坐骑时显示
+        for (let i = 0; i < this.mountRenders.length; i++) {
+            const def = this.tamings[i].mountDef;
+            const ridingThis = this.mount.riding && this.mount.ridingDef?.id === def.id;
+            this.mountRenders[i].update(dt, this.tamings[i].horses, ridingThis, Math.max(0, this.mount.coatOf(def.id)), p.pos.x, p.pos.z, p.heading);
+        }
         this.mountCast.update();
         this.tamingHud.update();
         if (this.fishingHud) this.fishingHud.update();
@@ -1790,10 +1902,27 @@ export class Game {
         }
     }
 
-    /** 交互键在 (x, z) 该不该给驯马：有够近的野马，而且结果不是 owned / busy / far（这几种不占键） */
+    /** 交互键在 (x, z) 该不该给驯服：有够近的野生坐骑，而且结果不是 owned / busy / far（这几种不占键） */
     private tameUsable(x: number, z: number): boolean {
-        const r = this.taming.check(x, z);
-        return r !== "far" && r !== "owned" && r !== "busy";
+        return this.tameTarget(x, z) !== null;
+    }
+
+    /** 正在驯服的那一群（5.13：四群同一时间最多一个 active） */
+    private get taming(): Taming | null {
+        for (const t of this.tamings) if (t.active) return t;
+        return null;
+    }
+
+    /**
+     * 交互键该给哪一群（5.13）：第一群返回 owned / busy / far 以外结果的。
+     * 已经有、骑着、召唤中的不占键，让给后面的动作（采集、钓鱼、砍树）
+     */
+    private tameTarget(x: number, z: number): Taming | null {
+        for (const t of this.tamings) {
+            const r = t.check(x, z);
+            if (r !== "far" && r !== "owned" && r !== "busy") return t;
+        }
+        return null;
     }
 
     // ── FGUI 界面（背包、角色）──
@@ -1818,7 +1947,7 @@ export class Game {
     /** 关掉开着的 FGUI 界面；返回有没有关掉 */
     private closeFguiPanels(): boolean {
         let closed = false;
-        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT, FunID.SKILL]) {
+        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT, FunID.SKILL, FunID.MOUNT]) {
             const ui = UIMgr.ins.getUI(id);
             if (!ui || !ui.isOpenning()) continue;
             UIMgr.ins.closeUI(id);
@@ -1837,7 +1966,7 @@ export class Game {
 
     /** 舞台坐标 (x, y) 落在开着的 FGUI 界面上（手机：面板开着时点面板外的背包按钮才算切换） */
     private fguiHit(x: number, y: number): boolean {
-        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT, FunID.SKILL]) {
+        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT, FunID.SKILL, FunID.MOUNT]) {
             const ui = UIMgr.ins.getUI(id);
             const v = ui && ui.isOpenning() ? ui.displayObject : null;
             if (!v) continue;
@@ -1896,8 +2025,8 @@ export class Game {
         this.chopWood?.destroy();
         this.mountCast?.destroy();
         this.tamingHud?.destroy();
-        this.mountRender?.destroy();
-        this.taming?.destroy();
+        for (const r of this.mountRenders) r.destroy();
+        for (const t of this.tamings) t.destroy();
         this.mount?.destroy();
         this.homeRender?.destroy();
         this.home?.destroy();

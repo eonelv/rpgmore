@@ -59,6 +59,12 @@ export class UIString {
     public static readonly HUD_CLOSE_MAP = "收起地图";
     /** 主界面：空技能槽 */
     public static readonly HUD_EMPTY_SLOT = "空";
+    /** 主界面：滑翔、攀爬的操作提示（5.17）。%1 是空格键（手机写"翻滚键"） */
+    public static readonly HUD_LOCO_GLIDE_OPEN = "%1  展开滑翔";
+    public static readonly HUD_LOCO_GLIDE_CLOSE = "%1  收起滑翔";
+    public static readonly HUD_LOCO_CLIMB = "%1  向上蹬墙";
+    public static readonly HUD_LOCO_CLIMB_TIRED = "灵息不足，不能蹬墙";
+    public static readonly HUD_LOCO_KEY_TOUCH = "翻滚键";
 
     /** 把 %1 %2 … 换成参数 */
     public static fmt(s: string, ...args: (string | number)[]): string {

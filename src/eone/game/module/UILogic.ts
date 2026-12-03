@@ -18,6 +18,9 @@ import { SkillUI } from "./skill/SkillUI";
 import { SkillRender } from "./skill/SkillRender";
 import { SkillSlotRender } from "./skill/SkillSlotRender";
 import { RuneRender } from "./skill/RuneRender";
+import { MountUI } from "./mount/MountUI";
+import { MountItemRender } from "./mount/MountItemRender";
+import { MountHost } from "./mount/MountHost";
 
 /**
  * UILogic - 注册 FGUI 界面和 Render（应用启动时一次）。
@@ -39,6 +42,7 @@ export class UILogic extends LogicBase {
         UIMgr.ins.registerUI(FunID.DIALOG, DialogUI);
         UIMgr.ins.registerUI(FunID.TALENT, TalentUI);
         UIMgr.ins.registerUI(FunID.SKILL, SkillUI);
+        UIMgr.ins.registerUI(FunID.MOUNT, MountUI);   // 坐骑面板（5.13）
         fgui.UIObjectFactory.setExtension(UIConst.ITEM_RENDER, ItemRender);
         fgui.UIObjectFactory.setExtension(UIConst.MATERIAL_RENDER, MaterialRender);
         fgui.UIObjectFactory.setExtension(UIConst.STAT_RENDER, StatRender);
@@ -49,6 +53,7 @@ export class UILogic extends LogicBase {
         fgui.UIObjectFactory.setExtension(SkillUI.SKILL_RENDER, SkillRender);
         fgui.UIObjectFactory.setExtension(SkillUI.SLOT_RENDER, SkillSlotRender);
         fgui.UIObjectFactory.setExtension(SkillUI.RUNE_RENDER, RuneRender);
+        fgui.UIObjectFactory.setExtension(MountHost.ITEM_URL, MountItemRender);   // 坐骑面板列表项（5.13）
         this.setReady();
     }
 }

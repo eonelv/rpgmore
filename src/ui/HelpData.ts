@@ -37,6 +37,7 @@ export const ACTION_HELP: readonly { action: InputAction; text: string }[] = [
     { action: "character", text: "角色（属性、装备、能力）" },
     { action: "talent", text: "天赋（10 级起每级 1 点）" },
     { action: "skills", text: "换技能、装符文（脱战时）" },
+    { action: "mountPanel", text: "坐骑面板：选当前坐骑、看马厩容量" },
     { action: "menu", text: "关闭最上层的面板" },
 ];
 
@@ -94,7 +95,9 @@ export function touchKeyLines(): HelpLine[] {
         { text: `${label("mount")}　召唤坐骑 / 下马` },
         { text: `${label("element")}　切换元素：无 → 风 → 火 → 无（按钮上显示当前元素）` },
         { text: `${label("skill1")} ${label("skill2")} ${label("skill3")}　技能` },
+        { text: `${label("ultimate")}　大招（能量满时；技能圈左边，10 级解锁）` },
         { text: `${label("bag")}（小地图下面）　背包` },
+        { text: `${label("spirit")}（背包左边）　灵视开关（获得灵视后出现）` },
         { text: "左上角头像　角色" },
         { text: "小地图下面的地名　打开大地图；大地图下面的\"收起地图\"　关上" },
     ];

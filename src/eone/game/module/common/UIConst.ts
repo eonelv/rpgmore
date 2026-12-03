@@ -10,6 +10,9 @@ export class UIConst {
     public static readonly PKG_MAIN_HUD = "MainHud";
     public static readonly PKG_DIALOG = "Dialog";
     public static readonly PKG_TALENT = "Talent";
+    /** 坐骑面板（5.13） */
+    public static readonly PKG_MOUNT = "Mount";
+    public static readonly MOUNT_ITEM = "ui://Mount/MountItem";
 
     public static readonly ITEM_RENDER = "ui://Common/ItemRender";
     public static readonly MATERIAL_RENDER = "ui://Bag/MaterialRender";

@@ -27,5 +27,11 @@
     <component id="n25_1b55" name="elem0" src="r7a759c" fileName="ElemPip.xml" xy="980,558"/>
     <component id="n26_1b55" name="elem1" src="r7a759c" fileName="ElemPip.xml" xy="1018,558"/>
     <component id="n27_1b55" name="elem2" src="r7a759c" fileName="ElemPip.xml" xy="1056,558"/>
+    <image id="n30_1b55" name="staminaRingBg" src="r517a03" fileName="img/stamina_ring_bg.png" xy="635,230" touchable="false" visible="false"/>
+    <image id="n31_1b55" name="staminaRing" src="r517a02" fileName="img/stamina_ring.png" xy="635,230" touchable="false" visible="false"/>
+    <image id="n32_1b55" name="locoHintBg" src="ra5dc2b" fileName="img/place_plaque.png" xy="447,528" size="440,30" touchable="false" visible="false"/>
+    <text id="n33_1b55" name="locoHint" xy="447,528" size="440,30" fontSize="16" color="#f1e2b4" align="center" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="2" text="" touchable="false" visible="false"/>
+    <component id="n34_1b55" name="w_ultimate" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
+    <component id="n35_1b55" name="w_spirit" src="rc10cac" fileName="WheelBtn.xml" xy="1200,600"/>
   </displayList>
 </component>

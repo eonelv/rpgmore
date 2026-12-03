@@ -18,6 +18,10 @@
  * - 输入：移动输入的屏幕方向（InputMap.readMove 的 x、z，不转镜头），手机上就是摇杆。驯服中组装根不调 PlayerMovement。
  * - 随机：SeededRng（种子由组装根给），马的走向、提示方向、毛色都从它取。
  *
+ * 5.13：同一个类管所有坐骑的野生群（灵鹿、雪狼、灵鹤各建一个实例，def 和 center 不同，数值共用）。
+ * - 灵鹤还要灵息上限 ≥ def.minSpiritMax（200）：不够时 check 返回 lowSpirit（stamina.max 现读）。
+ * - 马厩满了（full 注入，设计 06 §5 马厩等级决定数量）返回 full。草原马是第一只，马厩 1 级就能养，不受影响。
+ *
  * 不 import 别的 game 子目录；灵息、战斗、前置、可走格都由组装根注入。计时用玩法 dt。
  */
 import { registerReadout } from "../../core/Debug";
@@ -51,6 +55,8 @@ export interface WildHorse {
 /** 灵息（game/actors/Stamina 满足） */
 export interface TameStamina {
     readonly value: number;
+    /** 灵息上限（5.13，灵鹤要 ≥ 200）；不给按 0 算 */
+    readonly max?: number;
     drain(amount: number): number;
 }
 
@@ -70,6 +76,8 @@ export interface TamingOptions {
     hasStable: () => boolean;
     /** 已经有这种坐骑 */
     owned: () => boolean;
+    /** 马厩满了（5.13：Mount.canOwnMore(马厩等级) 取反）。不给 = 不限 */
+    full?: () => boolean;
     /** 不能开始的状态：骑着马、召唤中、倒地、钓鱼中、面板开着 */
     busy: () => boolean;
     seed: number;
@@ -162,7 +170,9 @@ export class Taming {
         if (this.nearest(x, z) < 0) return "far";
         if (this.opts.owned()) return "owned";
         if (!this.opts.unlocked()) return "locked";
+        if (this.def.minSpiritMax > 0 && (this.opts.stamina.max ?? 0) < this.def.minSpiritMax) return "lowSpirit";
         if (!this.opts.hasStable()) return "noStable";
+        if (this.opts.full && this.opts.full()) return "full";
         if (this._cooldown > 0) return "cooldown";
         if (this.opts.inCombat()) return "combat";
         if (this.opts.stamina.value < TAME_MIN_STAMINA) return "noStamina";

@@ -15,4 +15,6 @@ export class FunID {
     public static readonly TALENT = 500;
     /** 换技能、符文（5.6a / 5.6b） */
     public static readonly SKILL = 600;
+    /** 坐骑面板（5.13）：选当前坐骑、看马厩容量 */
+    public static readonly MOUNT = 700;
 }

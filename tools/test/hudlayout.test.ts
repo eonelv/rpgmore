@@ -35,7 +35,8 @@ test("1334×750 下的位置（字面量）", () => {
     const wheel = Object.fromEntries(pcWheelLayout(1334, 750).map(c => [c.id, [c.x, c.y, c.r]]));
     // 技能盘和手机右下同一张表（data/Input 的 TOUCH_BUTTONS），单位是攻击键半径 48；攻击键离右边、下边 1.75 × 48 = 84
     assert.deepEqual(wheel.attack, [1250, 666, 48]);
-    assert.deepEqual(Object.keys(wheel), ["attack", "dodge", "skill1", "skill2", "skill3", "potion", "mount", "chop", "element"]);
+    // 5.17 加大招键（技能圈左边）；灵视在右上组，电脑技能盘没有它
+    assert.deepEqual(Object.keys(wheel), ["attack", "dodge", "skill1", "skill2", "skill3", "potion", "mount", "chop", "element", "ultimate"]);
     assert.deepEqual(minimapRect(1334), { x: 1124, y: 10, w: MINIMAP_SIZE, h: MINIMAP_SIZE });
     assert.deepEqual(ringRect(1334), { x: 1118, y: 4, w: 212, h: 212 });
     assert.equal(PC_TRACKER_TOP, 266);

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="704,96" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="sel" pages="0,normal,1,current" selected="0"/>
+  <displayList>
+    <graph id="n1_m5d0" name="bg" xy="0,0" size="704,96" type="rect" lineSize="1" lineColor="#ff3a4650" fillColor="#ff1b2228" corner="6">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <graph id="n2_m5d0" name="selFrame" xy="0,0" size="704,96" type="rect" lineSize="2" lineColor="#fff1cd5a" fillColor="#ff232b22" corner="6">
+      <gearDisplay controller="sel" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <text id="n3_m5d0" name="mountName" xy="14,8" size="200,26" fontSize="17" color="#ece4d0" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+    <text id="n4_m5d0" name="coat" xy="214,8" size="250,26" fontSize="13" color="#a59f8e" align="left" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+    <text id="n5_m5d0" name="tag" xy="470,8" size="220,26" fontSize="14" color="#f1cd5a" align="right" vAlign="middle" autoSize="none" strokeColor="#11181d" strokeSize="1" text="" singleLine="true"/>
+    <richtext id="n6_m5d0" name="desc" xy="14,38" size="676,52" fontSize="12" color="#a59f8e" leading="2" align="left" vAlign="top" autoSize="none" text=""/>
+  </displayList>
+</component>
