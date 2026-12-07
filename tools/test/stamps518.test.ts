@@ -22,7 +22,7 @@ import { SPIRIT_SIGHT_STAMINA_RATE } from "../../src/data/Locomotion.ts";
 import { BASE_STAMINA } from "../../src/data/Balance.ts";
 import { PLAYER_SPEED } from "../../src/data/Player.ts";
 import { COLORS } from "../../src/world/ChunkRenderer.ts";
-import { SEAL_NOT_READY, sealHintText } from "../../src/game/explore/SealHint.ts";
+import { SEAL_ACTION_PENDING, sealHintText } from "../../src/game/explore/SealHint.ts";
 import { auditSpots } from "../lockAudit.ts";
 
 const X = 160, Z = 160;
@@ -213,8 +213,8 @@ test("sealHint：组合印章只提还缺的能力；缺一项时和旧句式一
         `藤蔓墙后面还有一道看不见的门，要用火箭烧开藤蔓，再开着灵视穿过去。你还没有${fire.name}（在${fire.where}获得）、${sight.name}（在${sight.where}获得）`);
     assert.equal(sealHintText("vineGate", ABILITY_BITS.fire),
         `藤蔓墙后面还有一道看不见的门，要用火箭烧开藤蔓，再开着灵视穿过去。你还没有${sight.name}，${sight.name}在${sight.where}获得`);
-    assert.equal(sealHintText("vineGate", ABILITY_BITS.fire | ABILITY_BITS.spiritSight),
-        `藤蔓墙后面还有一道看不见的门，要用火箭烧开藤蔓，再开着灵视穿过去${SEAL_NOT_READY}`);
+    assert.equal(sealHintText("vineGate", ABILITY_BITS.fire | ABILITY_BITS.spiritSight), null, "火箭、灵视都有：能进，不提示");
+    assert.equal(SEAL_ACTION_PENDING.size, 0, "火箭烧格子、破岩碎石都已接上");
     assert.equal(sealHintText("chasmMoat", ABILITY_BITS.swim),
         `深谷那边是一片深水，要从高处滑翔过去，再游到岛上。你还没有${glide.name}，${glide.name}在${glide.where}获得`);
     assert.equal(sealHintText("chasmMoat", ABILITY_BITS.swim | ABILITY_BITS.glide), null);

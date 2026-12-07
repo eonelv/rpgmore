@@ -211,10 +211,11 @@ export const TUTORIALS_5: readonly TutorialDef[] = [
     { id: "climb", trigger: "abilityGained", level: "op", ability: "climb",
         pc: "获得攀爬：对着陡坡按住前进键往上爬，空格蹬墙跳开；攀爬消耗灵息，雨天耗得更快",
         touch: "获得攀爬：对着陡坡推摇杆往上爬，点翻滚蹬墙跳开；攀爬消耗灵息，雨天耗得更快", button: null, action: "move" },
-    // 获得滑翔（苍龙岭，摘星峰老人）：离地 6 米以上按住空格展开（设计 05 §4.3；空格在空中不再是翻滚，见 5.1 集成说明）
+    // 获得滑翔（苍龙岭，摘星峰老人）：离地 6 米以上按一下空格展开，再按一下收起（data/Locomotion 的 stepAir 只认按下那一帧；
+    // 设计 05 §4.3 写的"按住"按实际操作改。空格在空中不再是翻滚，见 5.1 集成说明）
     { id: "glide", trigger: "abilityGained", level: "op", ability: "glide",
-        pc: "获得滑翔：从高处跳下，离地 6 米以上按住空格展开翅膀，松开落下；滑翔消耗灵息",
-        touch: "获得滑翔：从高处跳下，离地 6 米以上按住翻滚展开翅膀，松开落下；滑翔消耗灵息", button: "dodge", action: "dodge" },
+        pc: "获得滑翔：从高处跳下，离地 6 米以上按空格展开翅膀，再按一次收起；滑翔消耗灵息",
+        touch: "获得滑翔：从高处跳下，离地 6 米以上按翻滚键展开翅膀，再按一次收起；滑翔消耗灵息", button: "dodge", action: "dodge" },
     // 获得灵视（栖霞谷，镜中客首杀）：V 键开关（设计 19 §2.1）。手机高亮灵视键（5.17 已进触屏按钮表）
     { id: "spirit", trigger: "abilityGained", level: "op", ability: "spiritSight",
         pc: "获得灵视：按 V 开关。开着时能看见灵桥、灵门和藏起来的东西，每秒消耗灵息",
@@ -290,7 +291,7 @@ export const REACTION_HINTS: Readonly<Record<string, string>> = {
 export const ABILITY_DEMOS: Readonly<Record<string, string>> = {
     swim: "获得 · 游泳：游进深水会消耗灵息，见底就会溺水",
     climb: "获得 · 攀爬：对着陡坡按住前进就能爬上去",
-    glide: "获得 · 滑翔：从高处跳下，按住空格展开翅膀",
+    glide: "获得 · 滑翔：从高处跳下，按空格展开翅膀",
     spiritSight: "获得 · 灵视：按 V 开关，能看见平时看不见的东西",
     ice: "获得 · 冰箭：射水面冻成冰面，叠满冰层冻结敌人",
     thunder: "获得 · 雷箭：弹射到附近的敌人，射水面会导电",

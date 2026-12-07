@@ -5,8 +5,8 @@
  * - 主角离锁点中心的水平距离在 (内圈半径, 外半径 + SEAL_NEAR] 之间时算"在外圈旁边"（外半径 = 内圈 + 厚度 × 格宽，见 world/LockStamps）。
  * - 同一个锁点提示一次后，主角要走远（离开外半径 + SEAL_LEAVE）才会再提示，免得在圈边来回走时一直刷。
  * - 已经到达过的锁点、没有印章的锁点不提示；水圈在有游泳时能直接游过去，也不提示。
- * - 有能力时仍然提示：火箭烧格子、破岩碎石还没接到箭和技能上（docs/玩法说明.md 第 7 节），带上 SEAL_NOT_READY。
- *   接上以后把对应印章从 SEAL_ACTION_PENDING 里去掉。
+ * - 能力都有时不提示。火箭烧密灌木和藤蔓墙、满蓄重箭碎裂岩在批次 C 已接到箭上（Game.arrowTerrain），
+ *   SEAL_ACTION_PENDING 清空了；以后再有"能力有了、动作还没接"的印章，加回这张表就会带上 SEAL_NOT_READY。
  *
  * 文字由 onHint 回调交给组装根（toast.event）。不依赖 Laya，可在 Node 里测试。
  */
@@ -39,8 +39,8 @@ const SEAL_TEXT: Readonly<Record<LockStampShape, { what: string; how: string }>>
     rapidsGate: { what: "唯一的入口是一道急流，逆流游不上去", how: "要用冰箭把急流冻住再走过去" },
 };
 
-/** 打开动作还没实装的印章（火箭烧格子、破岩碎石还没接上）；藤门圈的外层是藤蔓墙，跟着藤蔓墙 */
-export const SEAL_ACTION_PENDING: ReadonlySet<LockStampShape> = new Set<LockStampShape>(["bush", "vineWall", "crackedRock", "vineGate"]);
+/** 打开动作还没实装的印章。阶段 5 起为空：火箭烧格子、破岩碎石都已接上（见文件头） */
+export const SEAL_ACTION_PENDING: ReadonlySet<LockStampShape> = new Set<LockStampShape>([]);
 /** 有能力但动作没实装时补的一句 */
 export const SEAL_NOT_READY = "（这个功能还没做好，暂时进不去）";
 

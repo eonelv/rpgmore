@@ -403,15 +403,14 @@ export const QUESTS: QuestTable = {
         recipe: "coldCoat",
     },
     // 龙脊驿厨子想要明月湖的银鱼（设计 11 §6 的例子：新区域 → 旧区域采集 → 回新区域）。
-    // 5.15 时银鱼只在 data/Fish 的 FISH_STAGE5，不进素材表，collect 目标用不了它；
-    // 这一步用"凑盘缠"的金币代替，奖励是金币（对话文案同步为"盘缠"），差异见 docs/进度/5.15.md。
-    // 5.18 银鱼已并进 FISH 和素材表，可以改回 collect silverfish ×2，但这里还没改，见 docs/进度/5.18.md"湖心岛改设计和鱼表"
+    // 5.15 时银鱼不在素材表，第 2 步临时用"凑 50 金币"代替；5.18 银鱼并进 FISH 和素材表后改回收集银鱼 ×2
+    // （钓到的鱼发 itemGained，source "fish"）。银鱼只在明月湖清晨出，见 data/Fish。
     cross6b: {
         id: "cross6b", name: "明月湖的银鱼", kind: "area", area: "苍龙岭",
         acceptActions: ["quest.cross6b.note"],
         steps: [
-            { text: "去明月湖钓两条银鱼", goal: { type: "reach", place: "渔歌渡" } },
-            { text: "凑齐路上的花销", goal: { type: "collect", item: "gold", count: 50 } },
+            { text: "去明月湖的渔歌渡", goal: { type: "reach", place: "渔歌渡" } },
+            { text: "清早在明月湖钓两条银鱼", goal: { type: "collect", item: "silverfish", count: 2 } },
             { text: "把银鱼带回龙脊驿给厨子", goal: { type: "talk", npc: "cookLongji", dialog: "cookLongji_cross6b_done" } },
         ],
         xp: questXp(20, 0.5),

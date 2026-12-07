@@ -28,6 +28,7 @@ import { MusicRouter } from "./game/MusicRouter";
 import { INPUT_BINDINGS, TouchButtonId } from "./data/Input";
 import { ABILITIES } from "./data/Abilities";
 import { BOSSES } from "./data/Bosses";
+import { ELEMENTS, ElementId } from "./data/Elements";
 import { GOLD_ID } from "./data/Drops";
 import { QUESTS, QUEST_ITEM_SOURCE } from "./data/Quests";
 import { DIALOGS } from "./data/Dialogs";
@@ -1024,7 +1025,8 @@ export class Game {
             } else if (r === "slotLocked") this.toast.event("大招槽 10 级开放");
             else if (r === "locked") this.toast.event("当前大招还没解锁");
         });
-        this.combat.onElementChanged = id => this.toast.event(id === "none" ? "无元素" : `${id === "wind" ? "风" : "火"}元素`);
+        // 元素名读 data/Elements（原来只分风、火两种，冰、雷都写成"火元素"）
+        this.combat.onElementChanged = id => this.toast.event(id === "none" ? "无元素" : `${ELEMENTS[id as ElementId]?.name ?? id}元素`);
         // NPC（3.7）：场景里摆的。interact 靠近 NPC 时交谈，否则砍树（PlayerInput 每帧问 talk）
         const npcSpawns = TownCollector.collectNpcs(scene);
         this.npcs = new NpcManager(scene, npcSpawns);

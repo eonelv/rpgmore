@@ -19,7 +19,8 @@ function make(spots: SealSpot[], mask = 0, reached: string[] = []) {
 test("sealHint：文字说明原因、所需能力和获得地点", () => {
     assert.equal(sealHintText("bush", 0), "这圈密灌木砍不动，要用火箭烧开。你还没有火箭，火箭在赤枫丘获得");
     assert.equal(sealHintText("moat", 0), "这圈水太深，学会游泳才能游过去。你还没有游泳，游泳在明月湖获得");
-    assert.equal(sealHintText("bush", ABILITY_BITS.fire), "这圈密灌木砍不动，要用火箭烧开（这个功能还没做好，暂时进不去）");
+    assert.equal(sealHintText("bush", ABILITY_BITS.fire), null, "有火箭：能烧开（批次 C 接上），不再提示");
+    assert.equal(sealHintText("crackedRock", ABILITY_BITS.breakRock), null, "有破岩：满蓄重箭能碎裂岩，不再提示");
     assert.equal(sealHintText("moat", ABILITY_BITS.swim), null);
     assert.equal(sealHintText("none", 0), null);
 });

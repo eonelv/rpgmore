@@ -9,6 +9,11 @@ import { test, assert } from "./run.ts";
 import { QUESTS } from "../../src/data/Quests.ts";
 import { NPCS, TOWNS } from "../../src/data/Npcs.ts";
 import { DIALOGS } from "../../src/data/Dialogs.ts";
+import { MATERIALS } from "../../src/data/Materials.ts";
+import { fishDef } from "../../src/data/Fish.ts";
+import { TypedEmitter } from "../../src/core/GameEvents.ts";
+import type { EventMap } from "../../src/core/GameEvents.ts";
+import { QuestManager } from "../../src/game/quest/QuestManager.ts";
 
 /** 改动前就有的主线任务 id（3.8 填的第 1、2 章和两条区域故事），5.15 只追加、不改它们 */
 const OLD_QUEST_IDS = ["main1", "main2", "town1", "town2"];
@@ -114,6 +119,41 @@ test("四个区域故事都在，老裁缝的委托给出御寒裘配方", () =>
     for (const id of ["town3", "town4", "town5", "town6"]) assert.equal(QUESTS[id].kind, "area");
     assert.equal(QUESTS.cross6.recipe, "coldCoat");
     assert.equal(QUESTS.cross6.name, "御寒的方子");
+});
+
+test("cross6b 明月湖的银鱼（5.18 改回设计 11 §6）：到渔歌渡 → 收集银鱼 ×2 → 回龙脊驿交厨子；钓到的鱼推进，金币不推进", () => {
+    const q = QUESTS.cross6b;
+    assert.deepEqual(q.steps.map(s => s.goal), [
+        { type: "reach", place: "渔歌渡" },
+        { type: "collect", item: "silverfish", count: 2 },
+        { type: "talk", npc: "cookLongji", dialog: "cookLongji_cross6b_done" },
+    ]);
+    assert.deepEqual(q.items, [{ id: "gold", count: 100 }]);
+    assert.ok(MATERIALS.silverfish, "银鱼在素材表");
+    assert.deepEqual(fishDef("silverfish")!.phases, ["dawn"], "银鱼只在清晨");
+    assert.ok(DIALOGS.cookLongji_cross6b_done.lines.every(l => !l.text.includes("盘缠")), "交付对白不再说凑盘缠");
+
+    const ev = new TypedEmitter<EventMap>();
+    const items: string[] = [];
+    let place = "";
+    const qm = new QuestManager({ events: ev, table: { cross6b: q }, placeName: () => place, rewards: { xp: () => {}, item: (id, n) => { items.push(`${id}x${n}`); } } });
+    const P = { x: 0, z: 0 };
+    assert.equal(qm.accept("cross6b"), true);
+    place = "渔歌渡";
+    qm.update(0.5, P);
+    assert.equal(qm.stepOf("cross6b"), 1);
+    ev.emit("itemGained", { id: "gold", count: 50, source: "loot" });
+    assert.equal(qm.countOf("cross6b"), 0, "金币不算");
+    ev.emit("itemGained", { id: "lakeCarp", count: 1, source: "fish" });
+    assert.equal(qm.countOf("cross6b"), 0, "湖鲤不算");
+    ev.emit("itemGained", { id: "silverfish", count: 1, source: "fish" });
+    assert.equal(qm.countOf("cross6b"), 1);
+    ev.emit("itemGained", { id: "silverfish", count: 1, source: "fish" });
+    assert.equal(qm.stepOf("cross6b"), 2, "两条银鱼够了");
+    ev.emit("talk", { npcId: "cookLongji" });
+    assert.equal(qm.status("cross6b"), "done");
+    assert.deepEqual(items, ["goldx100"]);
+    qm.destroy();
 });
 
 test("现有任务的数量和 id 不变：改动前的主线任务 id 仍在，内容没被改", () => {

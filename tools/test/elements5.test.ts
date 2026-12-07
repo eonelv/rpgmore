@@ -47,6 +47,10 @@ function run(st: ElementStatus, sec: number) {
 
 // ---------------- 冰：减速和冻结（设计 04 §2.1） ----------------
 
+test("元素名（按 Q 切换时的提示读这张表，5 个都要有）：无、风、火、冰、雷", () => {
+    assert.deepEqual(["none", "wind", "fire", "ice", "thunder"].map(id => elementDef(id as never)?.name), ["无", "风", "火", "冰", "雷"]);
+});
+
 test("冰：命中减速 20%，持续 3 秒", () => {
     const a = mon(1, 0);
     const { st } = rig(a);

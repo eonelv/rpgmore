@@ -573,7 +573,7 @@ export const DIALOGS: Readonly<Record<string, DialogDef>> = {
         id: "cookLongji_cross6b_done",
         lines: [
             { who: "cookLongji", text: "好鱼！今晚加餐。" },
-            { who: "cookLongji", text: "这点盘缠你拿着，山路上用得着。" },
+            { who: "cookLongji", text: "这点钱你拿着，算是鱼钱和路费。" },
         ],
     },
     smithLongji_greet: {
