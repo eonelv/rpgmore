@@ -5,14 +5,13 @@
  * FISH_BITE_WINDOW 秒内按键收线 → 拉力条：按住收线（指针往上）、松开放线（指针往下），鱼的挣扎推着指针乱动，
  * 指针在绿区里累计 FISH_HOLD_SECONDS 秒钓到；连续 FISH_ESCAPE_SECONDS 秒在绿区外断线。
  *
- * 鱼的抽取（drawFish）：按地貌（world/Biome 的编号）给基础权重，再乘时段、天气的倍数。阶段 4 只有长风原（平原）、
- * 赤枫丘（秋丘）两种鱼。月华鳞（设计 10 §3.4：明月湖望月台、夜晚 + 满月、10%）先登记数据，明月湖阶段 5 才有，
- * FISH_MOONSCALE_ENABLED = false，只有 DEBUG 开关"钓鱼：全部鱼可钓"打开时能钓到。
+ * 鱼的抽取（drawFish）：按地貌（world/Biome 的编号）给基础权重，再乘时段、天气的倍数。阶段 4 有长风原（平原）、
+ * 赤枫丘（秋丘）两种鱼。月华鳞（设计 10 §3.4：明月湖望月台、夜晚 + 满月、10%）4.4 先登记数据；阶段 5 明月湖已摆好，
+ * 5.18 验收把 FISH_MOONSCALE_ENABLED 改成 true，不开 DEBUG 也能钓（DEBUG"钓鱼：全部鱼可钓"仍管别的阶段开关）。
  *
- * 5.14 补上四区的鱼（湖鲤、银鱼、盲鱼、霞鳟、冰鱼），放在 FISH_STAGE5 里，不进 FISH：tools/test/fishing.test.ts
- * 把 FISH 的 id 快照成阶段 4 的三条，那个测试不在本任务写入范围。接线时把 FISH_STAGE5 并进 FISH，并把
- * FISH_MOONSCALE_ENABLED 改成 true（见 docs/进度/5.14.md 集成说明）。
- * 素材表 data/Materials 里 5.14 只加了月华鳞（rare）；五种普通鱼接线时再补，见 docs/进度/5.14.md。
+ * 5.14 补上四区的鱼（湖鲤、银鱼、盲鱼、霞鳟、冰鱼），先放在 FISH_STAGE5 里。5.18 全部并进 FISH，
+ * 素材表 data/Materials 同步补上：四区的水边平时都能钓；满月夜望月台没抽中月华鳞时出湖鲤（清晨还有银鱼），不会空竿。
+ * FISH_STAGE5 留着空表（5.14 的测试和文档还引用它）。
  *
  * 只放数据和纯函数，不依赖 Laya，也不 import world（实现计划 §2.1）：地貌编号用字面量，
  * tools/test/fishing.test.ts 拿 world/Biome 的 Biome 核对。
@@ -53,8 +52,8 @@ export const FISH_MOVE_EPS = 0.3;
 export const FISH_YIELD = 1;
 /** 月华鳞的固定概率（设计 10 §3.4"10%"）：条件满足时先按它抽，没抽中再按普通权重抽 */
 export const MOONSCALE_CHANCE = 0.1;
-/** 月华鳞阶段 4 能不能钓（明月湖阶段 5 才有）。false 时只有 DEBUG"全部鱼可钓"能钓到 */
-export const FISH_MOONSCALE_ENABLED = false;
+/** 月华鳞能不能钓。阶段 4 是 false（明月湖还没有），阶段 5 明月湖摆好后改成 true（5.18 验收第 4 项） */
+export const FISH_MOONSCALE_ENABLED = true;
 
 // ───────────────────────── 鱼表 ─────────────────────────
 
@@ -96,7 +95,15 @@ export interface FishDef {
  * 鱼表（设计 10 §3.4）。鲫鱼、溪鱼的条件列是"—"（常见），这里的地貌外溢、时段和天气倍数是 4.4 定的：
  * - 鲫鱼：平原 100；秋丘也有一点（20）；清晨、黄昏 ×1.5（鱼在早晚活跃），雨天、雷暴 ×1.5。
  * - 溪鱼：秋丘 100；清晨 ×1.5；多云、雨天、雷暴 ×1.3。
- * - 月华鳞：明月湖望月台、夜晚、满月、10%（设计原文），阶段 4 关闭。
+ * - 湖鲤（5.18 并入）：明月湖 100，常见，条件"—"（设计原文），不分时段、天气；量级同鲫鱼。
+ * - 银鱼（5.18 并入）：明月湖 40，只在清晨，少见（设计原文）；量级同溪鱼。清晨湖鲤 100 : 银鱼 40，银鱼约 29%。
+ * - 盲鱼（5.18 并入）：迷雾林地下河，常见，条件"—"（设计原文）。小地名取 world/Areas 的"古木林"
+ *   （设计 08 §7 的"古木林地下河"锁点），量级同鲫鱼。
+ * - 霞鳟（5.18 并入）：栖霞谷 40，只在晴天，少见（设计原文），量级同溪鱼。
+ * - 冰鱼（5.18 并入）：苍龙岭雪线以上 40，只在雪天，少见（设计原文）。小地名取 world/Areas 的"雪松坳"
+ *   （设计 08 §9"雪线以上的松林"），量级介于溪鱼和月华鳞之间。
+ * - 月华鳞：明月湖望月台、夜晚、满月、10%（设计原文），天气不限；阶段 4 关闭，阶段 5 打开。
+ *   没抽中的 90% 按普通权重抽，夜晚只有湖鲤。
  */
 export const FISH: readonly FishDef[] = [
     {
@@ -110,28 +117,16 @@ export const FISH: readonly FishDef[] = [
         enabled: true, zone: 0.24, strength: 0.45, turnMin: 0.5, turnMax: 1.2,
     },
     {
-        id: "moonScale", name: "月华鳞", biomes: { [FISH_BIOME.Lake]: 1 }, phases: ["night"], fullMoon: true, place: "望月台",
-        chance: MOONSCALE_CHANCE, enabled: FISH_MOONSCALE_ENABLED, zone: 0.16, strength: 0.6, turnMin: 0.4, turnMax: 0.9,
-    },
-];
-
-/**
- * 阶段 5 四个区域的鱼（5.14，设计 10 §3.4）。不在 FISH 里，见文件头的说明。
- * 条件列照设计原文；设计没给的（地貌权重、拉力条、小地名）按鲫鱼、溪鱼、月华鳞的量级取，见 docs/进度/5.14.md。
- * - 湖鲤：明月湖，常见，条件"—"。
- * - 银鱼：明月湖，清晨，少见。
- * - 盲鱼：迷雾林地下河，常见，条件"—"。小地名取 world/Areas 的"古木林"（设计 08 §7 的"古木林地下河"锁点）。
- * - 霞鳟：栖霞谷，晴，少见。
- * - 冰鱼：苍龙岭雪线以上，雪，少见。小地名取 world/Areas 的"雪松坳"（设计 08 §9"雪线以上的松林"）。
- */
-export const FISH_STAGE5: readonly FishDef[] = [
-    {
         id: "lakeCarp", name: "湖鲤", biomes: { [FISH_BIOME.Lake]: 100 },
         enabled: true, zone: 0.3, strength: 0.35, turnMin: 0.8, turnMax: 1.6,
     },
     {
         id: "silverfish", name: "银鱼", biomes: { [FISH_BIOME.Lake]: 40 }, phases: ["dawn"],
         enabled: true, zone: 0.24, strength: 0.45, turnMin: 0.5, turnMax: 1.2,
+    },
+    {
+        id: "moonScale", name: "月华鳞", biomes: { [FISH_BIOME.Lake]: 1 }, phases: ["night"], fullMoon: true, place: "望月台",
+        chance: MOONSCALE_CHANCE, enabled: FISH_MOONSCALE_ENABLED, zone: 0.16, strength: 0.6, turnMin: 0.4, turnMax: 0.9,
     },
     {
         id: "blindFish", name: "盲鱼", biomes: { [FISH_BIOME.Forest]: 100 }, place: "古木林",
@@ -146,6 +141,9 @@ export const FISH_STAGE5: readonly FishDef[] = [
         enabled: true, zone: 0.2, strength: 0.5, turnMin: 0.45, turnMax: 1.0,
     },
 ];
+
+/** 阶段 5 的鱼已全部并进 FISH（5.18，见文件头的说明）。留着空表，5.14 的测试和文档还引用它 */
+export const FISH_STAGE5: readonly FishDef[] = [];
 
 /** 按 id 查鱼；没有返回 undefined */
 export function fishDef(id: string): FishDef | undefined {

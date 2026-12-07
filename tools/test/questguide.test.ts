@@ -255,7 +255,8 @@ test("真实任务表 + 场景（3.11 的 Scene.ls）：除了 use、collect，�
     assert.deepEqual(pt("main1", 2), [180, -420]);
     assert.deepEqual(pt("main1", 5), [390, 455]);
     assert.deepEqual(pt("town1", 0), [-250, 380]);
-    assert.deepEqual(pt("town2", 1), [300, 1700]);
+    // 5.18：晚枫亭画卷挪到 (119, 1674)（原来压在晚枫亭风铃石上，加灵门圈后风铃石被围住）
+    assert.deepEqual(pt("town2", 1), [119, 1674]);
 });
 
 // ───────── 小地图贴边 ─────────

@@ -74,14 +74,14 @@ test("任务引用的 NPC、首领、锁点都在场景里", () => {
     for (const id of refs.npcs) assert.ok(c.npcs.some(n => n.npcId === id), id);
 });
 
-test("锁点连通检查（lockAudit，挂上 layout5 的台地、灵桥）：40 个锁点，通过 23、跳过 17、0 错误", () => {
+test("锁点连通检查（lockAudit，挂上 layout5 的台地、灵桥）：40 个锁点，通过 26、跳过 14、0 错误", () => {
     const s = parseScene(TEXT);
     const terrain = buildTerrain(s.towns, s.spots);
     assert.deepEqual(terrain.errors, []);
     const res = auditSpots(s.spots, s.towns, undefined, {}, terrain);
     assert.equal(res.length, 40);
-    assert.equal(res.filter(r => r.status === "pass").length, 23);
-    assert.equal(res.filter(r => r.status === "skip").length, 17);
+    assert.equal(res.filter(r => r.status === "pass").length, 26);
+    assert.equal(res.filter(r => r.status === "skip").length, 14);
     assert.deepEqual(res.flatMap(r => r.errors), []);
 });
 

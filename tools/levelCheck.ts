@@ -37,6 +37,8 @@ import { BOSSES, BOSS_LAIR_RADIUS_MAX, BOSS_LAIR_RADIUS_MIN } from "../src/data/
 import { NPCS, TOWNS } from "../src/data/Npcs.ts";
 import { QUESTS } from "../src/data/Quests.ts";
 import { ABILITY_BITS } from "../src/data/Abilities.ts";
+import { BASE_STAMINA } from "../src/data/Balance.ts";
+import { SWIM_SPEED, SWIM_STAMINA_RATE } from "../src/data/Locomotion.ts";
 import { UNIT_DEFS } from "../src/data/Units.ts";
 import { newPlaceInfo, placeAt } from "../src/world/Areas.ts";
 import { LockSpotInfo, LockStampRegistry, outerRadius } from "../src/world/LockStamps.ts";
@@ -299,6 +301,77 @@ function unreachableFromSpawn(nav: NavGrid, spawn: { x: number; z: number }, pts
     return pts.filter(p => !reached(p.x, p.z)).map(p => p.label);
 }
 
+/**
+ * 游泳一口气最远多少米（设计 05 §3、§4.1）：初始灵息上限 BASE_STAMINA ÷ 游泳耗灵息 SWIM_STAMINA_RATE × 游泳速度 SWIM_SPEED
+ * = 100 ÷ 8 × 9 = 112.5 米
+ */
+export const SWIM_FULL_METERS = BASE_STAMINA / SWIM_STAMINA_RATE * SWIM_SPEED;
+/** 每段连续的水最多用掉多少灵息（湖心岛游泳路线，设计 08 §6、§17）：留 20% 给绕路、停顿、被水鬼拖 */
+export const SWIM_REST_BUDGET = 0.8;
+/** 每段连续的水最多几格：112.5 × 0.8 ÷ 2 = 45 格（90 米） */
+export const SWIM_SEGMENT_MAX_CELLS = Math.floor(SWIM_FULL_METERS * SWIM_REST_BUDGET / CELL);
+/** 湖心岛两项连通检查的窗口外扩（米）：200 米时窗口切掉了经芦花滩的那条路，二分出来的段长会偏大（5.18 验收实测） */
+export const SWIM_LAIR_PAD = 400;
+
+/** 到得了 target 所需的最小每段连续游泳格数（二分）；hi 格也到不了返回 -1 */
+export function minSwimSegment(nav: NavGrid, start: { x: number; z: number }, target: { label: string; x: number; z: number }, hi = 300, pad = SWIM_LAIR_PAD): number {
+    if (swimBudgetUnreachable(nav, start, [target], hi, pad).length) return -1;
+    let lo = 0;
+    while (lo < hi) {
+        const m = (lo + hi) >> 1;
+        if (swimBudgetUnreachable(nav, start, [target], m, pad).length) lo = m + 1; else hi = m;
+    }
+    return lo;
+}
+
+/**
+ * 按灵息算的连通检查（湖心岛游泳路线，每段水一口气游完）：带着游泳从 start 出发，四邻接，在水格（Cell.Water）里每走一格连续游泳格数 +1，
+ * 走上不是水的可走格清零，超过 maxCells 就不能再往前。返回走不到的点的 label。
+ * 涉水（离岸 ≤ 1 格按步行）这里也算游泳，比游戏里严一点。maxCells = 0 等于不带游泳
+ */
+export function swimBudgetUnreachable(nav: NavGrid, start: { x: number; z: number }, pts: { label: string; x: number; z: number }[],
+    maxCells: number, pad = REACH_PAD): string[] {
+    const xs = [start.x, ...pts.map(p => p.x)], zs = [start.z, ...pts.map(p => p.z)];
+    const ox = Math.floor((Math.min(...xs) - pad) / CELL), oz = Math.floor((Math.min(...zs) - pad) / CELL);
+    const w = Math.ceil((Math.max(...xs) + pad) / CELL) - ox + 1, h = Math.ceil((Math.max(...zs) + pad) / CELL) - oz + 1;
+    const UNSEEN = 0x7fff;
+    const best = new Int16Array(w * h).fill(UNSEEN);
+    // 一格的连续游泳格数只会变小，最多重新入队 maxCells + 1 次，普通数组当队列不会丢格子
+    const queue: number[] = [];
+    const s = cellOf(start.x, start.z);
+    const s0 = (s.gz - oz) * w + (s.gx - ox);
+    best[s0] = 0; queue.push(s0);
+    const mask = ABILITY_BITS.swim;
+    for (let qi = 0; qi < queue.length; qi++) {
+        const i = queue[qi];
+        const c = best[i], lx = i % w, lz = (i / w) | 0;
+        const visit = (x: number, z: number) => {
+            if (x < 0 || z < 0 || x >= w || z >= h) return;
+            const k = nav.kind(x + ox, z + oz);
+            if (!isWalkableFor(k, mask)) return;
+            const nc = k === Cell.Water ? c + 1 : 0;
+            if (nc > maxCells) return;
+            const j = z * w + x;
+            if (nc >= best[j]) return;
+            best[j] = nc;
+            queue.push(j);
+        };
+        visit(lx - 1, lz); visit(lx + 1, lz); visit(lx, lz - 1); visit(lx, lz + 1);
+    }
+    const reached = (x: number, z: number) => {
+        const g = cellOf(x, z);
+        for (let dz = -REACH_NEAR_CELLS; dz <= REACH_NEAR_CELLS; dz++) {
+            for (let dx = -REACH_NEAR_CELLS; dx <= REACH_NEAR_CELLS; dx++) {
+                const lx = g.gx + dx - ox, lz = g.gz + dz - oz;
+                if (lx < 0 || lz < 0 || lx >= w || lz >= h) continue;
+                if (best[lz * w + lx] !== UNSEEN) return true;
+            }
+        }
+        return false;
+    };
+    return pts.filter(p => !reached(p.x, p.z)).map(p => p.label);
+}
+
 /** 检查场景文本（Scene.ls 的内容） */
 export function checkLevel(text: string): LevelResult {
     const c = parseLevel(text);
@@ -339,9 +412,11 @@ export function checkLevel(text: string): LevelResult {
     // 5.18：台地、灵桥（layout5 的 TERRACE_LAYOUT、BRIDGE_LAYOUT）和游戏一样挂上：印章 [聚落, 锁点, 台地坡环, 灵桥]，加台地高度钩子
     const terrain = buildTerrain(c.towns, c.spots);
     errors.push(...terrain.errors);
-    notes.push(`地形：台地 ${terrain.terraces.all.length}、灵桥 ${terrain.bridges.all.length}（tools/scene/layout5）`);
-    const stamps = [tr.stamp, lr.stamp, terrain.terraces.stamp, terrain.bridges.stamp];
-    setHeightHook(terrain.terraces.hook);
+    notes.push(`地形：台地 ${terrain.terraces.all.length}、小岛 ${terrain.islets.all.length}、灵桥 ${terrain.bridges.all.length}（src/data/Terrain）`);
+    // 5.18 任务 3：小岛在台地之后、灵桥之前；高度钩子 [台地, 小岛, 锁点深谷]，和组装根（Game.ts）一样
+    // 雷门通道（5.18 断云崖捷径）在小岛之后、灵桥之前，门关着
+    const stamps = [tr.stamp, lr.stamp, terrain.terraces.stamp, terrain.islets.stamp, terrain.passes.stamp, terrain.bridges.stamp];
+    setHeightHook([terrain.terraces.hook, terrain.islets.hook, terrain.passes.hook, lr.heightHook]);
     setChunkStamp(stamps);
     try {
         const nav = new NavGrid();
@@ -632,6 +707,18 @@ export function checkLevel(text: string): LevelResult {
         // 水生首领的巢穴：带着游泳走得到就行（见 lairSwims）
         const swimLairs = c.lairs.filter(l => lairSwims(l.bossId)).map(l => ({ label: `首领 ${l.bossId} 的巢穴`, x: l.x, z: l.z }));
         if (swimLairs.length) for (const label of unreachableFromSpawn(nav, spawn, swimLairs, ABILITY_BITS.swim)) errors.push(`${label}：从出生点带着游泳也走不到`);
+        // 5.18 验收第 2 项（设计 08 §17）：水生首领巢穴（湖心岛）不带游泳走不到；带游泳按灵息分段走得到
+        // （每段连续的水 ≤ SWIM_SEGMENT_MAX_CELLS 格，上岸清零）。起点：出生点、家园落点
+        const starts = [{ name: "出生点", x: spawn.x, z: spawn.z },
+            ...(home ? [{ name: "家园", x: home.x + HOME_LANDING.x, z: home.z + HOME_LANDING.z }] : [])];
+        for (const l of swimLairs) {
+            for (const st of starts) {
+                if (swimBudgetUnreachable(nav, st, [l], 0, SWIM_LAIR_PAD).length === 0) errors.push(`${l.label}：从${st.name}不带游泳也走得到（设计 08 §17 要先有游泳）`);
+                const need = minSwimSegment(nav, st, l);
+                if (need < 0 || need > SWIM_SEGMENT_MAX_CELLS) errors.push(`${l.label}：从${st.name}按灵息游不到（最长一段要 ${need < 0 ? "> 300" : need} 格，上限 ${SWIM_SEGMENT_MAX_CELLS} 格）`);
+                notes.push(`${l.label}：从${st.name}不带游泳走不到；带游泳最长一段连续水 ${need} 格（${need * CELL} 米，上限 ${SWIM_SEGMENT_MAX_CELLS} 格 = 一口气 ${SWIM_FULL_METERS} 米的 ${SWIM_REST_BUDGET * 100}%）`);
+            }
+        }
 
         // ── 主线数量 ──
         const mugeWolves = c.spawns.filter(s => s.kind === "wolf" && placeOf(s.x, s.z).place === "牧歌坪").reduce((a, s) => a + s.count, 0);

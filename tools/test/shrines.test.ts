@@ -8,7 +8,7 @@ import { test, assert } from "./run.ts";
 import { events } from "../../src/core/GameEvents.ts";
 import { Stamina } from "../../src/game/actors/Stamina.ts";
 import { Shrines, shrineStaminaMax, shrineActivatedText } from "../../src/game/explore/Shrines.ts";
-import { SpotRewards, RewardSpotRef, SpotRewardSink, isHiddenChest, spotReward } from "../../src/game/explore/SpotRewards.ts";
+import { SpotRewards, RewardSpotRef, SpotRewardSink, isHiddenChest, spotReward, spotRewardText } from "../../src/game/explore/SpotRewards.ts";
 import { SHRINE_STAMINA_BONUS, SPOT_REWARDS } from "../../src/data/Explore.ts";
 import { LOCK_LAYOUT } from "../scene/layout311.ts";
 import { LOCK_LAYOUT as LOCK_LAYOUT_5 } from "../scene/layout5.ts";
@@ -264,4 +264,39 @@ test("spotRewards（5.6b 鹰眼「洞察」）：灵视关着，revealed 为真�
     r.update(0, 50);
     assert.equal(r.chests[1].visible, false);
     assert.equal(r.chests[1].claimed, true);
+});
+
+test("spotRewards（5.18 偏差 4）：ability 奖励调 sink.ability；没有回调不发；摘星峰顶给滑翔", () => {
+    assert.deepEqual(SPOT_REWARDS.ability_glide, { type: "ability", abilityId: "glide" });
+    assert.deepEqual(spotReward({ reward: "ability_glide" }), { type: "ability", abilityId: "glide" });
+    assert.equal(spotRewardText({ type: "ability", abilityId: "glide" }), "得到了新的能力");
+    const peak = LOCK_LAYOUT_5.find(e => e.props.spotId === "canglong_peakTop");
+    assert.ok(peak);
+    assert.equal(peak!.props.reward, "ability_glide");
+
+    const spots: RewardSpotRef[] = [{ id: "peak", x: 0, z: 0, kind: "chest", reward: "ability_glide", needs: [] }];
+    const base: SpotRewardSink = { chest: () => true, gear: () => true, lore: () => true };
+    // 没有 ability 回调：不发、不记已领
+    const a = new SpotRewards({ spots, reached: () => true, sink: base });
+    a.update(0, 0);
+    assert.equal(a.isClaimed("peak"), false);
+    // 有回调：模拟 Abilities.grant 的去重，只第一次真正授予
+    const owned = new Set<string>();
+    const gained: string[] = [];
+    const grant = (id: string) => { if (!owned.has(id)) { owned.add(id); gained.push(id); } return true; };
+    const b = new SpotRewards({ spots, reached: () => true, sink: { ...base, ability: id => grant(id) } });
+    const claimed: string[] = [];
+    b.onClaimed = (id, rw) => claimed.push(id + ":" + rw.type);
+    b.update(0, 0); b.update(0, 0); b.update(10, 0); b.update(0, 0);
+    assert.deepEqual(gained, ["glide"]);
+    assert.deepEqual(claimed, ["peak:ability"]);
+    assert.equal(b.isClaimed("peak"), true);
+    // main6 老人随后再授予一次（保底）：已经有了，不再算获得
+    grant("glide");
+    assert.deepEqual(gained, ["glide"]);
+    // 已经从老人那里拿到滑翔的玩家走到峰顶：回调返回 true，记为已领，不重复获得
+    const c = new SpotRewards({ spots, reached: () => true, sink: { ...base, ability: id => grant(id) } });
+    c.update(0, 0);
+    assert.equal(c.isClaimed("peak"), true);
+    assert.deepEqual(gained, ["glide"]);
 });

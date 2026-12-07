@@ -20,10 +20,19 @@ import { NPCS, NPC_ROLES, TOWNS, TOWN_NPC_MAX, TOWN_NPC_MIN } from "../src/data/
 import { DIALOGS, MAX_CHOICES, MAX_LINES_PER_DIALOG, SPEAKER_NARRATOR, SPEAKER_PLAYER, isValidSpeaker } from "../src/data/Dialogs.ts";
 import { ABILITY_BITS } from "../src/data/Abilities.ts";
 import {
-  CELL_ACTIONS, CELL_ACTION_NEEDS, CellAction, EDIT_EXPIRE_SECONDS, LOCK_STAMP_CELL, LOCK_STAMP_KINDS, LOCK_STAMP_MIN_CELLS, LOCK_STAMP_OPENS,
+  CELL_ACTIONS, CELL_ACTION_NEEDS, CellAction, EDIT_EXPIRE_SECONDS, LOCK_STAMP_CELL, LOCK_STAMP_GATED, LOCK_STAMP_KINDS, LOCK_STAMP_LAYERS, LOCK_STAMP_MIN_CELLS, LOCK_STAMP_OPENS,
   LockStampShape, PERMANENT_FROM, RESOURCE_AREAS,
 } from "../src/data/World.ts";
-import { isWalkableFor } from "../src/world/WorldConfig.ts";
+import { CELL, isWalkableFor } from "../src/world/WorldConfig.ts";
+import { FOG_ZONES, MECHANISMS, MECH_LOCK_GEOMS, MECH_SPOT_MAX_DIST } from "../src/data/Mechanisms.ts";
+import { THUNDER_PASS_LAYOUT, thunderPassCells } from "../src/data/Terrain.ts";
+import { Mechanisms } from "../src/game/world/Mechanisms.ts";
+import { FogZones } from "../src/game/world/FogZones.ts";
+import { bossDef } from "../src/data/Bosses.ts";
+import { LockSpotInfo, LockSpotProps, lockSpotFromProps } from "../src/world/LockStamps.ts";
+import { lockGateCells, lockGateRect } from "../src/data/World.ts";
+import { LOCK_LAYOUT as LOCK_LAYOUT_311 } from "./scene/layout311.ts";
+import { LOCK_LAYOUT as LOCK_LAYOUT_5 } from "./scene/layout5.ts";
 import { AREA_STORY_STEPS_MAX, AREA_STORY_STEPS_MIN, QUESTS } from "../src/data/Quests.ts";
 
 /** 一个检查项 */
@@ -293,21 +302,38 @@ register("任务表 QUESTS", () => {
 register("锁点印章 LOCK_STAMP_*", () => {
   const errs: string[] = [];
   const shapes = LOCK_STAMP_KINDS.map((k) => k.id).filter((id) => id !== "none") as LockStampShape[];
+  // 5.18：一种印章可以有几层（LOCK_STAMP_LAYERS）、要几项能力（LOCK_STAMP_OPENS 是数组）。
+  // 每层的格子：不带能力不可走；不要能力的动作打不开；能被 opens 里的某一项打开（走过去、动作改掉；深谷 17 由滑翔跨越）；
+  // opens 里的每一项都至少打开一层（否则这项能力是多余的，锁点的 needs 会多要求一项）
   for (const sh of shapes) {
-    const min = LOCK_STAMP_MIN_CELLS[sh], cell = LOCK_STAMP_CELL[sh], opens = LOCK_STAMP_OPENS[sh];
+    const min = LOCK_STAMP_MIN_CELLS[sh], cell = LOCK_STAMP_CELL[sh], opens = LOCK_STAMP_OPENS[sh], layers = LOCK_STAMP_LAYERS[sh];
     if (!(Number.isInteger(min) && min >= 1)) errs.push(`印章 ${sh}：最小尺寸应为正整数`);
-    if (cell === undefined) { errs.push(`印章 ${sh}：没有格子类型`); continue; }
-    if (!opens || ABILITY_BITS[opens] === undefined) { errs.push(`印章 ${sh}：打开它的能力 "${opens}" 不在能力表里`); continue; }
-    if (isWalkableFor(cell, 0)) errs.push(`印章 ${sh}：格子 ${cell} 不带能力就能走`);
-    let openedBy = isWalkableFor(cell, ABILITY_BITS[opens]) ? "walk" : "";
-    for (const a of Object.keys(CELL_ACTIONS) as CellAction[]) {
-      const r = CELL_ACTIONS[a][cell];
-      if (!r || !isWalkableFor(r.to, 0)) continue;
-      const need = CELL_ACTION_NEEDS[a];
-      if (need === null) errs.push(`印章 ${sh}：格子 ${cell} 用"${a}"不要能力就能打开，锁不住`);
-      else if (need === opens) openedBy = a;
+    if (cell === undefined || !layers || layers.length === 0) { errs.push(`印章 ${sh}：没有格子类型`); continue; }
+    if (!opens || opens.length === 0 || opens.some(o => ABILITY_BITS[o] === undefined)) {
+      errs.push(`印章 ${sh}：打开它的能力 [${(opens ?? []).join(", ")}] 不在能力表里`); continue;
     }
-    if (!openedBy) errs.push(`印章 ${sh}：带上 ${opens} 也打不开格子 ${cell}`);
+    const used = new Set<string>();
+    for (const layer of layers) {
+      const c = layer.cell;
+      if (!(Number.isInteger(layer.min) && layer.min >= 1)) errs.push(`印章 ${sh}：格子 ${c} 那层的最小厚度应为正整数`);
+      if (isWalkableFor(c, 0)) errs.push(`印章 ${sh}：格子 ${c} 不带能力就能走`);
+      const by: string[] = [];
+      for (const o of opens) if (isWalkableFor(c, ABILITY_BITS[o])) by.push(o);
+      if (c === 17 && opens.indexOf("glide") >= 0) by.push("glide");   // 深谷：滑翔跨越（不是走）
+      if (c === 17 && opens.indexOf("spiritSight") >= 0) by.push("spiritSight");   // 峡谷圈：开着灵视走跨深谷的灵桥
+      // 5.18 机关锁（雷门圈、急流圈）：环是岩石，门口由机关打开（雷石 / 避雷针改成碎石，急流冻成冰），见 tools/lockAudit 的 mechanismNav
+      if (LOCK_STAMP_GATED.has(sh)) for (const o of opens) by.push(o);
+      for (const a of Object.keys(CELL_ACTIONS) as CellAction[]) {
+        const r = CELL_ACTIONS[a][c];
+        if (!r || !isWalkableFor(r.to, 0)) continue;
+        const need = CELL_ACTION_NEEDS[a];
+        if (need === null) errs.push(`印章 ${sh}：格子 ${c} 用"${a}"不要能力就能打开，锁不住`);
+        else if (opens.indexOf(need) >= 0) by.push(need);
+      }
+      if (by.length === 0) errs.push(`印章 ${sh}：带上 [${opens.join(", ")}] 也打不开格子 ${c}`);
+      for (const b of by) used.add(b);
+    }
+    for (const o of opens) if (!used.has(o)) errs.push(`印章 ${sh}：能力 ${o} 打不开任何一层，不该列在 LOCK_STAMP_OPENS 里`);
   }
   for (const a of Object.keys(CELL_ACTION_NEEDS) as CellAction[]) {
     const need = CELL_ACTION_NEEDS[a];
@@ -349,6 +375,53 @@ register("资源点 RESOURCE_AREAS / 宝箱 CHEST_TABLE", () => {
   if (CHEST_MAT_COUNT[0] < 1 || CHEST_MAT_COUNT[0] > CHEST_MAT_COUNT[1]) errs.push(`CHEST_MAT_COUNT ${JSON.stringify(CHEST_MAT_COUNT)} 不合法`);
   const icons = join(dirname(fileURLToPath(import.meta.url)), "..", "assets", "gen", "icons", "mat");
   for (const id of Object.keys(MATERIALS)) if (!existsSync(join(icons, `icon_mat_${id}.png`))) errs.push(`素材 ${id} 没有图标 icon_mat_${id}.png`);
+  return errs;
+});
+
+// 机关和雾区（data/Mechanisms.ts，任务 5.18）：Mechanisms.check、FogZones.check；spot 在锁点摆放表里、离锁点 ≤ MECH_SPOT_MAX_DIST 米；
+// needsBoss、clearedBy 是真实首领；雷门圈的 gate、急流圈的 rect 和锁点印章算出的门口一致（data/World 的 lockGateCells）；
+// MECH_LOCK_GEOMS 和摆放表的锁点一致；每个雷门圈、急流圈锁点都有机关开门
+register("机关和雾区 MECHANISMS / FOG_ZONES", () => {
+  const errs = [...Mechanisms.check(MECHANISMS), ...FogZones.check(FOG_ZONES)];
+  const spots = new Map<string, LockSpotInfo>();
+  for (const e of [...LOCK_LAYOUT_311, ...LOCK_LAYOUT_5]) {
+    const s = lockSpotFromProps(e.props as unknown as LockSpotProps, e.x, e.z, e.name);
+    spots.set(s.id, s);
+  }
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  for (const [id, g] of Object.entries(MECH_LOCK_GEOMS)) {
+    const s = spots.get(id);
+    if (!s) { errs.push(`MECH_LOCK_GEOMS.${id}：锁点表里没有`); continue; }
+    if (s.x !== g.x || s.z !== g.z || s.inner !== g.inner || s.thickness !== g.thickness || (s.gateAngle ?? 0) !== (g.gateAngle ?? 0))
+      errs.push(`MECH_LOCK_GEOMS.${id}：和锁点表不一致（表里 ${s.x},${s.z} 内圈 ${s.inner} 厚 ${s.thickness} 门口 ${s.gateAngle}）`);
+  }
+  for (const m of MECHANISMS) {
+    const tag = `机关 ${m.id}`;
+    if (m.needsBoss !== undefined && !bossDef(m.needsBoss)) errs.push(`${tag}：needsBoss "${m.needsBoss}" 不是首领 id`);
+    if (m.spot === undefined) continue;
+    const s = spots.get(m.spot);
+    if (!s) { errs.push(`${tag}：锁点 ${m.spot} 不在锁点摆放表里`); continue; }
+    let mx = m.x, mz = m.z;
+    if (m.kind === "rapids" && m.rect) { mx = (m.rect[0] + m.rect[2] + 1) / 2 * CELL; mz = (m.rect[1] + m.rect[3] + 1) / 2 * CELL; }
+    if (mx !== undefined && mz !== undefined) {
+      const d = Math.hypot(mx - s.x, mz - s.z);
+      if (d > MECH_SPOT_MAX_DIST) errs.push(`${tag}：离锁点 ${m.spot} ${d.toFixed(1)} 米，超过 ${MECH_SPOT_MAX_DIST} 米`);
+    }
+    if (s.stamp === "thunderGate" && !same(m.gate ?? [], lockGateCells(s))) errs.push(`${tag}：gate 和锁点 ${s.id} 雷门圈的门口不一致`);
+    if (s.stamp === "rapidsGate" && (m.kind !== "rapids" || !same(m.rect, lockGateRect(s)))) errs.push(`${tag}：急流 rect 和锁点 ${s.id} 急流圈的门口不一致`);
+  }
+  for (const s of spots.values()) {
+    if (s.stamp === "thunderGate" && !MECHANISMS.some(m => m.spot === s.id && (m.kind === "thunderStone" || m.kind === "lightningRod")))
+      errs.push(`锁点 ${s.id}：雷门圈没有雷石或避雷针开门`);
+    if (s.stamp === "rapidsGate" && !MECHANISMS.some(m => m.spot === s.id && m.kind === "rapids")) errs.push(`锁点 ${s.id}：急流圈没有急流`);
+  }
+  // 雷门通道（5.18 断云崖捷径，data/Terrain）：每条都有一块雷石开门，gate 和通道的门格子一致
+  for (const t of THUNDER_PASS_LAYOUT) {
+    const gate = thunderPassCells(t).gate;
+    if (gate.length === 0) errs.push(`雷门通道 ${t.id}：门是空的`);
+    if (!MECHANISMS.some(m => m.kind === "thunderStone" && same(m.gate ?? [], gate))) errs.push(`雷门通道 ${t.id}：没有 gate 和门格子一致的雷石`);
+  }
+  for (const z of FOG_ZONES) if (z.clearedBy !== undefined && !bossDef(z.clearedBy)) errs.push(`雾区 ${z.id}：clearedBy "${z.clearedBy}" 不是首领 id`);
   return errs;
 });
 

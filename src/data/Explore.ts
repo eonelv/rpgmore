@@ -93,6 +93,7 @@ export const SHRINE_STAMINA_BONUS = 10;
  * - rune：技能符文（5.6b 实现符文系统，这里只给 id）
  * - lore：剧情碎片（设计 12 §7、11）
  * - legendaryRecipe：传说词条图纸（占位，没有图纸系统）
+ * - ability：一项世界能力（5.18 偏差 4：摘星峰顶给滑翔，设计 08 §9）。组装根调 Abilities.grant，重复授予什么都不做
  */
 export type SpotRewardDef =
     | { readonly type: "shrine" }
@@ -101,7 +102,8 @@ export type SpotRewardDef =
     | { readonly type: "gear"; readonly quality: "purple" }
     | { readonly type: "rune"; readonly runeId: string }
     | { readonly type: "lore"; readonly loreId: string; readonly name: string }
-    | { readonly type: "legendaryRecipe" };
+    | { readonly type: "legendaryRecipe" }
+    | { readonly type: "ability"; readonly abilityId: string };
 
 /**
  * 奖励表编号 → 奖励（编号是 tools/scene/layout311 的 LOCK_LAYOUT 里锁点的 reward，按设计 08 §4、§5 锁点表的奖励起名）。
@@ -126,6 +128,8 @@ export const SPOT_REWARDS: Readonly<Record<string, SpotRewardDef>> = {
     lore_xiayinMaster: { type: "lore", loreId: "lore_xiayinMaster", name: "霞隐观主" },
     lore_rocGuardian: { type: "lore", loreId: "lore_rocGuardian", name: "苍鹏与守山人" },
     legendaryAffixRecipe: { type: "legendaryRecipe" },
+    // 5.18 偏差 4：摘星峰顶（canglong_peakTop）给滑翔（设计 08 §9"登上摘星峰 → 滑翔"）；main6 的 ability: glide 留着当保底
+    ability_glide: { type: "ability", abilityId: "glide" },
 };
 
 /**

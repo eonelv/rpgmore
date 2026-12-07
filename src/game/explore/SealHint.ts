@@ -27,10 +27,20 @@ const SEAL_TEXT: Readonly<Record<LockStampShape, { what: string; how: string }>>
     bush: { what: "这圈密灌木砍不动", how: "要用火箭烧开" },
     vineWall: { what: "这道藤蔓墙砍不动", how: "要用火箭烧开" },
     crackedRock: { what: "这道岩石有裂纹", how: "要用破岩击碎" },
+    // 5.18
+    spiritGate: { what: "这里有一道看不见的门", how: "开着灵视才能穿过去" },
+    vineGate: { what: "藤蔓墙后面还有一道看不见的门", how: "要用火箭烧开藤蔓，再开着灵视穿过去" },
+    chasm: { what: "这道深谷跳不过去，也爬不下去", how: "要从高处滑翔过去" },
+    chasmMoat: { what: "深谷那边是一片深水", how: "要从高处滑翔过去，再游到岛上" },
+    moatGate: { what: "深水中间有一道看不见的门", how: "要游过去，再开着灵视穿过去" },
+    gorge: { what: "这道深谷跳不过去，也爬不下去", how: "开着灵视才看得见、走得上谷上的灵桥" },
+    // 5.18 机关锁
+    thunderGate: { what: "岩石把这里围住了，只有一道石门", how: "要用雷箭激活门外的雷石，或在雷暴天用雷箭引雷" },
+    rapidsGate: { what: "唯一的入口是一道急流，逆流游不上去", how: "要用冰箭把急流冻住再走过去" },
 };
 
-/** 打开动作还没实装的印章（火箭烧格子、破岩碎石还没接上） */
-export const SEAL_ACTION_PENDING: ReadonlySet<LockStampShape> = new Set<LockStampShape>(["bush", "vineWall", "crackedRock"]);
+/** 打开动作还没实装的印章（火箭烧格子、破岩碎石还没接上）；藤门圈的外层是藤蔓墙，跟着藤蔓墙 */
+export const SEAL_ACTION_PENDING: ReadonlySet<LockStampShape> = new Set<LockStampShape>(["bush", "vineWall", "crackedRock", "vineGate"]);
 /** 有能力但动作没实装时补的一句 */
 export const SEAL_NOT_READY = "（这个功能还没做好，暂时进不去）";
 
@@ -40,16 +50,21 @@ export const SEAL_NOT_READY = "（这个功能还没做好，暂时进不去）"
 export function sealHintText(stamp: LockStampKind, mask: number): string | null {
     if (stamp === "none") return null;
     const t = SEAL_TEXT[stamp];
-    const need: AbilityId = LOCK_STAMP_OPENS[stamp];
-    const has = (mask & ABILITY_BITS[need]) !== 0;
-    if (has) {
+    // 5.18：一种印章可以要几项能力（藤门圈 火箭 + 灵视、深谷水圈 滑翔 + 游泳），只提还缺的
+    const missing: AbilityId[] = LOCK_STAMP_OPENS[stamp].filter(n => (mask & ABILITY_BITS[n]) === 0);
+    if (missing.length === 0) {
         if (!SEAL_ACTION_PENDING.has(stamp)) return null;
         return `${t.what}，${t.how}${SEAL_NOT_READY}`;
     }
-    const def = ABILITIES.find(a => a.id === need);
-    const name = def ? def.name : need;
-    const where = def ? `，${name}在${def.where}获得` : "";
-    return `${t.what}，${t.how}。你还没有${name}${where}`;
+    const info = missing.map(need => {
+        const def = ABILITIES.find(a => a.id === need);
+        return { name: def ? def.name : need, where: def ? def.where : "" };
+    });
+    if (info.length === 1) {
+        const { name, where } = info[0];
+        return `${t.what}，${t.how}。你还没有${name}${where ? `，${name}在${where}获得` : ""}`;
+    }
+    return `${t.what}，${t.how}。你还没有${info.map(i => i.where ? `${i.name}（在${i.where}获得）` : i.name).join("、")}`;
 }
 
 /** 锁点（LockSpotInfo 的子集） */

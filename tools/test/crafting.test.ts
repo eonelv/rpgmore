@@ -76,7 +76,7 @@ test("数据：设计 10 §4.2 的料理配方；装备金币 白 200 / 绿 600 
 });
 
 test("数据：任意鱼 = 非稀有的鱼，按素材表顺序", () => {
-    assert.deepEqual(anyMatIds(ANY_FISH), ["crucian", "creekFish"]);
+    assert.deepEqual(anyMatIds(ANY_FISH), ["crucian", "creekFish", "lakeCarp", "silverfish", "blindFish", "glowTrout", "iceFish"], "5.18 补进四区的鱼");
     assert.equal(anyMatIds("oak"), null);
 });
 

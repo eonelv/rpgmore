@@ -1045,7 +1045,7 @@
                   ],
                   "kind": "lore",
                   "reward": "lore_stationTale1",
-                  "stamp": "none",
+                  "stamp": "spiritGate",
                   "inner": 3
                 }
               ]
@@ -1057,9 +1057,9 @@
               "transform": {
                 "localPosition": {
                   "_$type": "Vector3",
-                  "x": 470,
+                  "x": 236,
                   "y": 0,
-                  "z": 480
+                  "z": 846
                 }
               },
               "_$comp": [
@@ -1072,7 +1072,7 @@
                   ],
                   "kind": "shrine",
                   "reward": "shrine",
-                  "stamp": "none",
+                  "stamp": "chasm",
                   "inner": 3
                 }
               ]
@@ -1127,7 +1127,7 @@
                   ],
                   "kind": "chest",
                   "reward": "purpleGear",
-                  "stamp": "vineWall",
+                  "stamp": "vineGate",
                   "inner": 3
                 }
               ]
@@ -1221,9 +1221,9 @@
               "transform": {
                 "localPosition": {
                   "_$type": "Vector3",
-                  "x": 300,
+                  "x": 119,
                   "y": 0,
-                  "z": 1700
+                  "z": 1674
                 }
               },
               "_$comp": [
@@ -1236,7 +1236,7 @@
                   ],
                   "kind": "lore",
                   "reward": "lore_mapleBurnerOrigin",
-                  "stamp": "none",
+                  "stamp": "spiritGate",
                   "inner": 3
                 }
               ]
@@ -1263,7 +1263,7 @@
                   ],
                   "kind": "shrine",
                   "reward": "shrine",
-                  "stamp": "none",
+                  "stamp": "chasm",
                   "inner": 3
                 }
               ]
@@ -1344,8 +1344,9 @@
                   ],
                   "kind": "shrine",
                   "reward": "shrine",
-                  "stamp": "none",
-                  "inner": 4
+                  "stamp": "rapidsGate",
+                  "inner": 4,
+                  "gateAngle": 90
                 }
               ]
             },
@@ -1399,7 +1400,7 @@
                   ],
                   "kind": "lore",
                   "reward": "lore_shipOwner",
-                  "stamp": "none",
+                  "stamp": "moatGate",
                   "inner": 4
                 }
               ]
@@ -1411,9 +1412,9 @@
               "transform": {
                 "localPosition": {
                   "_$type": "Vector3",
-                  "x": 1857,
+                  "x": 1433,
                   "y": 0,
-                  "z": 486
+                  "z": 238
                 }
               },
               "_$comp": [
@@ -1426,7 +1427,7 @@
                   ],
                   "kind": "shrine",
                   "reward": "shrine",
-                  "stamp": "none",
+                  "stamp": "chasm",
                   "inner": 4
                 }
               ]
@@ -1480,8 +1481,9 @@
                   ],
                   "kind": "chest",
                   "reward": "purpleGear",
-                  "stamp": "none",
-                  "inner": 3
+                  "stamp": "thunderGate",
+                  "inner": 3,
+                  "gateAngle": 0
                 }
               ]
             },
@@ -1507,7 +1509,7 @@
                   ],
                   "kind": "lore",
                   "reward": "lore_wardenOath",
-                  "stamp": "none",
+                  "stamp": "spiritGate",
                   "inner": 4
                 }
               ]
@@ -1600,9 +1602,9 @@
               "transform": {
                 "localPosition": {
                   "_$type": "Vector3",
-                  "x": 1073,
+                  "x": 729,
                   "y": 0,
-                  "z": -1032
+                  "z": -960
                 }
               },
               "_$comp": [
@@ -1615,7 +1617,7 @@
                   ],
                   "kind": "chest",
                   "reward": "skillRune_fog",
-                  "stamp": "none",
+                  "stamp": "chasm",
                   "inner": 3
                 }
               ]
@@ -1671,7 +1673,7 @@
                   ],
                   "kind": "lore",
                   "reward": "lore_xiayinMaster",
-                  "stamp": "vineWall",
+                  "stamp": "vineGate",
                   "inner": 4
                 }
               ]
@@ -1711,9 +1713,9 @@
               "transform": {
                 "localPosition": {
                   "_$type": "Vector3",
-                  "x": -1673,
+                  "x": -1886,
                   "y": 0,
-                  "z": -1485
+                  "z": -2007
                 }
               },
               "_$comp": [
@@ -1726,8 +1728,9 @@
                   ],
                   "kind": "chest",
                   "reward": "lockChest",
-                  "stamp": "none",
-                  "inner": 3
+                  "stamp": "gorge",
+                  "inner": 3,
+                  "thickness": 10
                 }
               ]
             },
@@ -1738,9 +1741,9 @@
               "transform": {
                 "localPosition": {
                   "_$type": "Vector3",
-                  "x": -1778,
+                  "x": -2002,
                   "y": 0,
-                  "z": -1971
+                  "z": -1707
                 }
               },
               "_$comp": [
@@ -1753,7 +1756,7 @@
                   ],
                   "kind": "shrine",
                   "reward": "shrine",
-                  "stamp": "none",
+                  "stamp": "chasm",
                   "inner": 3
                 }
               ]
@@ -1807,8 +1810,9 @@
                   ],
                   "kind": "chest",
                   "reward": "legendaryAffixRecipe",
-                  "stamp": "none",
-                  "inner": 3
+                  "stamp": "thunderGate",
+                  "inner": 3,
+                  "gateAngle": 90
                 }
               ]
             },
@@ -1858,7 +1862,7 @@
                   "spotId": "canglong_peakTop",
                   "needs": [],
                   "kind": "chest",
-                  "reward": "lockChest",
+                  "reward": "ability_glide",
                   "stamp": "none",
                   "inner": 3
                 }
@@ -1914,8 +1918,9 @@
                   ],
                   "kind": "shrine",
                   "reward": "shrine",
-                  "stamp": "moat",
-                  "inner": 4
+                  "stamp": "chasmMoat",
+                  "inner": 4,
+                  "thickness": 40
                 }
               ]
             },
@@ -1969,8 +1974,9 @@
                   ],
                   "kind": "chest",
                   "reward": "purpleGear",
-                  "stamp": "none",
-                  "inner": 3
+                  "stamp": "thunderGate",
+                  "inner": 3,
+                  "gateAngle": 180
                 }
               ]
             },

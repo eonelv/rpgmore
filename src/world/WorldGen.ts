@@ -157,10 +157,17 @@ let heightHook: HeightHook | null = null;
 
 /**
  * 注入（或用 null 取消）高度钩子。和 setChunkStamp 一样要在生成块、建网格之前调用；已经缓存的块和网格不会自动更新。
- * 每次调用整体替换。
+ * 每次调用整体替换。可以传一个数组（5.18：台地 + 锁点深谷），按数组顺序依次叠加：h = f2(x, z, f1(x, z, h))；
+ * 数组里不是函数的项忽略，空数组等于取消。
  */
-export function setHeightHook(fn: HeightHook | null) {
-    heightHook = typeof fn === "function" ? fn : null;
+export function setHeightHook(fn: HeightHook | readonly (HeightHook | null | undefined)[] | null) {
+    if (!fn) { heightHook = null; return; }
+    if (typeof fn === "function") { heightHook = fn; return; }
+    const list = fn.filter((f): f is HeightHook => typeof f === "function");
+    heightHook = list.length === 0 ? null : list.length === 1 ? list[0] : (wx, wz, h) => {
+        for (let i = 0; i < list.length; i++) h = list[i](wx, wz, h);
+        return h;
+    };
 }
 
 /** 不经过高度钩子的地形高度（台地判定用它量"原来的地面"，避免拿抬高后的高度和自己比） */

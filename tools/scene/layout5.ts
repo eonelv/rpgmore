@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { applyLayout, COMP, formatScene, idFor, LayoutEntry, resourcePointComp, waystoneComp, weatherStoneComp } from "./layout311.ts";
-import type { TerraceInfo, SpiritBridgeInfo } from "../../src/world/TerrainStamps.ts";
+import { BRIDGE_LAYOUT, TERRACE_LAYOUT } from "../../src/data/Terrain.ts";
 
 export type { LayoutEntry };
 
@@ -96,30 +96,30 @@ export const LOCK_LAYOUT: readonly LayoutEntry[] = [
     // 芦花滩外的小岛：护城河，游泳
     { name: "mingyue_reedIsle", x: 1055, z: 547, place: "芦花滩",
         props: { spotId: "mingyue_reedIsle", needs: ["swim"], kind: "chest", reward: "lockChest", stamp: "moat", inner: 5 } },
-    // 湖心岛背面的冰洞：冰（冻住急流），神龛。急流在 data/Mechanisms 的 MECHANISMS 里
+    // 湖心岛背面的冰洞：冰（冻住急流），神龛。急流圈（5.18）：岩石圈，门口朝南是水道，就是 data/Mechanisms 的急流 mingyue_iceCave
     { name: "mingyue_iceCave", x: 1066, z: -366, place: "湖心岛",
-        props: { spotId: "mingyue_iceCave", needs: ["ice"], kind: "shrine", reward: "shrine", stamp: "none", inner: 4 } },
+        props: { spotId: "mingyue_iceCave", needs: ["ice"], kind: "shrine", reward: "shrine", stamp: "rapidsGate", inner: 4, gateAngle: 90 } },
     // 望月台下的瀑布后：攀爬，技能符文（5.6b 的 skillRune_lake）。
     // 仍是占位：望月台这个小地名几乎全是水和沙，没有山体，天然地形锁不住攀爬（探针 2057 个候选全不过），要等台地摆好
     { name: "mingyue_waterfall", x: 1457, z: 230, place: "望月台",
         props: { spotId: "mingyue_waterfall", needs: ["climb"], kind: "chest", reward: "skillRune_lake", stamp: "none", inner: 3 } },
     // 湖底沉船：灵视 + 游泳，剧情碎片。任务 town3 引用
     { name: "mingyue_lakeWreck", x: 1081, z: -305, place: "湖心岛",
-        props: { spotId: "mingyue_lakeWreck", needs: ["spiritSight", "swim"], kind: "lore", reward: "lore_shipOwner", stamp: "none", inner: 4 } },
+        props: { spotId: "mingyue_lakeWreck", needs: ["spiritSight", "swim"], kind: "lore", reward: "lore_shipOwner", stamp: "moatGate", inner: 4 } },
     // 望月台到湖心的滑翔：滑翔，神龛。台地在 TERRACE_LAYOUT
-    { name: "mingyue_glideToIsland", x: 1857, z: 486, place: "望月台",
-        props: { spotId: "mingyue_glideToIsland", needs: ["glide"], kind: "shrine", reward: "shrine", stamp: "none", inner: 4 } },
+    { name: "mingyue_glideToIsland", x: 1433, z: 238, place: "望月台",
+        props: { spotId: "mingyue_glideToIsland", needs: ["glide"], kind: "shrine", reward: "shrine", stamp: "chasm", inner: 4 } },
     // 渔歌渡后山的裂岩洞：破岩，传说词条图纸
     { name: "mingyue_crackedCave", x: 1552, z: -407, place: "渔歌渡",
         props: { spotId: "mingyue_crackedCave", needs: ["breakRock"], kind: "chest", reward: "legendaryAffixRecipe", stamp: "crackedRock", inner: 4 } },
-    // 雷暴天的湖心避雷针：雷（引雷），紫装。避雷针在 MECHANISMS
+    // 雷暴天的湖心避雷针：雷（引雷），紫装。雷门圈，门口朝东；避雷针在门外（data/Mechanisms 的 mingyue_lightningRod），第一次引雷开门
     { name: "mingyue_lightningRod", x: 1066, z: -286, place: "湖心岛",
-        props: { spotId: "mingyue_lightningRod", needs: ["thunder"], kind: "chest", reward: "purpleGear", stamp: "none", inner: 3 } },
+        props: { spotId: "mingyue_lightningRod", needs: ["thunder"], kind: "chest", reward: "purpleGear", stamp: "thunderGate", inner: 3, gateAngle: 0 } },
 
     // ── 迷雾林 ──
     // 萤火洞深处的灵门：灵视，剧情碎片"守林人的誓言"。任务 town4 引用（灵门地形等 5.18 摆灵门格子，lockAudit 缺省跳过灵视）
     { name: "miwu_fireflyGate", x: 1875, z: -1844, place: "萤火洞",
-        props: { spotId: "miwu_fireflyGate", needs: ["spiritSight"], kind: "lore", reward: "lore_wardenOath", stamp: "none", inner: 4 } },
+        props: { spotId: "miwu_fireflyGate", needs: ["spiritSight"], kind: "lore", reward: "lore_wardenOath", stamp: "spiritGate", inner: 4 } },
     // 雾心祭坛：风（吹雾找路），神龛。雾区在 data/Mechanisms 的 FOG_ZONES（不填 clearedBy）
     { name: "miwu_fogAltar", x: 1829, z: -1072, place: "千年树",
         props: { spotId: "miwu_fogAltar", needs: ["wind"], kind: "shrine", reward: "shrine", stamp: "none", inner: 4 } },
@@ -130,8 +130,8 @@ export const LOCK_LAYOUT: readonly LayoutEntry[] = [
     { name: "miwu_treeCrown", x: 1629, z: -752, place: "千年树",
         props: { spotId: "miwu_treeCrown", needs: ["climb"], kind: "shrine", reward: "shrine", stamp: "none", inner: 3 } },
     // 林中断崖的对岸：滑翔，技能符文（5.6b 的 skillRune_fog）
-    { name: "miwu_cliffFar", x: 1073, z: -1032, place: "藏鹿径",
-        props: { spotId: "miwu_cliffFar", needs: ["glide"], kind: "chest", reward: "skillRune_fog", stamp: "none", inner: 3 } },
+    { name: "miwu_cliffFar", x: 729, z: -960, place: "藏鹿径",
+        props: { spotId: "miwu_cliffFar", needs: ["glide"], kind: "chest", reward: "skillRune_fog", stamp: "chasm", inner: 3 } },
     // 古木林地下河：游泳 + 破岩，传说词条图纸
     { name: "miwu_undergroundRiver", x: 1122, z: -1826, place: "古木林",
         props: { spotId: "miwu_undergroundRiver", needs: ["swim", "breakRock"], kind: "chest", reward: "legendaryAffixRecipe", stamp: "crackedRock", inner: 4 } },
@@ -139,45 +139,45 @@ export const LOCK_LAYOUT: readonly LayoutEntry[] = [
     // ── 栖霞谷 ──
     // 道观藏经阁密室：灵视 + 火（点燃灯台），剧情碎片"霞隐观主"。任务 town5 引用；藤蔓墙要火箭烧开
     { name: "qixia_scriptureRoom", x: -1112, z: -1963, place: "枫林渡",
-        props: { spotId: "qixia_scriptureRoom", needs: ["spiritSight", "fire"], kind: "lore", reward: "lore_xiayinMaster", stamp: "vineWall", inner: 4 } },
+        props: { spotId: "qixia_scriptureRoom", needs: ["spiritSight", "fire"], kind: "lore", reward: "lore_xiayinMaster", stamp: "vineGate", inner: 4 } },
     // 听泉潭瀑布后的洞府：游泳 + 攀爬，神龛。天然地形缺游泳也爬得进去，加护城河；外圈靠山体锁攀爬
     { name: "qixia_grotto", x: -1161, z: -1188, place: "听泉潭",
         props: { spotId: "qixia_grotto", needs: ["swim", "climb"], kind: "shrine", reward: "shrine", stamp: "moat", inner: 3 } },
-    // 谷两侧的灵桥崖顶：灵视，宝箱（灵桥等 BRIDGE_LAYOUT）
-    // 5.18：回风谷里没有只能走灵桥才到的口袋（窗口 200 格、桥长 40 格时口袋 0），放宽到本区域后落在霞光坡，见 docs/进度/5.18.md
-    { name: "qixia_bridgeCliff", x: -1673, z: -1485, place: "霞光坡",
-        props: { spotId: "qixia_bridgeCliff", needs: ["spiritSight"], kind: "chest", reward: "lockChest", stamp: "none", inner: 3 } },
-    // 回风谷顶：滑翔（借气流上升），神龛。气流在 MECHANISMS（updraft）。离灵桥崖顶只有 16 米，等台地、灵桥摆好再拉开
-    { name: "qixia_windTop", x: -1778, z: -1971, place: "回风谷",
-        props: { spotId: "qixia_windTop", needs: ["glide"], kind: "shrine", reward: "shrine", stamp: "none", inner: 3 } },
+    // 谷两侧的灵桥崖顶：灵视，宝箱。5.18 任务 2（偏差 1、2 按用户决定处理）：放回回风谷，峡谷圈（gorge，12 格深谷、地面不压低，
+    // 滑翔起不了滑），由 data/Terrain 的 qixia_gorgeBridge 跨深谷连进去。坐标由 tools/scene/probe518gorge.ts 找出
+    { name: "qixia_bridgeCliff", x: -1886, z: -2007, place: "回风谷",
+        props: { spotId: "qixia_bridgeCliff", needs: ["spiritSight"], kind: "chest", reward: "lockChest", stamp: "gorge", inner: 3, thickness: 10 } },
+    // 回风谷顶：滑翔（借气流上升），神龛。锁仍是深谷圈；北侧外沿外摆了常年气流（data/Mechanisms 的 qixia_windTopUpdraft）。深谷圈，坐标由 probe518 找出；离灵桥崖 322 米
+    { name: "qixia_windTop", x: -2002, z: -1707, place: "回风谷",
+        props: { spotId: "qixia_windTop", needs: ["glide"], kind: "shrine", reward: "shrine", stamp: "chasm", inner: 3 } },
     // 谷底被岩石堵住的旧路：破岩，紫装
     { name: "qixia_oldRoad", x: -1620, z: -1460, place: "霞光坡",
         props: { spotId: "qixia_oldRoad", needs: ["breakRock"], kind: "chest", reward: "purpleGear", stamp: "crackedRock", inner: 4 } },
-    // 雷暴天的观顶铜鼎：雷，传说词条图纸。铜鼎在 MECHANISMS（lightningRod）
+    // 雷暴天的观顶铜鼎：雷，传说词条图纸。雷门圈，门口朝南；铜鼎在门外（data/Mechanisms 的 qixia_bronzeCauldron，lightningRod），第一次引雷开门
     { name: "qixia_bronzeCauldron", x: -1092, z: -1988, place: "枫林渡",
-        props: { spotId: "qixia_bronzeCauldron", needs: ["thunder"], kind: "chest", reward: "legendaryAffixRecipe", stamp: "none", inner: 3 } },
+        props: { spotId: "qixia_bronzeCauldron", needs: ["thunder"], kind: "chest", reward: "legendaryAffixRecipe", stamp: "thunderGate", inner: 3, gateAngle: 90 } },
 
     // ── 苍龙岭 ──
     // 半山腰的灵视云梯：灵视，剧情碎片"苍鹏与守山人"。任务 town6 引用（云梯地形等 5.18 摆灵桥，lockAudit 缺省跳过灵视）
     { name: "canglong_cloudLadder", x: -193, z: -1049, place: "龙脊道",
         props: { spotId: "canglong_cloudLadder", needs: ["spiritSight"], kind: "lore", reward: "lore_rocGuardian", stamp: "none", inner: 4 } },
     // 摘星峰顶：需要"无"（徒步登顶，设计 08 §9），lockAudit 对 needs 为空的锁点报"跳过"（用户定）。
-    // 设计的奖励是滑翔，但 data/Explore 的 SPOT_REWARDS 没有"给能力"的类型：滑翔仍由摘星峰老人（任务 main6）给，
-    // 这里给一个锁点宝箱（lockChest），见 docs/进度/5.18.md。坐标由 probe518terrain 的 peak 找
+    // 奖励是滑翔（设计 08 §9，5.18 偏差 4 按用户决定处理）：SPOT_REWARDS 的 ability_glide，SpotRewards 调 Abilities.grant。
+    // 摘星峰老人（任务 main6 的 ability: glide）留着当保底，重复授予什么都不做。坐标由 probe518terrain 的 peak 找
     { name: "canglong_peakTop", x: -175, z: -2131, place: "摘星峰",
-        props: { spotId: "canglong_peakTop", needs: [], kind: "chest", reward: "lockChest", stamp: "none", inner: 3 } },
+        props: { spotId: "canglong_peakTop", needs: [], kind: "chest", reward: "ability_glide", stamp: "none", inner: 3 } },
     // 断云崖下的鹰巢：攀爬，神龛
     { name: "canglong_eagleNest", x: 353, z: -2008, place: "断云崖",
         props: { spotId: "canglong_eagleNest", needs: ["climb"], kind: "shrine", reward: "shrine", stamp: "none", inner: 3 } },
     // 从摘星峰滑向明月湖的远岛：滑翔 + 游泳，神龛（护城河锁游泳）
     { name: "canglong_farIsle", x: 409, z: -1400, place: "雪松坳",
-        props: { spotId: "canglong_farIsle", needs: ["glide", "swim"], kind: "shrine", reward: "shrine", stamp: "moat", inner: 4 } },
+        props: { spotId: "canglong_farIsle", needs: ["glide", "swim"], kind: "shrine", reward: "shrine", stamp: "chasmMoat", inner: 4, thickness: 40 } },
     // 雪松坳顶的冰封洞：御寒 + 火，宝箱（只摆不开；藤蔓墙代替冰墙，都要火箭烧）
     { name: "canglong_iceCave", x: 121, z: -1336, place: "雪松坳",
         props: { spotId: "canglong_iceCave", needs: ["coldResist", "fire"], kind: "chest", reward: "lockChest", stamp: "vineWall", inner: 4 } },
-    // 山腹雷门：雷，紫装。雷石在 MECHANISMS（thunderStone）
+    // 山腹雷门：雷，紫装。雷门圈，门口朝西；雷石在门外（data/Mechanisms 的 canglong_thunderGate，thunderStone），射中开门
     { name: "canglong_thunderGate", x: -454, z: -1924, place: "摘星峰",
-        props: { spotId: "canglong_thunderGate", needs: ["thunder"], kind: "chest", reward: "purpleGear", stamp: "none", inner: 3 } },
+        props: { spotId: "canglong_thunderGate", needs: ["thunder"], kind: "chest", reward: "purpleGear", stamp: "thunderGate", inner: 3, gateAngle: 180 } },
     // 龙脊道下的裂岩隧道：破岩，传说词条图纸
     { name: "canglong_crackedTunnel", x: -244, z: -852, place: "龙脊道",
         props: { spotId: "canglong_crackedTunnel", needs: ["breakRock"], kind: "chest", reward: "legendaryAffixRecipe", stamp: "crackedRock", inner: 4 } },
@@ -284,25 +284,8 @@ export const RESOURCE_POINT_LAYOUT: readonly LayoutEntry[] = [
 
 // ───────────────────────── 山体台地、灵桥（不进场景，组装根读表登记） ─────────────────────────
 
-// 5.18：以下由 tools/scene/probe518terrain.ts 找出
-// 望月台台地：高出周围 9.7 米，瀑布锁点 mingyue_waterfall 在台顶
-export const TERRACE_LAYOUT: readonly TerraceInfo[] = [
-    { id: "mingyue_wangyueTerrace", x: 1457, z: 230, radius: 6, rise: 10, slope: 8 },
-];
-export const BRIDGE_LAYOUT: readonly SpiritBridgeInfo[] = [
-    // 月光灵桥：望月台 → 湖心岛，两段共 246 格（492 米）
-    { id: "mingyue_moonBridge1", gx: 829, gz: 12, alongX: false, length: 85 },
-    { id: "mingyue_moonBridge2", gx: 668, gz: 12, alongX: true, length: 162 },
-    // 栖霞谷灵桥：1 通口袋（霞光坡，跨水），2–6 跨山（回风谷）
-    { id: "qixia_spiritBridge1", gx: -833, gz: -755, alongX: false, length: 13 },
-    { id: "qixia_spiritBridge2", gx: -877, gz: -1033, alongX: false, length: 27 },
-    { id: "qixia_spiritBridge3", gx: -975, gz: -952, alongX: false, length: 12 },
-    { id: "qixia_spiritBridge4", gx: -987, gz: -961, alongX: false, length: 19 },
-    { id: "qixia_spiritBridge5", gx: -813, gz: -995, alongX: true, length: 12 },
-    { id: "qixia_spiritBridge6", gx: -1076, gz: -998, alongX: true, length: 48 },
-    // 苍龙岭云梯：龙脊道，跨山，通口袋（锁点 canglong_cloudLadder）
-    { id: "canglong_cloudLadder", gx: -114, gz: -525, alongX: true, length: 14 },
-];
+// 5.18 集成：表挪到 src/data/Terrain.ts（组装根读表登记，游戏里才生效），这里原样转出，旧引用不用改
+export { BRIDGE_LAYOUT, TERRACE_LAYOUT };
 
 // ───────────────────────── 写场景 ─────────────────────────
 

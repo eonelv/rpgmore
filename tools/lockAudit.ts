@@ -30,18 +30,22 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ABILITY_BITS, AbilityId } from "../src/data/Abilities.ts";
-import { CELL_ACTIONS, CELL_ACTION_NEEDS, CellAction, LOCK_AUDIT_RADIUS, LOCK_REACH_RADIUS, LOCK_STAMP_OPENS } from "../src/data/World.ts";
+import {
+    CELL_ACTIONS, CELL_ACTION_NEEDS, CellAction, LOCK_AUDIT_RADIUS, LOCK_REACH_RADIUS, LOCK_STAMP_GATED, LOCK_STAMP_OPENS, lockGateCells, lockGateFront,
+} from "../src/data/World.ts";
 import { TOWNS } from "../src/data/Npcs.ts";
 import { NavGrid } from "../src/world/NavGrid.ts";
 import { CELL, Cell, isWalkableFor } from "../src/world/WorldConfig.ts";
 import { groundY, setChunkStamp, setHeightHook } from "../src/world/WorldGen.ts";
 import { LockSpotInfo, LockSpotProps, LockStampRegistry, lockSpotFromProps, outerRadius } from "../src/world/LockStamps.ts";
 import { TOWN_GROUND_GRASS, TOWN_GROUND_PATH, TownInfo, TownRegistry } from "../src/world/Towns.ts";
-import { GLIDE_MIN_HEIGHT } from "../src/data/Locomotion.ts";
-import { SpiritBridgeRegistry, TerraceRegistry, glideReach } from "../src/world/TerrainStamps.ts";
+import { GLIDE_DESCENT, GLIDE_MIN_HEIGHT } from "../src/data/Locomotion.ts";
+import { MECHANISMS, UPDRAFT_LIFT, UPDRAFT_RADIUS, UPDRAFT_RISE_SPEED } from "../src/data/Mechanisms.ts";
+import { IsletRegistry, SpiritBridgeRegistry, TerraceRegistry, ThunderPassInfo, ThunderPassRegistry, glideReach } from "../src/world/TerrainStamps.ts";
 import { newPlaceInfo, placeAt } from "../src/world/Areas.ts";
-import type { SpiritBridgeInfo, TerraceInfo } from "../src/world/TerrainStamps.ts";
-import { BRIDGE_LAYOUT, TERRACE_LAYOUT } from "./scene/layout5.ts";
+import type { IsletInfo, SpiritBridgeInfo, TerraceInfo } from "../src/world/TerrainStamps.ts";
+// 5.18 集成：台地、灵桥表在 src/data/Terrain（和组装根读同一份）
+import { BRIDGE_LAYOUT, ISLET_LAYOUT, TERRACE_LAYOUT, THUNDER_PASS_LAYOUT } from "../src/data/Terrain.ts";
 
 /** 会改地形可走性的能力：只有这几项能在格子模型里检查（阶段 3 起的缺省集合，不要改，否则场景的审计结论会变） */
 export const TERRAIN_ABILITIES: readonly AbilityId[] = ["swim", "climb", "fire", "ice", "breakRock"];
@@ -60,6 +64,45 @@ export interface AuditOptions {
      * 缺省用 reachAssumedMask（SWIM_REACH_PLACES 里的锁点带游泳）；传 () => 0 关掉。
      */
     assumedMask?: (s: LockSpotInfo) => number;
+    /**
+     * 5.18：上升气流柱（updraftModel：要展开滑翔滑进柱子才抬升，抬升量按游戏的上升速度和上限算）。
+     * 缺省是 data/Mechanisms 里的风车、常年气流、热气流（AUDIT_UPDRAFTS）；传 [] 关掉
+     */
+    updrafts?: readonly { x: number; z: number; radius?: number }[];
+}
+
+/** 审计缺省挂的气流柱（风车不查风箭、热气流不查时段，都按有） */
+export const AUDIT_UPDRAFTS: readonly { x: number; z: number; radius?: number }[] = MECHANISMS
+    .filter(m => (m.kind === "updraft" || m.kind === "windmill" || m.kind === "thermal") && typeof m.x === "number" && typeof m.z === "number")
+    .map(m => ({ x: m.x as number, z: m.z as number, radius: m.radius }));
+
+/**
+ * 气流柱在审计里的模型（5.18 改严，和游戏 game/world/Mechanisms.updraftLift + Locomotion.lift 一致）：
+ * - 只有正在滑翔（这次滑翔途中离地到过 GLIDE_MIN_HEIGHT 米、展开了）时滑进柱子才抬升；站在柱子里起跳不算；
+ * - 进柱子后可以松开方向键悬停：每秒升 UPDRAFT_RISE_SPEED 米、同时照常每秒降 GLIDE_DESCENT 米，
+ *   每根柱子每次滑翔最多升 UPDRAFT_LIFT 米，所以净升高 = UPDRAFT_LIFT × (1 − GLIDE_DESCENT / UPDRAFT_RISE_SPEED)；
+ * - 升完从柱子里朝任一方向滑出，出柱以后照常下沉。参数都从 data/Mechanisms、data/Locomotion 读。
+ * 不建模：连着滑进第二根柱子（现在的气流柱相隔都远）；风车不查风箭、热气流不查时段（都按有）
+ */
+export interface UpdraftModel {
+    /** 格子 (gx, gz) 的中心在不在某根气流柱里 */
+    inColumn(gx: number, gz: number): boolean;
+    /** 滑进柱子后最多净升高多少米 */
+    readonly netLift: number;
+}
+
+/** 悬停在一根柱子里最多净升高多少米 */
+export const UPDRAFT_NET_LIFT = UPDRAFT_LIFT * (1 - GLIDE_DESCENT / UPDRAFT_RISE_SPEED);
+
+export function updraftModel(cols: readonly { x: number; z: number; radius?: number }[]): UpdraftModel {
+    return {
+        netLift: UPDRAFT_NET_LIFT,
+        inColumn(gx, gz) {
+            const x = (gx + 0.5) * CELL, z = (gz + 0.5) * CELL;
+            for (const c of cols) { const r = c.radius ?? UPDRAFT_RADIUS; if ((x - c.x) ** 2 + (z - c.z) ** 2 <= r * r) return true; }
+            return false;
+        },
+    };
 }
 
 /**
@@ -78,6 +121,8 @@ export function reachAssumedMask(s: Pick<LockSpotInfo, "x" | "z">): number {
 /** 按开关算出这次能检查的能力 */
 export function auditedAbilities(opts: AuditOptions = {}): AbilityId[] {
     const out: AbilityId[] = [...TERRAIN_ABILITIES];
+    // 5.18：雷（雷门圈的门口由机关打开）缺省就查，见 mechanismNav；冰本来就在 TERRAIN_ABILITIES 里，急流圈的急流也在 mechanismNav 里建模
+    out.push("thunder");
     if (opts.spiritSight) out.push("spiritSight");
     if (opts.glide) out.push("glide");
     return out;
@@ -149,8 +194,10 @@ function nearestRoad(nav: NavGrid, s: LockSpotInfo, half: number): { gx: number;
  * 落点必须是带着这些能力可走的格子。中途碰到比滑翔高度还高的地面就停（碰到不可走的格子结束滑翔）。
  */
 export function glideLandings(nav: NavGrid, gx: number, gz: number, dx: number, dz: number, mask: number, maxCells: number,
-    visit: (gx: number, gz: number) => void) {
-    const y0 = groundY((gx + 0.5) * CELL, (gz + 0.5) * CELL);
+    visit: (gx: number, gz: number) => void, air: GlideAir = {}) {
+    // 5.18：从气流柱里滑出时起点是空中的高度 air.y0、已经展开（air.deployed），不要求落差
+    const y0 = air.y0 ?? groundY((gx + 0.5) * CELL, (gz + 0.5) * CELL);
+    let deployed = air.deployed ?? false;
     for (let i = 1; i <= maxCells; i++) {
         const tx = gx + dx * i, tz = gz + dz * i;
         const dist = i * CELL;
@@ -158,11 +205,27 @@ export function glideLandings(nav: NavGrid, gx: number, gz: number, dx: number, 
         // 滑翔中这一点的高度：起飞高度 − 已经下降的高度（水平距离 / 滑翔比 = dist × 下降 / 水平）
         const flyY = y0 - dist / glideReach(1);
         if (y > flyY) return;   // 撞上地面，结束滑翔
-        const drop = y0 - y;
-        if (drop < GLIDE_MIN_HEIGHT) continue;   // 落差不够，不能从这里起滑落到这一格
-        if (dist > glideReach(drop)) continue;
+        if (flyY - y >= GLIDE_MIN_HEIGHT) deployed = true;
+        // 展开着滑进气流柱：交给调用方从这里悬停升高再滑出（5.18）
+        if (deployed && air.onColumn && air.inColumn?.(tx, tz)) air.onColumn(tx, tz, flyY);
+        if (!air.deployed) {
+            const drop = y0 - y;
+            if (drop < GLIDE_MIN_HEIGHT) continue;   // 落差不够，不能从这里起滑落到这一格
+            if (dist > glideReach(drop)) continue;
+        }
         if (passableFor(nav.kind(tx, tz), mask)) visit(tx, tz);
     }
+}
+
+/** glideLandings 的空中参数（5.18 气流柱） */
+export interface GlideAir {
+    /** 起点的绝对高度（缺省是起点格子的地面高度） */
+    y0?: number;
+    /** 起点已经在滑翔（从气流柱里滑出）：落点不要求落差 */
+    deployed?: boolean;
+    inColumn?: (gx: number, gz: number) => boolean;
+    /** 展开着滑过气流柱格子 (gx, gz) 时调用，flyY 是这时的绝对高度 */
+    onColumn?: (gx: number, gz: number, flyY: number) => void;
 }
 
 /**
@@ -172,12 +235,12 @@ export function glideLandings(nav: NavGrid, gx: number, gz: number, dx: number, 
  * 不传或传 false 时和改动前完全一样。
  */
 export function canReach(nav: NavGrid, s: Pick<LockSpotInfo, "x" | "z">, start: { gx: number; gz: number }, mask: number, half: number,
-    glide = false): boolean {
+    glide = false, reach = LOCK_REACH_RADIUS, updraft?: UpdraftModel): boolean {
     const cgx = Math.floor(s.x / CELL), cgz = Math.floor(s.z / CELL);
     const ox = cgx - half, oz = cgz - half, w = half * 2 + 1;
     const seen = new Uint8Array(w * w);
     const queue = new Int32Array(w * w);
-    const r2 = LOCK_REACH_RADIUS * LOCK_REACH_RADIUS;
+    const r2 = reach * reach;
     const sx = start.gx - ox, sz = start.gz - oz;
     if (sx < 0 || sz < 0 || sx >= w || sz >= w) return false;
     if (!passableFor(nav.kind(start.gx, start.gz), mask)) return false;
@@ -185,6 +248,10 @@ export function canReach(nav: NavGrid, s: Pick<LockSpotInfo, "x" | "z">, start: 
     seen[sz * w + sx] = 1; queue[tail++] = sz * w + sx;
     // 滑翔一次最远跨多少格：窗口里最大的落差也到不了这么远；按窗口半边长截断
     const glideCells = half;
+    // 5.18 气流柱：每个柱子格子记下滑进来时的最高高度，更高才重新从这里滑出
+    const columnBest = new Map<number, number>();
+    const air: GlideAir = updraft ? { inColumn: (x, z) => updraft.inColumn(x, z), onColumn } : {};
+    const fromColumn: GlideAir = { deployed: true };
     while (head < tail) {
         const i = queue[head++];
         const lx = i % w, lz = (i / w) | 0;
@@ -195,11 +262,19 @@ export function canReach(nav: NavGrid, s: Pick<LockSpotInfo, "x" | "z">, start: 
         if (lx < w - 1) visit(lx + 1, lz);
         if (lz > 0) visit(lx, lz - 1);
         if (lz < w - 1) visit(lx, lz + 1);
-        if (glide) {
-            for (const [ddx, ddz] of GLIDE_DIRS) glideLandings(nav, gx, gz, ddx, ddz, mask, glideCells, land);
-        }
+        if (glide) for (const [ddx, ddz] of GLIDE_DIRS) glideLandings(nav, gx, gz, ddx, ddz, mask, glideCells, land, air);
     }
     return false;
+    function onColumn(cx: number, cz: number, flyY: number) {
+        const k = (cz - oz) * w + (cx - ox);
+        if (cx < ox || cz < oz || cx - ox >= w || cz - oz >= w) return;
+        const best = columnBest.get(k);
+        if (best !== undefined && best >= flyY) return;
+        columnBest.set(k, flyY);
+        // 悬停升高后朝四个方向滑出（不再接第二根柱子）
+        fromColumn.y0 = flyY + updraft!.netLift;
+        for (const [ddx, ddz] of GLIDE_DIRS) glideLandings(nav, cx, cz, ddx, ddz, mask, glideCells, land, fromColumn);
+    }
     function visit(x: number, z: number) {
         const j = z * w + x;
         if (seen[j]) return;
@@ -216,6 +291,29 @@ export function canReach(nav: NavGrid, s: Pick<LockSpotInfo, "x" | "z">, start: 
     }
 }
 
+/**
+ * 5.18 机关锁的地形模型：雷门圈、急流圈的门口格子（data/World 的 lockGateCells，和印章、机关表同一份）按能力改成：
+ * - 雷门圈：带雷时当作碎石（雷石 / 避雷针把门口改成 GATE_OPEN_CELL = 碎石），不带时是岩石；
+ * - 急流圈：不带冰时门口的水当作岩石（急流 12 米/秒，比游泳 9 米/秒快，逆流游不上去，最简单的建模是不可走）；
+ *   带冰时原样（水能冻成冰面，passableFor 走冻的动作）。
+ * 别的印章原样返回 nav。只改 kind，canReach、glideLandings 照常用
+ */
+export function mechanismNav(nav: NavGrid, s: LockSpotInfo, mask: number): NavGrid {
+    if (!LOCK_STAMP_GATED.has(s.stamp as never)) return nav;
+    const gate = new Set(lockGateCells(s).map(([gx, gz]) => gx + "," + gz));
+    const thunder = (mask & ABILITY_BITS.thunder) !== 0, ice = (mask & ABILITY_BITS.ice) !== 0;
+    const kind = (gx: number, gz: number): number => {
+        const k = nav.kind(gx, gz);
+        if (!gate.has(gx + "," + gz)) return k;
+        if (s.stamp === "thunderGate") return thunder ? Cell.Rubble : k;
+        return k === Cell.Water && !ice ? Cell.Rock : k;
+    };
+    return { kind } as unknown as NavGrid;
+}
+
+/** 雷门圈：主角要能（门还关着）走到门外雷石 / 避雷针这么近（米）以内，才射得到、引得了雷。5.18 定（ROD_RANGE 是 20，取一半） */
+export const GATE_SHOOT_RANGE = 10;
+
 /** 滑翔的四个方向（和走路的四邻接一致） */
 const GLIDE_DIRS: readonly [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
@@ -223,8 +321,10 @@ const GLIDE_DIRS: readonly [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1
 export function auditSpot(nav: NavGrid, s: LockSpotInfo, radius = LOCK_AUDIT_RADIUS, opts: AuditOptions = {}): SpotResult {
     const res: SpotResult = { id: s.id, status: "pass", errors: [], notes: [], road: null };
     const half = Math.ceil(radius / CELL);
-    if (s.stamp !== "none" && s.needs.indexOf(LOCK_STAMP_OPENS[s.stamp]) < 0) {
-        res.errors.push(`印章 ${s.stamp} 要 ${LOCK_STAMP_OPENS[s.stamp]} 才能打开，但需要的能力里没有（needs = [${s.needs.join(", ")}]）`);
+    // 5.18：一种印章可以要几项能力（LOCK_STAMP_OPENS 是数组），每一项都要在 needs 里
+    if (s.stamp !== "none") {
+        const lack = LOCK_STAMP_OPENS[s.stamp].filter(n => s.needs.indexOf(n) < 0);
+        if (lack.length) res.errors.push(`印章 ${s.stamp} 要 [${LOCK_STAMP_OPENS[s.stamp].join(", ")}] 才能打开，但需要的能力里没有 [${lack.join(", ")}]（needs = [${s.needs.join(", ")}]）`);
     }
     const audited = auditedAbilities(opts);
     const terrain = s.needs.filter(n => audited.indexOf(n) >= 0);
@@ -249,23 +349,35 @@ export function auditSpot(nav: NavGrid, s: LockSpotInfo, radius = LOCK_AUDIT_RAD
         return res;
     }
     // 5.18：走到这里时身上一定已有的能力（SWIM_REACH_PLACES 里带游泳）；needs 里本来就有的不算
-    const assumedRaw = (opts.assumedMask ?? reachAssumedMask)(s);
+    // 5.18 急流圈：急流锁的是游泳的人（逆流游不上去），按带着游泳检查
+    const assumedRaw = (opts.assumedMask ?? reachAssumedMask)(s) | (s.stamp === "rapidsGate" ? ABILITY_BITS.swim : 0);
     const needBits = terrain.reduce((m, n) => m | ABILITY_BITS[n], 0);
     const assumed = assumedRaw & ~needBits;
     if (assumed) res.notes.push(`按走到这里时已有的能力 [${(Object.keys(ABILITY_BITS) as AbilityId[]).filter(n => assumed & ABILITY_BITS[n]).join(", ")}] 检查（SWIM_REACH_PLACES）`);
-    const full = needBits | assumed;
+    // 5.18：needs 里这次不检查的能力（缺省不查灵视、滑翔，风、雷、抗性一直不查）按"已经有了"处理：
+    // 每一种情况都带上，只检查地形能力那几项锁没锁住（藤门圈缺省时只查火、深谷水圈缺省时只查游泳）
+    const given = s.needs.filter(n => terrain.indexOf(n) < 0 && ABILITY_BITS[n] !== undefined).reduce((m, n) => m | ABILITY_BITS[n], 0);
+    const full = needBits | assumed | given;
     // 滑翔不是格子能力：掩码里有 glide 位时，canReach 额外允许滑翔跨越（5.10）
     const glides = (m: number) => (m & ABILITY_BITS.glide) !== 0;
+    const lift = updraftModel(opts.updrafts ?? AUDIT_UPDRAFTS);
     // 不带能力：空集合（加上已有的）；组合锁再分别去掉每一项（只带其余几项）
-    const without: { mask: number; label: string }[] = [{ mask: assumed, label: "不带能力" }];
+    const without: { mask: number; label: string }[] = [{ mask: assumed | given, label: "不带能力" }];
     if (terrain.length > 1) for (const n of terrain) without.push({ mask: full & ~ABILITY_BITS[n], label: `缺 ${n}` });
     for (const w of without) {
-        if (canReach(nav, s, road, w.mask, half, glides(w.mask))) {
+        if (canReach(mechanismNav(nav, s, w.mask), s, road, w.mask, half, glides(w.mask), LOCK_REACH_RADIUS, lift)) {
             res.errors.push(`${w.label}时从道路 (${road.gx}, ${road.gz}) 走得到锁点：没有锁住`);
         }
     }
-    if (!canReach(nav, s, road, full, half, glides(full))) {
+    if (!canReach(mechanismNav(nav, s, full), s, road, full, half, glides(full), LOCK_REACH_RADIUS, lift)) {
         res.errors.push(`带上 [${terrain.join(", ")}] 时从道路 (${road.gx}, ${road.gz}) 走不到锁点`);
+    }
+    // 5.18 雷门圈：门还关着的时候要走得到门外的雷石 / 避雷针附近（lockGateFront），不然射不到、引不了雷
+    if (s.stamp === "thunderGate") {
+        const closed = full & ~ABILITY_BITS.thunder, f = lockGateFront(s);
+        if (!canReach(mechanismNav(nav, s, closed), f, road, closed, half, glides(closed), GATE_SHOOT_RANGE, lift)) {
+            res.errors.push(`门关着时从道路 (${road.gx}, ${road.gz}) 走不到门外机关 (${f.x}, ${f.z}) ${GATE_SHOOT_RANGE} 米内`);
+        }
     }
     if (res.errors.length) res.status = "fail";
     return res;
@@ -281,11 +393,15 @@ export function auditSpots(spots: readonly LockSpotInfo[], towns: readonly TownI
     for (const t of towns) townReg.add(t);
     const lockReg = new LockStampRegistry();
     for (const s of spots) lockReg.add(s);
-    // 台地、灵桥（5.18）：和组装根（Game.ts）一样，先挂高度钩子，印章顺序 [聚落, 锁点, 台地坡环, 灵桥]；不传时和之前一样
+    // 台地、灵桥（5.18）：和组装根（Game.ts）一样，先挂高度钩子 [台地, 锁点深谷]，印章顺序 [聚落, 锁点, 台地坡环, 灵桥]；
+    // 锁点深谷（深谷圈、深谷水圈）压低地面，滑翔模型（glideLandings 按 groundY 算落差）看到的是压低后的高度
+    // 5.18 任务 3：小岛在台地之后、灵桥之前；高度钩子 [台地, 小岛, 锁点深谷]
     const stamps = [townReg.stamp, lockReg.stamp];
     if (terrain.terraces) stamps.push(terrain.terraces.stamp);
+    if (terrain.islets) stamps.push(terrain.islets.stamp);
+    if (terrain.passes) stamps.push(terrain.passes.stamp);
     if (terrain.bridges) stamps.push(terrain.bridges.stamp);
-    if (terrain.terraces) setHeightHook(terrain.terraces.hook);
+    setHeightHook([terrain.terraces?.hook, terrain.islets?.hook, terrain.passes?.hook, lockReg.heightHook]);
     setChunkStamp(stamps);
     try {
         const nav = new NavGrid();
@@ -300,7 +416,7 @@ export function auditSpots(spots: readonly LockSpotInfo[], towns: readonly TownI
         return out;
     } finally {
         setChunkStamp(null);
-        if (terrain.terraces) setHeightHook(null);
+        setHeightHook(null);
     }
 }
 
@@ -308,6 +424,10 @@ export function auditSpots(spots: readonly LockSpotInfo[], towns: readonly TownI
 export interface AuditTerrain {
     terraces?: TerraceRegistry;
     bridges?: SpiritBridgeRegistry;
+    /** 小岛（5.18 任务 3） */
+    islets?: IsletRegistry;
+    /** 雷门通道（5.18 断云崖捷径）：门关着，按 THUNDER_PASS_LAYOUT 的样子 */
+    passes?: ThunderPassRegistry;
 }
 
 /**
@@ -316,21 +436,27 @@ export interface AuditTerrain {
  * 不合格的台地、灵桥不登记，原因放进 errors
  */
 export function buildTerrain(towns: readonly TownInfo[], spots: readonly LockSpotInfo[],
-    terraceList: readonly TerraceInfo[] = TERRACE_LAYOUT, bridgeList: readonly SpiritBridgeInfo[] = BRIDGE_LAYOUT):
-    { terraces: TerraceRegistry; bridges: SpiritBridgeRegistry; errors: string[] } {
+    terraceList: readonly TerraceInfo[] = TERRACE_LAYOUT, bridgeList: readonly SpiritBridgeInfo[] = BRIDGE_LAYOUT,
+    isletList: readonly IsletInfo[] = ISLET_LAYOUT, passList: readonly ThunderPassInfo[] = THUNDER_PASS_LAYOUT):
+    { terraces: TerraceRegistry; bridges: SpiritBridgeRegistry; islets: IsletRegistry; passes: ThunderPassRegistry; errors: string[] } {
     const errors: string[] = [];
     const terraces = new TerraceRegistry();
     for (const t of terraceList) {
         const r = terraces.add(t);
         if (!r.ok) errors.push(`台地 ${t.id} 不合格：${(r as { errors?: string[] }).errors?.join("；") ?? ""}`);
     }
+    const islets = new IsletRegistry();
+    for (const t of isletList) islets.add(t);
+    const passes = new ThunderPassRegistry();
+    for (const t of passList) passes.add(t);
     const bridges = new SpiritBridgeRegistry();
     const townReg = new TownRegistry();
     for (const t of towns) townReg.add(t);
     const lockReg = new LockStampRegistry();
     for (const s of spots) lockReg.add(s);
-    setHeightHook(terraces.hook);
-    setChunkStamp([townReg.stamp, lockReg.stamp, terraces.stamp]);
+    // 灵桥的桥头高度判定要看到锁点深谷压低后的地面（和游戏一样的钩子顺序）
+    setHeightHook([terraces.hook, islets.hook, passes.hook, lockReg.heightHook]);
+    setChunkStamp([townReg.stamp, lockReg.stamp, terraces.stamp, islets.stamp, passes.stamp]);
     try {
         const nav = new NavGrid();
         for (const b of bridgeList) {
@@ -341,7 +467,7 @@ export function buildTerrain(towns: readonly TownInfo[], spots: readonly LockSpo
         setChunkStamp(null);
         setHeightHook(null);
     }
-    return { terraces, bridges, errors };
+    return { terraces, bridges, islets, passes, errors };
 }
 
 // ───────────────────────── 读场景 ─────────────────────────
@@ -465,10 +591,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     // 5.18：台地、灵桥（tools/scene/layout5 的 TERRACE_LAYOUT、BRIDGE_LAYOUT）和游戏一样挂上
     // --no-terrain：不挂台地、灵桥（对比用：分清错误是不是地形带来的）
     const terrain = args.indexOf("--no-terrain") >= 0
-        ? { terraces: new TerraceRegistry(), bridges: new SpiritBridgeRegistry(), errors: [] as string[] }
+        ? { terraces: new TerraceRegistry(), bridges: new SpiritBridgeRegistry(), islets: new IsletRegistry(), errors: [] as string[] }
         : buildTerrain(towns, spots);
     for (const e of terrain.errors) console.log(`错误：${e}`);
-    console.log(`地形：台地 ${terrain.terraces.all.length}、灵桥 ${terrain.bridges.all.length}（tools/scene/layout5）`);
+    console.log(`地形：台地 ${terrain.terraces.all.length}、小岛 ${terrain.islets.all.length}、灵桥 ${terrain.bridges.all.length}（src/data/Terrain）`);
     const n = report(auditSpots(spots, towns, LOCK_AUDIT_RADIUS, opts, terrain));
     if (n > 0 || terrain.errors.length > 0) process.exitCode = 1;
 }

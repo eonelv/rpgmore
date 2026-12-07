@@ -190,7 +190,8 @@ import { SkillUI } from "./eone/game/module/skill/SkillUI";
 import { ultimateDef } from "./data/Ultimates";
 import type { Monster } from "./game/actors/Monster";
 import { groundY, setChunkStamp, setHeightHook, spawnWorldPoint } from "./world/WorldGen";
-import { SpiritBridgeRegistry, TerraceRegistry } from "./world/TerrainStamps";
+import { IsletRegistry, SpiritBridgeRegistry, TerraceRegistry, ThunderPassRegistry } from "./world/TerrainStamps";
+import { BRIDGE_LAYOUT, ISLET_LAYOUT, TERRACE_LAYOUT, THUNDER_PASS_LAYOUT } from "./data/Terrain";
 import { setSpiritBridgeNight } from "./world/ChunkRenderer";
 import { TownRegistry } from "./world/Towns";
 import { LockStampRegistry, outerRadius } from "./world/LockStamps";
@@ -462,12 +463,33 @@ export class Game {
         // 锁点印章（3.3）：先聚落后锁点，同样要在生成任何块之前注入
         const locks = new LockStampRegistry();
         LockSpotCollector.collect(scene, locks);
-        // 台地和灵桥（5.10）：高度钩子和印章都要在生成任何块之前注入。场景里的台地、灵桥由 5.18 读进来（terraces.add、bridges.add），
-        // 现在是空的，钩子原样返回、印章什么都不改。顺序：聚落、锁点、台地坡环、灵桥
+        // 台地和灵桥（5.10）：高度钩子和印章都要在生成任何块之前注入。
+        // 5.18 集成：读 data/Terrain 的 TERRACE_LAYOUT、BRIDGE_LAYOUT 登记（和 tools/lockAudit 的 buildTerrain 同一顺序）：
+        // 1. 台地（登记时按原地面判定，不合格的不登记）；2. 高度钩子 [台地, 锁点深谷]（深谷圈、深谷水圈压低地面，滑翔锁）；
+        // 3. 灵桥要按铺桥前的格子和地面高度判定：用一份临时 NavGrid（印章 [聚落, 锁点, 台地坡环]）读格子，
+        //    不用 this.nav（会缓存没铺灵桥的块）；4. 换成完整的印章 [聚落, 锁点, 台地坡环, 灵桥]
         const terraces = new TerraceRegistry();
+        for (const t of TERRACE_LAYOUT) {
+            const r = terraces.add(t);
+            if (!r.ok) console.warn(`[Game] 台地 ${t.id} 不合格，没有登记：${r.errors.join("；")}`);
+        }
+        // 小岛（5.18 任务 3，月光灵桥分段）：在台地之后、灵桥之前，灵桥登记时要看到小岛
+        const islets = new IsletRegistry();
+        for (const t of ISLET_LAYOUT) islets.add(t);
+        // 雷门通道（5.18 断云崖捷径）：在小岛之后、灵桥之前；门由机关表的雷石打开
+        const passes = new ThunderPassRegistry();
+        for (const t of THUNDER_PASS_LAYOUT) passes.add(t);
         const bridges = new SpiritBridgeRegistry();
-        setHeightHook(terraces.hook);
-        setChunkStamp([towns.stamp, locks.stamp, terraces.stamp, bridges.stamp]);
+        setHeightHook([terraces.hook, islets.hook, passes.hook, locks.heightHook]);
+        setChunkStamp([towns.stamp, locks.stamp, terraces.stamp, islets.stamp, passes.stamp]);
+        {
+            const probe = new NavGrid();
+            for (const b of BRIDGE_LAYOUT) {
+                const r = bridges.add(b, (gx, gz) => probe.kind(gx, gz), groundY);
+                if (!r.ok) console.warn(`[Game] 灵桥 ${b.id} 不合格，没有登记：${r.errors.join("；")}`);
+            }
+        }
+        setChunkStamp([towns.stamp, locks.stamp, terraces.stamp, islets.stamp, passes.stamp, bridges.stamp]);
         // 灵桥白天只露两端残段、夜晚完整（5.10，只影响画面；可走只看灵视开关）
         setSpiritBridgeNight(() => this.clock.phase === "night");
         this.terraces = terraces;
@@ -1304,6 +1326,9 @@ export class Game {
                     },
                     lore: () => true,   // 提示在 onClaimed 里出
                     rune: runeId => this.runes.grant(runeId),   // 提示在 runes.onGranted 里出
+                    // 世界能力（5.18 偏差 4，摘星峰顶给滑翔）：grant 第一次授予时发 abilityGained（演示横幅、自动保存），
+                    // 已经有了（main6 老人先给过）什么都不做，也算领过
+                    ability: abilityId => { this.abilities.grant(abilityId); return true; },
                     // 传说词条图纸：没有图纸系统，不给（领了就没了，等系统做好再发）
                 },
             });

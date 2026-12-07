@@ -7,6 +7,8 @@
  *   宝箱看得见（隐藏宝箱要开着灵视）时，调注入的 sink 发奖。sink 返回 true = 发成了，记为已领、调 onClaimed；
  *   返回 false（背包满等）= 没发成，主角走出半径再走进来时重试（不每帧重试，避免刷屏）。
  * - 符文（5.6b 还没做）和传说图纸（占位）的回调可以不给：不给时不发、不记为已领，系统做好以后走过去就能领。
+ * - 世界能力（ability，5.18：摘星峰顶给滑翔）：sink.ability 调 Abilities.grant；已经有这项能力时 grant 什么都不做，
+ *   回调仍返回 true（记为已领），所以不会重复发 abilityGained。
  * - 按 reached 轮询而不是只听 reachSpot：旧存档里已经到过的锁点没领过奖励，走回去就能领。
  *
  * 隐藏宝箱（设计 05 §4.4）：kind "chest" 且 needs 里有 HIDDEN_CHEST_ABILITY（灵视）的锁点。
@@ -44,6 +46,11 @@ export interface SpotRewardSink {
     rune?: ((runeId: string, spot: RewardSpotRef) => boolean) | null;
     /** 传说词条图纸（占位，没有图纸系统）。不给时这类奖励暂不发 */
     legendaryRecipe?: ((spot: RewardSpotRef) => boolean) | null;
+    /**
+     * 世界能力（5.18，摘星峰顶给滑翔）：组装根调 Abilities.grant。已经有了也返回 true（记为已领），
+     * 提示由 abilityGained 的演示横幅出（Tutorial），已经有了的不再发事件。不给时这类奖励暂不发
+     */
+    ability?: ((abilityId: string, spot: RewardSpotRef) => boolean) | null;
 }
 
 export interface SpotRewardsOptions {
@@ -97,6 +104,7 @@ export function spotRewardText(r: SpotReward): string {
         case "rune": return "得到了技能符文";
         case "lore": return `得到剧情碎片「${r.name}」`;
         case "legendaryRecipe": return "得到了传说词条图纸";
+        case "ability": return "得到了新的能力";
     }
 }
 
@@ -197,6 +205,7 @@ export class SpotRewards implements Persistent<SpotRewardsSave> {
             case "lore": return s.lore(r.loreId, r.name, spot);
             case "rune": return s.rune ? s.rune(r.runeId, spot) : null;
             case "legendaryRecipe": return s.legendaryRecipe ? s.legendaryRecipe(spot) : null;
+            case "ability": return s.ability ? s.ability(r.abilityId, spot) : null;
         }
     }
 }

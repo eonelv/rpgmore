@@ -191,18 +191,75 @@ export const LOCK_SPOT_KINDS: readonly { readonly id: LockSpotKind; readonly nam
  * 锁点印章的类型（设计 05 §5.2）。none = 天然的锁（湖心岛、山顶台地），不改地形。
  * 山体台地（"高出周围 ≥ 8 米，四周坡度不可行走"）要改地形高度，阶段 3 不做，见 docs/进度/3.3.md。
  */
-export type LockStampKind = "none" | "moat" | "bush" | "crackedRock" | "vineWall";
+export type LockStampKind = "none" | "moat" | "bush" | "crackedRock" | "vineWall"
+    | "spiritGate" | "vineGate" | "chasm" | "chasmMoat" | "moatGate" | "gorge"
+    | "thunderGate" | "rapidsGate";
 /** 会改地形的印章类型 */
 export type LockStampShape = Exclude<LockStampKind, "none">;
 
-/** 印章类型和显示名（编辑器下拉用） */
+/**
+ * 印章类型和显示名（编辑器下拉用）。5.18 加了四种（让灵视、滑翔锁真的锁住）：
+ * - spiritGate 灵门圈：一圈灵门，开着灵视才能穿过
+ * - vineGate 藤门圈（火 + 灵视组合锁）：外层藤蔓墙、内层灵门
+ * - chasm 深谷圈（滑翔锁）：一圈深谷，深谷和内圈压低 LOCK_CHASM_DEPTH 米，从外沿滑翔下去
+ * - chasmMoat 深谷水圈（滑翔 + 游泳组合锁）：外层深谷、内层水，内圈是小岛
+ * - moatGate 水门圈（游泳 + 灵视组合锁）：外层水、内层灵门（湖底沉船：岛上有灵桥，只靠灵门锁不住游泳）
+ * - gorge 峡谷圈（灵视锁，灵桥崖）：一圈 ≥ 10 格的深谷，地面不压低（没有落差，滑翔起不了滑），
+ *   由 data/Terrain 的 BRIDGE_LAYOUT 里一座跨深谷的灵桥连进去（设计 05 §4.4"灵桥跨越的深谷"）
+ */
 export const LOCK_STAMP_KINDS: readonly { readonly id: LockStampKind; readonly name: string }[] = [
     { id: "none", name: "无（天然的锁）" },
     { id: "moat", name: "水（护城河）" },
     { id: "bush", name: "灌木圈" },
     { id: "crackedRock", name: "裂岩墙" },
     { id: "vineWall", name: "藤蔓墙" },
+    { id: "spiritGate", name: "灵门圈" },
+    { id: "vineGate", name: "藤门圈（藤蔓墙 + 灵门）" },
+    { id: "chasm", name: "深谷圈" },
+    { id: "chasmMoat", name: "深谷水圈（深谷 + 水）" },
+    { id: "moatGate", name: "水门圈（水 + 灵门）" },
+    { id: "gorge", name: "峡谷圈（深谷，灵桥连进去）" },
+    // 5.18 机关锁（见 LOCK_STAMP_GATED）
+    { id: "thunderGate", name: "雷门圈（岩石，门口由雷石 / 避雷针打开）" },
+    { id: "rapidsGate", name: "急流圈（岩石，门口是急流，冰箭冻住）" },
 ];
+
+/** 印章环的一层：铺的格子类型（Cell 编号字面量）和最小厚度（格子数） */
+export interface LockStampLayer {
+    readonly cell: number;
+    readonly min: number;
+}
+
+/**
+ * 每种印章的环由哪几层组成，从外到内（5.18；以前每种印章只有一层）。
+ * 环的实际厚度不小于各层最小厚度之和；超出的部分全部给最内层（chasmMoat 加宽的是水，深谷保持窄，滑得过去）。
+ * 格子编号：4 = Water，12 = CrackedRock，13 = VineWall，14 = Thicket，16 = SpiritGate，17 = Chasm。
+ * 最小厚度：设计 05 §5.2 的表（水 5、灌木 3、裂岩 2）；藤蔓墙按墙取 2（3.3 定）；
+ * 灵门 2（同墙）；深谷 5（同水：翻滚 6 米、灵鹿跳 4 米跳不过 10 米）。
+ */
+export const LOCK_STAMP_LAYERS: Readonly<Record<LockStampShape, readonly LockStampLayer[]>> = {
+    moat: [{ cell: 4, min: 5 }],
+    bush: [{ cell: 14, min: 3 }],
+    crackedRock: [{ cell: 12, min: 2 }],
+    vineWall: [{ cell: 13, min: 2 }],
+    spiritGate: [{ cell: 16, min: 2 }],
+    vineGate: [{ cell: 13, min: 2 }, { cell: 16, min: 2 }],
+    chasm: [{ cell: 17, min: 5 }],
+    chasmMoat: [{ cell: 17, min: 5 }, { cell: 4, min: 5 }],
+    moatGate: [{ cell: 4, min: 5 }, { cell: 16, min: 2 }],
+    // 峡谷圈：深谷宽 ≥ 10 格（灵桥 checkSpiritBridge 要跨 ≥ SPIRIT_BRIDGE_SPAN_CELLS 格）
+    gorge: [{ cell: 17, min: 10 }],
+    // 5.18 机关锁：一圈岩石（5 = Rock）。雷门 2 格（同墙）；急流圈 3 格（门口水道就是急流，太短冲不起来）
+    thunderGate: [{ cell: 5, min: 2 }],
+    rapidsGate: [{ cell: 5, min: 3 }],
+};
+
+const LOCK_SHAPES = Object.keys(LOCK_STAMP_LAYERS) as LockStampShape[];
+function perShape<T>(f: (s: LockStampShape) => T): Readonly<Record<LockStampShape, T>> {
+    const out = {} as Record<LockStampShape, T>;
+    for (const s of LOCK_SHAPES) out[s] = f(s);
+    return out;
+}
 
 /**
  * 印章环的最小厚度（格子数，1 格 = 2 米），设计 05 §5.2 的表：
@@ -211,44 +268,137 @@ export const LOCK_STAMP_KINDS: readonly { readonly id: LockStampKind; readonly n
  * - 裂岩墙厚 ≥ 2 格
  * - 藤蔓墙：表里没有，按"墙"和裂岩墙一样取 2 格（3.3 定，见 docs/进度/3.3.md）
  * 编辑器里填的厚度小于这个值时按这个值算（world/LockStamps 的 stampThickness）。
+ * 5.18 起由 LOCK_STAMP_LAYERS 算出（各层最小厚度之和）：灵门 2、藤门 2+2、深谷 5、深谷水 5+5。
  */
-export const LOCK_STAMP_MIN_CELLS: Readonly<Record<LockStampShape, number>> = {
-    moat: 5,
-    bush: 3,
-    crackedRock: 2,
-    vineWall: 2,
-};
+export const LOCK_STAMP_MIN_CELLS: Readonly<Record<LockStampShape, number>> =
+    perShape(s => LOCK_STAMP_LAYERS[s].reduce((n, l) => n + l.min, 0));
 
 /**
- * 印章环铺的格子类型（Cell 编号写字面量，理由同 CELL_ACTIONS）：
- * 4 = Water 水，14 = Thicket 密灌木，12 = CrackedRock 可破岩石，13 = VineWall 藤蔓墙。
+ * 印章环最外层铺的格子类型（Cell 编号写字面量，理由同 CELL_ACTIONS）：
+ * 4 = Water 水，14 = Thicket 密灌木，12 = CrackedRock 可破岩石，13 = VineWall 藤蔓墙，16 = SpiritGate 灵门，17 = Chasm 深谷。
  * 灌木圈用密灌木而不是普通灌木（7）：普通灌木不要能力就能砍掉，锁不住（见 WorldConfig 的 Cell.Thicket）。
+ * 5.18 起由 LOCK_STAMP_LAYERS 的第一层算出；多层印章的完整铺法看 LOCK_STAMP_LAYERS（world/LockStamps 的 ringLayerCell）。
  */
-export const LOCK_STAMP_CELL: Readonly<Record<LockStampShape, number>> = {
-    moat: 4,
-    bush: 14,
-    crackedRock: 12,
-    vineWall: 13,
+export const LOCK_STAMP_CELL: Readonly<Record<LockStampShape, number>> = perShape(s => LOCK_STAMP_LAYERS[s][0].cell);
+
+/**
+ * 每种印章由哪些能力打开（设计 05 §4），全部都要有：水 → 游泳；灌木、藤蔓墙 → 火箭（烧）；裂岩 → 破岩；
+ * 灵门 → 灵视；藤门 → 火箭 + 灵视；深谷 → 滑翔；深谷水 → 滑翔 + 游泳（5.18 起是数组）。
+ * configCheck 和 tools/lockAudit 用来检查锁点的 needs 和印章是否对得上（needs 要包含这里的每一项）。
+ */
+export const LOCK_STAMP_OPENS: Readonly<Record<LockStampShape, readonly AbilityId[]>> = {
+    moat: ["swim"],
+    bush: ["fire"],
+    crackedRock: ["breakRock"],
+    vineWall: ["fire"],
+    spiritGate: ["spiritSight"],
+    vineGate: ["fire", "spiritSight"],
+    chasm: ["glide"],
+    chasmMoat: ["glide", "swim"],
+    moatGate: ["swim", "spiritSight"],
+    gorge: ["spiritSight"],
+    // 5.18：门口由机关打开（雷石 / 避雷针要雷箭，急流要冰箭冻住）
+    thunderGate: ["thunder"],
+    rapidsGate: ["ice"],
 };
 
 /**
- * 每种印章由哪项能力打开（设计 05 §4）：水 → 游泳；灌木、藤蔓墙 → 火箭（烧）；裂岩 → 破岩。
- * configCheck 和 tools/lockAudit 用来检查锁点的 needs 和印章是否对得上。
+ * 环也盖掉山体的印章（5.18 的四种）。旧的四种保留"山体不动"（3.3：换掉反而可能给攀爬让出路），
+ * 新的四种要锁的是灵视、滑翔，留着山体的话带攀爬就能翻过去，所以山体也换成印章格子。
  */
-export const LOCK_STAMP_OPENS: Readonly<Record<LockStampShape, AbilityId>> = {
-    moat: "swim",
-    bush: "fire",
-    crackedRock: "breakRock",
-    vineWall: "fire",
-};
+export const LOCK_STAMP_OVER_MOUNTAIN: ReadonlySet<LockStampShape> = new Set<LockStampShape>(["spiritGate", "vineGate", "chasm", "chasmMoat", "moatGate", "gorge",
+    // 5.18 机关锁：山腹雷门贴着山，留着山体的话带攀爬就能翻进去
+    "thunderGate", "rapidsGate"]);
+
+/**
+ * 下沉的印章（5.18 滑翔锁）：环和内圈的地面压低 LOCK_CHASM_DEPTH 米，从外沿滑翔下去落差够用。
+ * 设计 05 §4.3：离地 6 米以上才能起滑，滑翔距离 ≈ 落差 × 8。取 8 米：落差 8 米时最远滑 64 米，
+ * 深谷 5 格（10 米）随便滑过去；比 6 米多留 2 米余量（地面起伏、水面截断）。
+ */
+export const LOCK_STAMP_SINKS: ReadonlySet<LockStampShape> = new Set<LockStampShape>(["chasm", "chasmMoat"]);
+export const LOCK_CHASM_DEPTH = 8;
+/** 深谷外沿的斜坡宽度（米）：外半径往里这么宽从原高线性降到压低后的高度（高度连续，块边没有接缝）。斜坡落在深谷格子上，不可走 */
+export const LOCK_CHASM_RAMP = 2;
+
+// ───────── 机关锁的门口（5.18：雷门圈、急流圈） ─────────
+
+/**
+ * 留门口的印章（5.18）。环是一圈岩石（5 = Rock）：不带能力不可走，游泳、攀爬都过不去（WorldConfig.isWalkableFor），
+ * CELL_ACTIONS 里没有任何动作能改它（破岩只碎裂岩 12，所以不用 CrackedRock）。不用深谷 17：深谷会被滑翔跨过去。
+ * 环上沿 gateAngle 方向留一个门口：
+ * - thunderGate 雷门圈：门口也是岩石，由门外的雷石（雷箭射中）或避雷针（雷暴天引雷，第一次）打开成碎石（data/Mechanisms 的 gate）
+ * - rapidsGate 急流圈：门口是水道，就是急流（data/Mechanisms 的 rapids），逆流游不上去，冰箭冻住才走得过去
+ * 门口的格子只由锁点几何算出（lockGateCells）：印章（world/LockStamps）、机关表、tools/lockAudit、测试都用这一份。
+ */
+export const LOCK_STAMP_GATED: ReadonlySet<LockStampShape> = new Set<LockStampShape>(["thunderGate", "rapidsGate"]);
+/** 门口半宽（米）：格子中心离门口中线不超过这么远的环格子算门口。1.5 米：轴向 2 格宽，斜向也四邻接连得通。5.18 定 */
+export const LOCK_GATE_HALF_WIDTH = 1.5;
+/** 雷石、避雷针摆在环外沿再往外这么远（米），正对门口：站在门外就射得到。5.18 定 */
+export const LOCK_GATE_FRONT = 3;
+/** 格子边长（米）。data/ 不能依赖 world/，写字面量，测试保证和 WorldConfig.CELL 一致 */
+export const LOCK_GATE_CELL = 2;
+
+/** 算门口用的锁点几何（LockSpotInfo 的子集）；thickness 是实际厚度（world/LockStamps 的 stampThickness 之后） */
+export interface LockGateGeom {
+    readonly x: number;
+    readonly z: number;
+    readonly inner: number;
+    readonly thickness: number;
+    /** 门口方向（度，0 = +x，90 = +z），缺省 0 */
+    readonly gateAngle?: number;
+}
+
+/** (wx, wz) 在不在门口带子里：中心往门口方向的那一半、离中线不超过 LOCK_GATE_HALF_WIDTH */
+export function inLockGate(s: LockGateGeom, wx: number, wz: number): boolean {
+    const a = (s.gateAngle ?? 0) * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
+    const dx = wx - s.x, dz = wz - s.z;
+    return dx * c + dz * sn > 0 && Math.abs(-dx * sn + dz * c) <= LOCK_GATE_HALF_WIDTH;
+}
+
+/**
+ * 门口的格子（全局格子坐标 [gx, gz]，按 gz、gx 排序）：环格子里格子中心落在门口带子里的。
+ * 环格子的判定和 world/LockStamps 的 lockCellKind 一样：离中心最近的点 ≤ 外半径，且最远的角 > 内圈半径
+ */
+export function lockGateCells(s: LockGateGeom): [number, number][] {
+    const C = LOCK_GATE_CELL, outer = s.inner + s.thickness * C, out: [number, number][] = [];
+    for (let gz = Math.floor((s.z - outer) / C); gz <= Math.floor((s.z + outer) / C); gz++) {
+        const z0 = gz * C, z1 = z0 + C;
+        const nz = Math.max(z0 - s.z, 0, s.z - z1), fz = Math.max(Math.abs(z0 - s.z), Math.abs(z1 - s.z));
+        for (let gx = Math.floor((s.x - outer) / C); gx <= Math.floor((s.x + outer) / C); gx++) {
+            const x0 = gx * C, x1 = x0 + C;
+            const nx = Math.max(x0 - s.x, 0, s.x - x1), fx = Math.max(Math.abs(x0 - s.x), Math.abs(x1 - s.x));
+            if (Math.hypot(nx, nz) > outer || Math.hypot(fx, fz) <= s.inner) continue;
+            if (inLockGate(s, x0 + C / 2, z0 + C / 2)) out.push([gx, gz]);
+        }
+    }
+    return out;
+}
+
+/** 门口正前方、环外沿再往外 extra 米的点（雷石、避雷针的位置），取整到 0.1 米 */
+export function lockGateFront(s: LockGateGeom, extra = LOCK_GATE_FRONT): { x: number; z: number } {
+    const a = (s.gateAngle ?? 0) * Math.PI / 180, r = s.inner + s.thickness * LOCK_GATE_CELL + extra;
+    return { x: Math.round((s.x + Math.cos(a) * r) * 10) / 10, z: Math.round((s.z + Math.sin(a) * r) * 10) / 10 };
+}
+
+/** 门口格子的包围盒 [gx0, gz0, gx1, gz1]（急流的 rect）；没有门口格子时返回 null */
+export function lockGateRect(s: LockGateGeom): [number, number, number, number] | null {
+    const cells = lockGateCells(s);
+    if (cells.length === 0) return null;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const [gx, gz] of cells) { x0 = Math.min(x0, gx); z0 = Math.min(z0, gz); x1 = Math.max(x1, gx); z1 = Math.max(z1, gz); }
+    return [x0, z0, x1, z1];
+}
 
 /** 锁点内圈（锁点所在的空地）默认半径（米）。内圈里的树、灌木、岩石、树桩清成草地 */
 export const LOCK_INNER_DEFAULT = 6;
 /** 内圈半径的范围（米） */
 export const LOCK_INNER_MIN = 2;
 export const LOCK_INNER_MAX = 40;
-/** 印章环厚度的上限（格子数），防止误填一个巨大的环 */
-export const LOCK_THICKNESS_MAX = 20;
+/**
+ * 印章环厚度的上限（格子数），防止误填一个巨大的环。
+ * 5.18 从 20 提到 40：深谷水圈的水要宽过滑翔距离（落差 8 米最远滑 64 米），缺游泳时滑不到岛上
+ */
+export const LOCK_THICKNESS_MAX = 40;
 
 /** 主角进入锁点这个半径（米，水平距离）算"到达"，发 reachSpot（设计 11 的任务目标用） */
 export const LOCK_REACH_RADIUS = 3;

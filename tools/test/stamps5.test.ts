@@ -262,9 +262,9 @@ test("浅水岸：离岸一格以内的深水顶点深度压到 0.3，离岸两�
 
 // ───────────────────────── lockAudit ─────────────────────────
 
-test("lockAudit 缺省（不开新维度）：能检查的能力和 5.10 之前一样，灵视、滑翔锁点仍然跳过", () => {
-    assert.deepEqual(auditedAbilities(), ["swim", "climb", "fire", "ice", "breakRock"]);
-    assert.deepEqual(auditedAbilities({ spiritSight: true, glide: true }), ["swim", "climb", "fire", "ice", "breakRock", "spiritSight", "glide"]);
+test("lockAudit 缺省（不开新维度）：能检查的能力是 5.10 的五项加 5.18 的雷（雷门圈），灵视、滑翔锁点仍然跳过", () => {
+    assert.deepEqual(auditedAbilities(), ["swim", "climb", "fire", "ice", "breakRock", "thunder"]);
+    assert.deepEqual(auditedAbilities({ spiritSight: true, glide: true }), ["swim", "climb", "fire", "ice", "breakRock", "thunder", "spiritSight", "glide"]);
     const sp = (id: string, needs: string[]) => lockSpotFromProps({ spotId: id, needs }, 160, 160, id);
     const r = auditSpots([sp("s", ["spiritSight"]), sp("g", ["glide"])]);
     assert.deepEqual(r.map(x => x.status), ["skip", "skip"]);
@@ -315,7 +315,7 @@ test("lockAudit 滑翔维度：从台地顶上起飞能跨过去，不带滑翔�
     }
 });
 
-test("lockAudit：场景缺省结果（40 个锁点，通过 23、跳过 17、0 错误；5.18 加了四区 27 个，挂上 layout5 的台地、灵桥）", async () => {
+test("lockAudit：场景缺省结果（40 个锁点，通过 26、跳过 14、0 错误；5.18 加了四区 27 个，挂上 layout5 的台地、灵桥；三个雷门圈锁点通过）", async () => {
     const { readFileSync } = await import("node:fs");
     const { parseScene, buildTerrain } = await import("../lockAudit.ts");
     const text = readFileSync(new URL("../../assets/Scene.ls", import.meta.url), "utf8");
@@ -324,14 +324,17 @@ test("lockAudit：场景缺省结果（40 个锁点，通过 23、跳过 17、0 
     assert.deepEqual(terrain.errors, []);
     const res = auditSpots(s.spots, s.towns, undefined, {}, terrain);
     assert.equal(res.length, 40);
-    assert.equal(res.filter(r => r.status === "pass").length, 23);
-    assert.equal(res.filter(r => r.status === "skip").length, 17);
+    assert.equal(res.filter(r => r.status === "pass").length, 26);
+    assert.equal(res.filter(r => r.status === "skip").length, 14);
     assert.deepEqual(res.flatMap(r => r.errors), []);
     assert.deepEqual(res.filter(r => r.status === "skip").map(r => r.id), [
         "changfeng_windmillTop", "changfeng_mugeWell", "changfeng_floatStone", "chifeng_wanfengScroll", "chifeng_glideLanding",
-        "mingyue_glideToIsland", "mingyue_lightningRod",
+        "mingyue_glideToIsland",
         "miwu_fireflyGate", "miwu_fogAltar", "miwu_cliffFar",
-        "qixia_bridgeCliff", "qixia_windTop", "qixia_bronzeCauldron",
-        "canglong_cloudLadder", "canglong_peakTop", "canglong_thunderGate", "canglong_poisonMine",
+        "qixia_bridgeCliff", "qixia_windTop",
+        "canglong_cloudLadder", "canglong_peakTop", "canglong_poisonMine",
     ]);
+    for (const id of ["mingyue_lightningRod", "qixia_bronzeCauldron", "canglong_thunderGate", "mingyue_iceCave"]) {
+        assert.equal(res.find(r => r.id === id)!.status, "pass", id);
+    }
 });

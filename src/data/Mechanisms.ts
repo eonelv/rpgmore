@@ -6,6 +6,8 @@
  * 设计没写的数字标"5.11 定"。场景里的位置由 5.18 按下面的 FogZoneDef / MechanismDef 摆，本文件不放坐标。
  * 不依赖 Laya，不 import world/（格子编号写字面量，理由同 data/World 的 CELL_ACTIONS）。
  */
+import { LockGateGeom, lockGateCells, lockGateFront, lockGateRect } from "./World";
+import { THUNDER_PASS_LAYOUT, thunderPassCells, thunderPassFront } from "./Terrain";
 
 // ───────────────────────── 雾区（设计 08 §7） ─────────────────────────
 
@@ -171,7 +173,48 @@ export interface MechanismDef {
  * 雾区摆放表。5.11 只给格式，坐标由 5.18 填（或 5.18 从场景节点读出后由组装根传给 FogZones，二选一，见 docs/进度/5.11.md）。
  * 迷雾林林心的雾区填 clearedBy: "vineMother"（设计 08 §7）
  */
-export const FOG_ZONES: readonly FogZoneDef[] = [];
+export const FOG_ZONES: readonly FogZoneDef[] = [
+    // 迷雾林林心：古藤之母巢穴 (2069, -1312) 一带，首领后浓度减半（设计 08 §7）
+    { id: "miwu_heart", x: 2069, z: -1312, radius: 140, clearedBy: "vineMother" },
+    // 雾心祭坛（锁点 miwu_fogAltar）周围：首领后照旧要吹雾。和林心相距约 340 米，不重叠
+    { id: "miwu_fogAltar", x: 1829, z: -1072, radius: 60 },
+];
 
-/** 机关摆放表。同上，坐标由 5.18 填。各区要摆什么见 docs/进度/5.11.md 的"5.18 摆放" */
-export const MECHANISMS: readonly MechanismDef[] = [];
+/** 机关离它关联的锁点中心最远多少米（configCheck；急流按 rect 中心算）。门外机关在外沿外 3 米，约 10 米。5.18 定 */
+export const MECH_SPOT_MAX_DIST = 20;
+
+/**
+ * 5.18：机关锁锁点的几何（和 tools/scene/layout5 里的锁点一致；thickness 是实际厚度：雷门圈 2、急流圈 3）。
+ * data/ 读不到场景，门口格子由这里的几何经 data/World 的 lockGateCells 算出；configCheck 核对它和摆放表的锁点一致
+ */
+export const MECH_LOCK_GEOMS: Readonly<Record<string, LockGateGeom>> = {
+    canglong_thunderGate: { x: -454, z: -1924, inner: 3, thickness: 2, gateAngle: 180 },
+    mingyue_lightningRod: { x: 1066, z: -286, inner: 3, thickness: 2, gateAngle: 0 },
+    qixia_bronzeCauldron: { x: -1092, z: -1988, inner: 3, thickness: 2, gateAngle: 90 },
+    mingyue_iceCave: { x: 1066, z: -366, inner: 4, thickness: 3, gateAngle: 90 },
+};
+const G = MECH_LOCK_GEOMS;
+/** 断云崖雷门通道（5.18 方案一） */
+const DUANYUN_PASS = THUNDER_PASS_LAYOUT.find(t => t.id === "canglong_duanyunPass")!;
+/** 门口朝向的单位向量（取整），急流朝洞外冲 */
+function outward(g: LockGateGeom): [number, number] {
+    const a = (g.gateAngle ?? 0) * Math.PI / 180;
+    return [Math.round(Math.cos(a)), Math.round(Math.sin(a))];
+}
+
+/** 机关摆放表（5.18）。各区要摆什么见 docs/进度/5.11.md 的"5.18 摆放"，摆法见 docs/进度/5.18.md"机关和雾区" */
+export const MECHANISMS: readonly MechanismDef[] = [
+    // 苍龙岭山腹雷门：门外雷石，雷箭射中打开雷门圈的门口
+    { id: "canglong_thunderGate", kind: "thunderStone", ...lockGateFront(G.canglong_thunderGate), gate: lockGateCells(G.canglong_thunderGate), spot: "canglong_thunderGate" },
+    // 断云崖的常驻雷石：雷翼苍鹏打败后出现，摆在雷门通道（data/Terrain 的 THUNDER_PASS_LAYOUT）门东侧，
+    // 雷箭射中打开门，从脊上细路顶端穿山脊下到西边主路（5.18 方案一）
+    { id: "canglong_duanyunStone", kind: "thunderStone", ...thunderPassFront(DUANYUN_PASS), gate: thunderPassCells(DUANYUN_PASS).gate, needsBoss: "thunderRoc" },
+    // 湖心避雷针、观顶铜鼎：雷暴天第一次引雷打开雷门圈的门口
+    { id: "mingyue_lightningRod", kind: "lightningRod", ...lockGateFront(G.mingyue_lightningRod), gate: lockGateCells(G.mingyue_lightningRod), spot: "mingyue_lightningRod" },
+    { id: "qixia_bronzeCauldron", kind: "lightningRod", ...lockGateFront(G.qixia_bronzeCauldron), gate: lockGateCells(G.qixia_bronzeCauldron), spot: "qixia_bronzeCauldron" },
+    // 湖心岛冰洞：急流圈的门口水道就是急流，朝洞外冲
+    { id: "mingyue_iceCave", kind: "rapids", rect: lockGateRect(G.mingyue_iceCave) ?? [0, 0, 0, 0], flow: outward(G.mingyue_iceCave), spot: "mingyue_iceCave" },
+    // 回风谷常年气流：回风谷顶深谷圈北侧外沿外（中心 28 米）。锁仍是深谷圈（理由见 docs/进度/5.18.md），气流给滑翔多 20 米
+    { id: "qixia_windTopUpdraft", kind: "updraft", x: -2002, z: -1735, radius: 6 },
+    // 首领场地的避雷石不摆：5.9 的雷翼苍鹏自己有 3 块（data/Bosses 的 stones、lairStones），落雷改打首领
+];

@@ -85,6 +85,12 @@ export const Cell = {
     SpiritBridge: 15,
     /** 灵门（5.0 接口先行）：只有开着灵视时能穿过（设计 05 §4.4）。其余同 SpiritBridge */
     SpiritGate: 16,
+    /**
+     * 深谷（5.18，滑翔锁）：任何能力都不可走，不能攀爬、不能游泳，只能从高处滑翔跨过去（设计 05 §4.3）。
+     * 由锁点印章 chasm、chasmMoat 生成，印章同时用高度钩子把深谷和内圈压低（world/LockStamps 的 lockHeightAt）。
+     * 灵桥判定（TerrainStamps 的 isGap）把它算作要跨越的格子。
+     */
+    Chasm: 17,
 } as const;
 
 /**
@@ -97,6 +103,8 @@ const WALKABLE = [
     true, true, false, false, false,
     // 15 SpiritBridge、16 SpiritGate（5.0）：没有灵视时不可走
     false, false,
+    // 17 Chasm（5.18）：深谷，任何能力都不可走
+    false,
 ];
 
 export function isWalkableKind(kind: number): boolean {
@@ -112,6 +120,7 @@ export function isWalkableKind(kind: number): boolean {
  * 不是"带着能力就能穿过"；元素箭、滑翔、环境抗性、渡海都不改格子的可走性（设计 05 §4、§7）。
  * 灵视（任务 5.2）：SpiritBridge、SpiritGate 在掩码带 spiritSight 位时可走（设计 05 §4.4）。
  * 渡海是坐骑（小船），3.2 不处理；小船能不能进水由以后的坐骑系统决定，不在这里放行。
+ * 深谷（Chasm，5.18）带什么能力都不可走（滑翔是跨越，不是走，见 tools/lockAudit 的 glideLandings）。
  */
 export function isWalkableFor(kind: number, abilities = 0): boolean {
     if (WALKABLE[kind] === true) return true;

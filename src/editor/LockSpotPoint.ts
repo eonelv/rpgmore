@@ -17,6 +17,15 @@ const STAMP_COLORS: Readonly<Record<string, [number, number, number]>> = {
     bush: [0.4, 0.8, 0.3],
     crackedRock: [0.7, 0.7, 0.7],
     vineWall: [0.2, 0.55, 0.25],
+    // 5.18
+    spiritGate: [0.62, 0.55, 0.9],
+    vineGate: [0.45, 0.4, 0.7],
+    chasm: [0.35, 0.2, 0.15],
+    chasmMoat: [0.3, 0.35, 0.6],
+    moatGate: [0.45, 0.6, 0.95],
+    gorge: [0.5, 0.3, 0.2],
+    thunderGate: [0.95, 0.85, 0.3],
+    rapidsGate: [0.6, 0.85, 1],
 };
 
 /**
@@ -59,8 +68,12 @@ export class LockSpotPoint extends Laya.Script {
     inner = LOCK_SPOT_DEFAULTS.inner;
 
     @property({ type: Number, caption: "环厚度（格）", min: 0, max: LOCK_THICKNESS_MAX, step: 1,
-        tips: "1 格 = 2 米。小于最小尺寸时按最小尺寸：水 5、灌木 3、裂岩 2、藤蔓 2" })
+        tips: "1 格 = 2 米。小于最小尺寸时按最小尺寸：水 5、灌木 3、裂岩 2、藤蔓 2、灵门 2、藤门 2+2、深谷 5、深谷水 5+5、水门 5+2、峡谷 10、雷门 2、急流 3（多出的厚度给最内层）" })
     thickness = 0;
+
+    @property({ type: Number, caption: "门口方向（度）", min: 0, max: 359, step: 90,
+        tips: "5.18：雷门圈、急流圈的门口朝哪边（0 = 正东 +X，90 = 正南 +Z）。门口格子由 data/World 的 lockGateCells 算，机关表要和它一致" })
+    gateAngle = 0;
 
     private gizmo: Laya.PixelLineSprite3D | null = null;
     private drawnKey = "";
@@ -71,7 +84,7 @@ export class LockSpotPoint extends Laya.Script {
         const warnings: string[] = [];
         const info = lockSpotFromProps({
             spotId: this.spotId, needs: this.needs, stamina: this.stamina, kind: this.kind, reward: this.reward,
-            stamp: this.stamp, inner: this.inner, thickness: this.thickness,
+            stamp: this.stamp, inner: this.inner, thickness: this.thickness, gateAngle: this.gateAngle,
         }, p.x, p.z, this.owner.name, warnings);
         for (const w of warnings) console.warn("[LockSpotPoint] " + w);
         return info;
@@ -80,7 +93,7 @@ export class LockSpotPoint extends Laya.Script {
     onUpdate() {
         if (Laya.LayaEnv.isPlaying) return;
         const p = (this.owner as Laya.Sprite3D).transform.position;
-        const key = `${p.x.toFixed(2)},${p.z.toFixed(2)},${this.stamp},${this.inner},${this.thickness},${(this.needs || []).join("+")}`;
+        const key = `${p.x.toFixed(2)},${p.z.toFixed(2)},${this.stamp},${this.inner},${this.thickness},${this.gateAngle},${(this.needs || []).join("+")}`;
         if (key !== this.drawnKey) {
             this.drawnKey = key;
             this.draw();

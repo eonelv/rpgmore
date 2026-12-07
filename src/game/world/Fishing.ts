@@ -3,7 +3,7 @@
  *
  * 状态机：idle → cast（抛竿 0.6 秒）→ wait（2~8 秒）→ bite（0.5 秒窗口）→ reel（拉力条）→ caught / escaped → idle。
  * - 只能在水边开始（canStart）：主角站在可走格上，FISH_WATER_RANGE（2 米）内有水格，而且这里能钓到鱼
- *   （data/Fish 的 fishAvailable：阶段 4 只有长风原、赤枫丘有鱼，别处的水边不能钓，交互键照常砍树）。
+ *   （data/Fish 的 fishAvailable：现在长风原、赤枫丘、明月湖有鱼，别处的水边不能钓，交互键照常砍树）。
  * - 输入只有一个键（设计 10 §8"手机上可以单键完成"）：press() = 按下的那一下（组装根在 bind("interact") 里调），
  *   update(dt, held) 的 held = 这个键现在按着（InputMap.held("interact")）。
  *   - idle / 结果显示中：press 开始抛竿；

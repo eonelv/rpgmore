@@ -203,7 +203,8 @@ export class Mechanisms implements Persistent<MechanismSave> {
             }
             if (!isNum(d.x) || !isNum(d.z)) errors.push(`${tag}：要填 x、z`);
             if (d.radius !== undefined && !(d.radius > 0)) errors.push(`${tag}：radius 要大于 0`);
-            if (d.gate && d.kind !== "thunderStone") errors.push(`${tag}：只有雷石能填 gate`);
+            // 5.18：不重复的避雷针也能开门（湖心避雷针、观顶铜鼎第一次引雷打开雷门圈）
+            if (d.gate && d.kind !== "thunderStone" && !(d.kind === "lightningRod" && !d.repeat)) errors.push(`${tag}：只有雷石和不重复的避雷针能填 gate`);
             if (d.gate && !d.gate.every(c => c.length === 2 && Number.isInteger(c[0]) && Number.isInteger(c[1]))) {
                 errors.push(`${tag}：gate 要是整数格子坐标`);
             }
@@ -413,6 +414,9 @@ export class Mechanisms implements Persistent<MechanismSave> {
         const first = !best.def.repeat;
         if (best.def.repeat) best.cd = ROD_REPEAT_COOLDOWN;
         else best.on = true;
+        // 5.18：第一次引雷打开 gate（和雷石一样改成碎石，永久，走世界改动存档；读档不重写）
+        const cells = this.opts.cells;
+        if (first && best.def.gate && cells) for (const c of best.def.gate) cells.setCell(c[0], c[1], GATE_OPEN_CELL);
         this.counts.strikes++;
         if (this.onRodStruck) this.onRodStruck(best.def, first);
     }

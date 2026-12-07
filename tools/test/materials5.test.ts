@@ -81,17 +81,20 @@ test("配方：御寒裘的材料和产出正确，做出授予 coldResist（设
 
 // ───────── 鱼 ─────────
 
-test("鱼：四区的鱼登记在 FISH_STAGE5，都能查到（设计 10 §3.4）", () => {
-    assert.deepEqual(FISH_STAGE5.map(f => f.id), ["lakeCarp", "silverfish", "blindFish", "glowTrout", "iceFish"]);
-    const byId = new Map(FISH_STAGE5.map(f => [f.id, f] as const));
-    assert.equal(byId.get("silverfish")!.phases?.[0], "dawn", "银鱼清晨");
-    assert.deepEqual(byId.get("glowTrout")!.weathers, ["clear"], "霞鳟晴天");
-    assert.deepEqual(byId.get("iceFish")!.weathers, ["snow"], "冰鱼雪天");
-    assert.equal(byId.get("blindFish")!.place, "古木林", "盲鱼地下河");
-    assert.equal(byId.get("iceFish")!.place, "雪松坳", "冰鱼雪线以上");
-    // FISH_STAGE5 的鱼不该混进阶段 4 的 FISH（接线才并入，fishing.test.ts 锁了 FISH 的 id）
-    const stage4 = new Set(FISH.map(f => f.id));
-    for (const f of FISH_STAGE5) assert.equal(stage4.has(f.id), false, `${f.id} 不该在 FISH 里`);
+test("鱼：四区的鱼 5.18 全部并进 FISH 和素材表，FISH_STAGE5 空了（设计 10 §3.4）", () => {
+    assert.deepEqual(FISH_STAGE5.map(f => f.id), []);
+    assert.equal(fishDef("silverfish")!.phases?.[0], "dawn", "银鱼清晨");
+    assert.equal(fishDef("lakeCarp")!.phases, undefined, "湖鲤不限时段");
+    assert.deepEqual(fishDef("glowTrout")!.weathers, ["clear"], "霞鳟晴天");
+    assert.deepEqual(fishDef("iceFish")!.weathers, ["snow"], "冰鱼雪天");
+    assert.equal(fishDef("blindFish")!.place, "古木林", "盲鱼地下河");
+    assert.equal(fishDef("iceFish")!.place, "雪松坳", "冰鱼雪线以上");
+    const areas: Record<string, string> = { lakeCarp: "明月湖", silverfish: "明月湖", blindFish: "迷雾林", glowTrout: "栖霞谷", iceFish: "苍龙岭" };
+    for (const id of Object.keys(areas)) {
+        const m = materialDef(id);
+        assert.ok(m, `${id} 在素材表`);
+        assert.deepEqual([m!.area, m!.category, m!.rare], [areas[id], "fish", undefined], id);
+    }
 });
 
 // ───────── 掉落 ─────────
@@ -129,8 +132,8 @@ test("回归：现有素材、掉落、鱼的字面量没被 5.14 改动", () =>
     assert.deepEqual(DROP_TABLES["wolf"], { gold: NORMAL_GOLD, mats: [{ id: "wolfHide", chance: 0.6, count: [1, 1] }] });
     assert.equal(NORMAL_MAT_CHANCE, 0.6);
     assert.deepEqual(NORMAL_MAT_COUNT, [1, 1]);
-    // 阶段 4 的鱼表：id 快照（fishing.test.ts 也锁了这个，这里再抽查一次）
-    assert.deepEqual(FISH.map(f => f.id), ["crucian", "creekFish", "moonScale"]);
+    // 鱼表 id 快照（fishing.test.ts 也锁了这个，这里再抽查一次；5.18 并入四区的鱼）
+    assert.deepEqual(FISH.map(f => f.id), ["crucian", "creekFish", "lakeCarp", "silverfish", "moonScale", "blindFish", "glowTrout", "iceFish"]);
     // 鲫鱼还在素材表（长风原的鱼）
     assert.deepEqual(MATERIALS["crucian"], { id: "crucian", name: "鲫鱼", area: "长风原", category: "fish" });
     // 现有配方抽查：白弓 = 橡木 ×10 + 狼皮 ×2，金币 200

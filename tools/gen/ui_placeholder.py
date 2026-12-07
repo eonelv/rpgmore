@@ -79,6 +79,7 @@ MATERIALS = [
     ("iron", "铁矿", "ore", "TK", False),
     ("snowWolfHide", "雪狼皮", "hide", "XL", False),
     ("eagleFeather", "鹰羽", "hide", "YY", False),
+    ("iceFish", "冰鱼", "fish", "BY", False),   # 5.18：鱼并进素材表时补上（5.14 漏登记）
     # 5.14：四区稀有素材（设计 10 §3.2）。月华鳞是稀有鱼，其余三种是资源点；雷羽是雷鸟掉落的普通兽材（5.19 改为非稀有，同 data/Materials.ts）
     ("moonScale", "月华鳞", "fish", "YH", True),
     ("glowcap", "萤芝", "herb", "YZ", True),

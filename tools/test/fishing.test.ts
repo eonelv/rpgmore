@@ -107,13 +107,13 @@ test("鱼表数值（设计 10 §2.1、§3.4 字面量）", async () => {
     assert.equal(FISH_BIOME.Plain, Biome.Plain, "地貌编号和 world/Biome 一致");
     assert.equal(FISH_BIOME.Lake, Biome.Lake);
     assert.equal(FISH_BIOME.Maple, Biome.Maple);
-    assert.deepEqual(FISH.map(f => f.id), ["crucian", "creekFish", "moonScale"]);
+    assert.deepEqual(FISH.map(f => f.id), ["crucian", "creekFish", "lakeCarp", "silverfish", "moonScale", "blindFish", "glowTrout", "iceFish"], "5.18 并入四区的鱼");
     for (const f of FISH) {
         assert.ok(f.strength < FISH_REEL_RATE && f.strength < FISH_SLACK_RATE, `${f.id}：挣扎力小于收线、放线速度，按得住`);
         assert.ok(f.zone > 0 && f.zone < 1 && f.turnMin > 0 && f.turnMax >= f.turnMin);
         if (f.enabled) assert.ok(MATERIALS[f.id], `${f.id}：能钓到的鱼都在素材表里`);
     }
-    assert.equal(FISH_MOONSCALE_ENABLED, false, "月华鳞阶段 4 关闭（明月湖阶段 5 才有）");
+    assert.equal(FISH_MOONSCALE_ENABLED, true, "月华鳞阶段 5 打开（明月湖已摆好，5.18 验收第 4 项）");
     const m = fishDef("moonScale")!;
     assert.deepEqual([m.phases, m.fullMoon, m.place, m.chance], [["night"], true, "望月台", 0.1]);
     assert.ok(fishDef("creekFish")!.strength > fishDef("crucian")!.strength, "溪鱼比鲫鱼难拉");
@@ -131,15 +131,63 @@ function tally(e: FishEnv, all = false): Record<string, number> {
     return out;
 }
 
-test("抽鱼按地貌：长风原（平原）只出鲫鱼；赤枫丘（秋丘）溪鱼为主、鲫鱼少；明月湖、别的地貌阶段 4 钓不到", () => {
+test("抽鱼按地貌：长风原（平原）只出鲫鱼；赤枫丘（秋丘）溪鱼为主、鲫鱼少；明月湖出湖鲤；迷雾林古木林出盲鱼；望月台满月夜出月华鳞", () => {
     assert.deepEqual(tally(env(Biome.Plain)), { crucian: 1000 });
     const m = tally(env(Biome.Maple));
     assert.equal(m.creekFish + m.crucian, 1000);
     near(m.crucian / 1000, 20 / 120, 0.01, "秋丘鲫鱼 20 : 溪鱼 100");
-    assert.equal(drawFish(env(Biome.Lake, "night", "clear", true, "望月台"), 0.05), null, "月华鳞关着");
-    assert.equal(fishAvailable(env(Biome.Lake)), false);
-    assert.equal(fishAvailable(env(Biome.Forest)), false);
+    assert.equal(drawFish(env(Biome.Lake, "night", "clear", true, "望月台"), 0.05)?.id, "moonScale", "阶段 5 月华鳞打开");
+    assert.equal(drawFish(env(Biome.Lake, "night", "clear", true, "望月台"), 0.5)?.id, "lakeCarp", "没抽中月华鳞：出明月湖的普通鱼，不空竿");
+    assert.equal(fishAvailable(env(Biome.Lake, "night", "clear", true, "望月台")), true);
+    assert.equal(fishAvailable(env(Biome.Lake)), true, "明月湖平时能钓");
+    assert.deepEqual(tally(env(Biome.Forest, "day", "clear", false, "古木林")), { blindFish: 1000 }, "古木林出盲鱼");
+    assert.equal(fishAvailable(env(Biome.Forest)), false, "盲鱼只在古木林");
     assert.equal(fishAvailable(env(Biome.Plain)), true);
+});
+
+test("明月湖（5.18 并入湖鲤、银鱼，设计 10 §3.4）：平时只出湖鲤；清晨湖鲤 100 : 银鱼 40；天气不影响；满月夜望月台 10% 月华鳞、其余湖鲤，没有空竿", () => {
+    const carp = fishDef("lakeCarp")!, silver = fishDef("silverfish")!;
+    assert.deepEqual([carp.name, carp.biomes[Biome.Lake], carp.phases, carp.weathers, carp.chance, carp.enabled], ["湖鲤", 100, undefined, undefined, undefined, true]);
+    assert.deepEqual([silver.name, silver.biomes[Biome.Lake], silver.phases, silver.weathers, silver.chance, silver.enabled], ["银鱼", 40, ["dawn"], undefined, undefined, true]);
+    for (const phase of ["day", "dusk", "night"]) for (const w of ["clear", "cloudy", "rain", "storm", "snow"]) {
+        assert.deepEqual(tally(env(Biome.Lake, phase, w, false, "芦花滩")), { lakeCarp: 1000 }, `${phase} ${w}`);
+    }
+    const dawn = tally(env(Biome.Lake, "dawn", "clear", false, "芦花滩"));
+    assert.equal(dawn.lakeCarp + dawn.silverfish, 1000, "清晨没有空竿");
+    near(dawn.silverfish / 1000, 40 / 140, 0.01, "银鱼少见：清晨约 29%");
+    // 满月夜望月台：先按 10% 抽月华鳞，没抽中按普通权重抽（夜晚只有湖鲤）
+    const moon = tally(env(Biome.Lake, "night", "clear", true, "望月台"));
+    near(moon.moonScale / 1000, 0.1, 0.002, "月华鳞 10%");
+    assert.equal(moon.null, undefined, "没有空竿");
+    assert.equal(moon.moonScale + moon.lakeCarp, 1000, "其余 90% 是湖鲤");
+    // 满月夜别的小地名、望月台非满月：没有月华鳞，只有湖鲤
+    assert.deepEqual(tally(env(Biome.Lake, "night", "clear", true, "芦花滩")), { lakeCarp: 1000 });
+    assert.deepEqual(tally(env(Biome.Lake, "night", "clear", false, "望月台")), { lakeCarp: 1000 });
+    // 湖鲤、银鱼不出别的地貌
+    for (const b of [Biome.Plain, Biome.Maple]) for (const phase of ["day", "dawn"]) {
+        const t = tally(env(b, phase));
+        assert.equal(t.lakeCarp, undefined, `${b} ${phase}`);
+        assert.equal(t.silverfish, undefined, `${b} ${phase}`);
+    }
+    assert.ok(MATERIALS.lakeCarp && MATERIALS.silverfish, "湖鲤、银鱼在素材表");
+});
+
+test("迷雾林、栖霞谷、苍龙岭（5.18 并入盲鱼、霞鳟、冰鱼，设计 10 §3.4）：盲鱼只在古木林、不分时段天气；霞鳟只在晴天；冰鱼只在雪松坳、雪天；条件不满足时钓不到", () => {
+    const blind = fishDef("blindFish")!, trout = fishDef("glowTrout")!, ice = fishDef("iceFish")!;
+    assert.deepEqual([blind.name, blind.biomes[Biome.Forest], blind.place, blind.phases, blind.weathers, blind.enabled], ["盲鱼", 100, "古木林", undefined, undefined, true]);
+    assert.deepEqual([trout.name, trout.biomes[Biome.Valley], trout.place, trout.phases, trout.weathers, trout.enabled], ["霞鳟", 40, undefined, undefined, ["clear"], true]);
+    assert.deepEqual([ice.name, ice.biomes[Biome.Peak], ice.place, ice.phases, ice.weathers, ice.enabled], ["冰鱼", 40, "雪松坳", undefined, ["snow"], true]);
+    assert.equal(FISH_BIOME.Forest, Biome.Forest);
+    assert.equal(FISH_BIOME.Valley, Biome.Valley);
+    assert.equal(FISH_BIOME.Peak, Biome.Peak);
+    for (const phase of ["dawn", "day", "dusk", "night"]) for (const w of ["clear", "cloudy", "rain", "storm", "snow"]) {
+        assert.deepEqual(tally(env(Biome.Forest, phase, w, false, "古木林")), { blindFish: 1000 }, `古木林 ${phase} ${w}`);
+        assert.deepEqual(tally(env(Biome.Valley, phase, w)), w === "clear" ? { glowTrout: 1000 } : { null: 1000 }, `栖霞谷 ${phase} ${w}`);
+        assert.deepEqual(tally(env(Biome.Peak, phase, w, false, "雪松坳")), w === "snow" ? { iceFish: 1000 } : { null: 1000 }, `雪松坳 ${phase} ${w}`);
+    }
+    assert.equal(fishAvailable(env(Biome.Forest, "day", "clear", false, "雾隐村")), false, "迷雾林别处没有鱼");
+    assert.equal(fishAvailable(env(Biome.Peak, "day", "snow", false, "龙脊驿")), false, "苍龙岭雪松坳以外没有鱼");
+    for (const id of ["blindFish", "glowTrout", "iceFish"]) assert.ok(MATERIALS[id], `${id} 在素材表`);
 });
 
 test("抽鱼按时段、天气：秋丘清晨溪鱼、鲫鱼都 ×1.5；雨天鲫鱼 ×1.5、溪鱼 ×1.3；黄昏只有鲫鱼 ×1.5", () => {
@@ -160,7 +208,8 @@ test("月华鳞：DEBUG 全部鱼可钓时，明月湖望月台、夜晚、满�
     const ok = env(Biome.Lake, "night", "clear", true, "望月台");
     const t = tally(ok, true);
     near((t.moonScale || 0) / 1000, 0.1, 0.002, "10%");
-    assert.equal(t.null, 900, "明月湖的普通鱼（湖鲤、银鱼）阶段 4 还没有，其余 90% 没东西");
+    assert.equal(t.null, undefined, "没有空竿");
+    near((t.lakeCarp || 0) / 1000, 0.9, 0.002, "其余 90% 是湖鲤（夜晚没有银鱼）");
     for (const bad of [env(Biome.Lake, "dusk", "clear", true, "望月台"), env(Biome.Lake, "night", "clear", false, "望月台"),
         env(Biome.Lake, "night", "clear", true, "芦花滩"), env(Biome.Plain, "night", "clear", true, "望月台")]) {
         assert.equal(tally(bad, true).moonScale, undefined, JSON.stringify(bad));
@@ -391,26 +440,50 @@ test("钓到时背包满：丢弃数回调给组装根", () => {
     assert.deepEqual([got, lost], [0, 1]);
 });
 
-test("DEBUG 开关'钓鱼：全部鱼可钓'能钓月华鳞（明月湖望月台、夜晚、满月，约 10%）", () => {
+test("阶段 5 不开 DEBUG 也能钓月华鳞（明月湖望月台、夜晚、满月，约 10%，其余湖鲤）；明月湖平时也能钓；DEBUG 开关'钓鱼：全部鱼可钓'照常注册", () => {
     clearDebug();
     const r = rig(11, { debug: true });
     const tg = () => toggles().find(t => t.name === "钓鱼：全部鱼可钓");
     assert.ok(tg());
     r.place.biome = Biome.Lake; r.place.place = "望月台"; r.f.invalidate();
-    r.clock.phase = "night"; r.clock.fullMoon = true;
-    assert.equal(r.f.canStart(SHORE.x, SHORE.z), false, "月华鳞关着，明月湖钓不了");
-    tg()!.set(true);
-    assert.equal(r.f.canStart(SHORE.x, SHORE.z), true);
+    r.clock.phase = "night"; r.clock.fullMoon = false;
+    assert.equal(r.f.canStart(SHORE.x, SHORE.z), true, "不是满月：明月湖平时也能钓（湖鲤）");
+    r.clock.fullMoon = true; r.f.invalidate();
+    assert.equal(r.f.canStart(SHORE.x, SHORE.z), true, "满月夜望月台，不开 DEBUG 也能钓");
     let moon = 0;
     for (let i = 0; i < 200; i++) {
         r.f.interrupt("moved");
         r.f.press(SHORE.x, SHORE.z);
         for (let k = 0; k < 600 && r.f.active && r.f.state !== "bite"; k++) r.f.update(F, false);
-        if (r.f.state === "bite") { assert.equal(r.bites.at(-1), "moonScale"); moon++; }
+        assert.equal(r.f.state, "bite", "每次都有鱼上钩，没有空竿");
+        if (r.bites.at(-1) === "moonScale") moon++; else assert.equal(r.bites.at(-1), "lakeCarp", "没抽中月华鳞的是湖鲤");
     }
     assert.ok(moon >= 8 && moon <= 35, `约 10%：${moon}/200`);
     r.f.destroy();
     assert.equal(tg(), undefined, "destroy 后注销");
+});
+
+test("三区的水边（5.18 并入）：古木林能钓盲鱼；栖霞谷晴天能钓霞鳟、雨天不能；雪松坳雪天能钓冰鱼、晴天不能", () => {
+    const cases: Array<[number, string, string, string | null]> = [
+        [Biome.Forest, "古木林", "clear", "blindFish"],
+        [Biome.Forest, "古木林", "rain", "blindFish"],
+        [Biome.Valley, "枫林渡", "clear", "glowTrout"],
+        [Biome.Valley, "枫林渡", "rain", null],
+        [Biome.Peak, "雪松坳", "snow", "iceFish"],
+        [Biome.Peak, "雪松坳", "clear", null],
+    ];
+    for (const [biome, place, w, want] of cases) {
+        const r = rig(biome * 10 + 3);
+        r.place.biome = biome; r.place.place = place; r.weather.id = w; r.f.invalidate();
+        assert.equal(r.f.canStart(SHORE.x, SHORE.z), want !== null, `${place} ${w}`);
+        if (!want) continue;
+        toBite(r);
+        assert.equal(r.bites.at(-1), want, `${place} ${w}`);
+        r.f.press(SHORE.x, SHORE.z);
+        playWell(r, 30);
+        assert.equal(r.f.state, "caught", `${place} ${w}`);
+        assert.equal(r.bag.mats[want], 1, `${place} ${w} 进背包`);
+    }
 });
 
 test("第一次走到能钓的水边：onNearWater 在'不能钓 → 能钓'时报（引导只出一次由 TutorialManager 保证）", () => {

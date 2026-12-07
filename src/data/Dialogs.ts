@@ -251,8 +251,8 @@ export const DIALOGS: Readonly<Record<string, DialogDef>> = {
     fisherman_lake: {
         id: "fisherman_lake",
         lines: [
-            { who: "fisherman", text: "湖心岛离岸有两百米，岛上住着一条喷冰气的蛟。" },
-            { who: "fisherman", text: "水面上有两处芦苇丛和礁石，游累了就上去歇脚。" },
+            { who: "fisherman", text: "湖心岛四面是水，岛上住着一条喷冰气的蛟，不会水的人过不去。" },
+            { who: "fisherman", text: "从芦花滩下水，不远就能上岛，一口气就游得过去。" },
         ],
         // 5.15 复核：main3b 在交网对话里接；选了"再歇歇"的玩家从这里也能接，免得接不到
         choices: [
@@ -515,7 +515,9 @@ export const DIALOGS: Readonly<Record<string, DialogDef>> = {
     peakElder_main6_cloak: {
         id: "peakElder_main6_cloak",
         lines: [
-            { who: "peakElder", text: "登上来了，我就知道你找得到路。这件斗篷给你，从高处往远处飞，别往下看。" },
+            // 5.18 偏差 4：峰顶锁点（canglong_peakTop）也给滑翔，玩家可能已经在峰顶石匣里拿到了斗篷；这句两种情况都说得通。
+            // 任务奖励 ability: glide 是保底，Abilities.grant 重复授予什么都不做，abilityGained 只发一次
+            { who: "peakElder", text: "登上来了，我就知道你找得到路。峰顶石匣里的斗篷是我留的；没找着的话，这件你拿着。从高处往远处飞，别往下看。" },
             { who: "narrator", text: "斗篷很轻，风一过就自己张开。" },
             { who: "peakElder", text: "断云崖上的雷翼苍鹏还在。雷暴天它最凶，也最好对付。" },
         ],

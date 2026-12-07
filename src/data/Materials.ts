@@ -42,12 +42,16 @@ export const MATERIALS: Readonly<Record<string, MaterialDef>> = {
     mapleHeart: { id: "mapleHeart", name: "枫心木", area: "赤枫丘", category: "wood", rare: true },
     // 5.14 补齐：明月湖、迷雾林、栖霞谷、苍龙岭的普通素材（设计 10 §3.1）。
     // id 沿用 tools/gen/ui_placeholder.py 已出图的名字（Recipes.ts 的 PENDING_MATERIALS 也用了其中几个，补进来后从那里删掉）。
-    // 普通鱼（湖鲤、银鱼、盲鱼、霞鳟、冰鱼）只登记在 data/Fish 的 FISH_STAGE5，不进素材表：进素材表会改变
-    // anyMatIds("anyFish")（现在被 tools/test/crafting.test.ts 锁成 ["crucian","creekFish"]，那个测试不在写入范围）。
-    // 接线时把 FISH_STAGE5 并进 FISH、把普通鱼补进 MATERIALS，并同步改那两个测试，见 docs/进度/5.14.md。
+    // 普通鱼：5.18 把四区的鱼（湖鲤、银鱼、盲鱼、霞鳟、冰鱼）全部并进 data/Fish 的 FISH，同时补进素材表
+    // （会进 anyMatIds("anyFish")，tools/test/crafting.test.ts 的快照已同步）。见 docs/进度/5.18.md。
     willow: { id: "willow", name: "柳木", area: "明月湖", category: "wood" },
     reedRoot: { id: "reedRoot", name: "芦根", area: "明月湖", category: "herb" },
     frogSkin: { id: "frogSkin", name: "蛙皮", area: "明月湖", category: "hide" },
+    lakeCarp: { id: "lakeCarp", name: "湖鲤", area: "明月湖", category: "fish" },
+    silverfish: { id: "silverfish", name: "银鱼", area: "明月湖", category: "fish" },
+    blindFish: { id: "blindFish", name: "盲鱼", area: "迷雾林", category: "fish" },
+    glowTrout: { id: "glowTrout", name: "霞鳟", area: "栖霞谷", category: "fish" },
+    iceFish: { id: "iceFish", name: "冰鱼", area: "苍龙岭", category: "fish" },
     ancientWood: { id: "ancientWood", name: "古木", area: "迷雾林", category: "wood" },
     mistShroom: { id: "mistShroom", name: "雾菇", area: "迷雾林", category: "herb" },
     mistWolfFur: { id: "mistWolfFur", name: "雾狼毛", area: "迷雾林", category: "hide" },

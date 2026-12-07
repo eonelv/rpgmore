@@ -57,7 +57,7 @@ test("印章最小尺寸：小于设计值时按设计值，天然的锁没有�
     assert.equal(stampThickness("crackedRock", 0), 2);
     assert.equal(stampThickness("vineWall", 0), 2);
     assert.equal(stampThickness("none", 9), 0);
-    assert.equal(stampThickness("moat", 99), 20, "上限 20 格");
+    assert.equal(stampThickness("moat", 99), 40, "上限 40 格（5.18 从 20 提到 40：深谷水圈的水要宽过滑翔距离）");
     assert.equal(spot("a", "moat", ["swim"]).thickness, 5);
     assert.equal(spot("a", "moat", ["swim"]).inner, 6, "内圈缺省 6 米");
     assert.equal(spot("a", "bush", ["fire"], { thickness: 2 }).thickness, 3);
@@ -280,7 +280,7 @@ test("lockAudit：锁好的锁点通过；没锁住、印章和能力对不上�
     const wrong = auditSpots([spot("wrong", "moat", ["fire"])]);
     assert.equal(wrong[0].status, "fail");
     assert.deepEqual(wrong[0].errors, [
-        "印章 moat 要 swim 才能打开，但需要的能力里没有（needs = [fire]）",
+        "印章 moat 要 [swim] 才能打开，但需要的能力里没有 [swim]（needs = [fire]）",
         "带上 [fire] 时从道路 (59, 86) 走不到锁点",
     ]);
     // 组合锁只靠一道护城河：缺火箭也走得到

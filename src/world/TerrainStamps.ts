@@ -1,5 +1,5 @@
 /**
- * 阶段 5 的地形印章（任务 5.10，设计 05 §5.2）：山体台地、灵桥。
+ * 阶段 5 的地形印章（任务 5.10，设计 05 §5.2）：山体台地、灵桥；5.18 加了小岛、雷门通道。
  *
  * 和 world/LockStamps 的"一圈环"不同：
  * - 山体台地改的是**高度**：挂在 WorldGen 的高度钩子（setHeightHook）上，把一块圆形区域抬成平顶台地，四周是陡坡。
@@ -14,7 +14,7 @@
  */
 import { CLIMB_STAND_SLOPE, GLIDE_DESCENT, GLIDE_SPEED } from "../data/Locomotion";
 import { CELL, CHUNK_CELLS, Cell, chunkKey } from "./WorldConfig";
-import { ChunkData, HeightHook, baseTerrainHeight } from "./WorldGen";
+import { ChunkData, HeightHook, WATER_Y, baseTerrainHeight } from "./WorldGen";
 
 // ───────────────────────── 数值（设计 05 §5.2） ─────────────────────────
 
@@ -215,9 +215,9 @@ export interface BridgeCheck {
     errors: string[];
 }
 
-/** 桥下算"要跨越"的格子：不带能力走不过去的水、山体（深谷两侧），桥头的陆地不算 */
-function isGap(kind: number): boolean {
-    return kind === Cell.Water || kind === Cell.Mountain;
+/** 桥下算"要跨越"的格子：不带能力走不过去的水、山体、深谷（Chasm，5.18），桥头的陆地不算 */
+export function isGap(kind: number): boolean {
+    return kind === Cell.Water || kind === Cell.Mountain || kind === Cell.Chasm;
 }
 
 /**
@@ -302,6 +302,69 @@ export class SpiritBridgeRegistry {
     };
 }
 
+// ───────────────────────── 小岛（5.18 任务 3：把长灵桥分段） ─────────────────────────
+
+/** 一座小岛：圆心 (x,z)、半径 radius（米）。圆里的水改成草地，地面抬到水面以上 */
+export interface IsletInfo {
+    id: string;
+    x: number;
+    z: number;
+    radius: number;
+}
+
+/** 小岛顶面比水面高多少（米） */
+export const ISLET_ABOVE_WATER = 0.6;
+/** 小岛外沿的水下斜坡宽度（米）：从顶面线性降回原湖底，高度连续 */
+export const ISLET_RAMP = 4;
+
+/** 小岛在 (wx,wz) 处的地面高度，h 是原高度；只抬不压，范围外原样 */
+export function isletHeightAt(t: IsletInfo, wx: number, wz: number, h: number): number {
+    const top = WATER_Y + ISLET_ABOVE_WATER;
+    if (h >= top) return h;
+    const d = Math.hypot(wx - t.x, wz - t.z);
+    if (d <= t.radius) return top;
+    if (d >= t.radius + ISLET_RAMP) return h;
+    const f = (t.radius + ISLET_RAMP - d) / ISLET_RAMP;
+    return h + (top - h) * f;
+}
+
+/**
+ * 小岛注册表：stamp 把格子中心在圆里的水（Water）改成草地，hook 抬高地面。
+ * 挂法：印章 [聚落, 锁点, 台地坡环, 小岛, 灵桥]（灵桥登记时要看到小岛），高度钩子 [台地, 小岛, 锁点深谷]。
+ */
+export class IsletRegistry {
+    readonly all: IsletInfo[] = [];
+
+    add(t: IsletInfo) {
+        this.all.push(t);
+    }
+
+    hook: HeightHook = (wx, wz, h) => {
+        for (const t of this.all) {
+            const r = t.radius + ISLET_RAMP;
+            if (Math.abs(wx - t.x) >= r || Math.abs(wz - t.z) >= r) continue;
+            h = isletHeightAt(t, wx, wz, h);
+        }
+        return h;
+    };
+
+    stamp = (data: ChunkData): void => {
+        if (this.all.length === 0) return;
+        const N = CHUNK_CELLS, gx0 = data.cx * N, gz0 = data.cz * N;
+        for (const t of this.all) {
+            if (t.x + t.radius < gx0 * CELL || t.x - t.radius > (gx0 + N) * CELL ||
+                t.z + t.radius < gz0 * CELL || t.z - t.radius > (gz0 + N) * CELL) continue;
+            for (let lz = 0; lz < N; lz++)
+                for (let lx = 0; lx < N; lx++) {
+                    const d = Math.hypot((gx0 + lx + 0.5) * CELL - t.x, (gz0 + lz + 0.5) * CELL - t.z);
+                    if (d > t.radius) continue;
+                    const i = lz * N + lx;
+                    if (data.kinds[i] === Cell.Water) data.kinds[i] = Cell.Grass;
+                }
+        }
+    };
+}
+
 // ───────────────────────── 白天残桥、夜晚完整（画面） ─────────────────────────
 
 /** 白天每端露出的残段占整座桥长的比例。设计只写"白天只出现半透明的残桥，夜晚才完整"，没给比例，5.10 自定 */
@@ -316,4 +379,77 @@ export function spiritBridgeDayVisible(pos: number, len: number): boolean {
     if (len <= 0) return false;
     const stub = Math.ceil(len * SPIRIT_BRIDGE_DAY_FRACTION);
     return Math.min(pos, len - 1 - pos) < stub;
+}
+
+// ───────────────────────── 雷门通道（5.18 断云崖捷径） ─────────────────────────
+
+/** 雷门通道（同 data/Terrain 的 ThunderPassDef） */
+export interface ThunderPassInfo {
+    id: string;
+    ex: number;
+    ez: number;
+    wx: number;
+    wz: number;
+    halfWidth: number;
+    gateFrom: number;
+    gateLen: number;
+}
+
+/** 通道两侧地面接回原地形的斜坡宽度（米），同 data/Terrain 的 THUNDER_PASS_RAMP */
+const PASS_RAMP = 4;
+
+function passCoord(t: ThunderPassInfo, x: number, z: number): { a: number; p: number; len: number } {
+    const len = Math.hypot(t.wx - t.ex, t.wz - t.ez), ux = (t.wx - t.ex) / len, uz = (t.wz - t.ez) / len;
+    const dx = x - t.ex, dz = z - t.ez;
+    return { a: dx * ux + dz * uz, p: Math.abs(-dx * uz + dz * ux), len };
+}
+
+/**
+ * 雷门通道注册表（5.18）。add 时按原地形（baseTerrainHeight，不经钩子）记下两端高度。
+ * - stamp：通道格子（格子中心离轴线 ≤ halfWidth、沿轴线在 [0, 长度]）铺成道路，门那一段（[gateFrom, gateFrom + gateLen)）铺岩石；
+ *   门的格子由机关表的雷石打开（WorldEdits 存档，不在这里）。通道两侧保持原来的山体：带攀爬本来就能翻过这道山脊，
+ *   通道只是捷径，门锁的是"不带攀爬时少绕的那段路"。
+ *   通道和门的格子划分和 data/Terrain 的 thunderPassPart 同一套几何（测试核对）。
+ * - hook：离轴线 ≤ halfWidth + CELL 的地面压成两端高度的直线插值，再往外 PASS_RAMP 米斜坡接回原地面。
+ * 挂法：印章 [聚落, 锁点, 台地坡环, 小岛, 雷门通道, 灵桥]，高度钩子 [台地, 小岛, 雷门通道, 锁点深谷]。
+ */
+export class ThunderPassRegistry {
+    readonly all: ThunderPassInfo[] = [];
+    private ends: [number, number][] = [];
+
+    add(t: ThunderPassInfo, heightAt: (wx: number, wz: number) => number = baseTerrainHeight) {
+        this.all.push(t);
+        this.ends.push([heightAt(t.ex, t.ez), heightAt(t.wx, t.wz)]);
+    }
+
+    hook: HeightHook = (wx, wz, h) => {
+        for (let i = 0; i < this.all.length; i++) {
+            const t = this.all[i];
+            const c = passCoord(t, wx, wz), flat = t.halfWidth + CELL, edge = flat + PASS_RAMP;
+            if (c.a < -edge || c.a > c.len + edge || c.p > edge) continue;
+            const f = Math.min(1, Math.max(0, c.a / c.len));
+            const y = this.ends[i][0] + (this.ends[i][1] - this.ends[i][0]) * f;
+            // 离压平区（沿轴线 [0, len]、离轴线 ≤ flat 的长方形）多远
+            const d = Math.hypot(Math.max(0, -c.a, c.a - c.len), Math.max(0, c.p - flat));
+            if (d >= PASS_RAMP) continue;
+            h = y + (h - y) * (d / PASS_RAMP);
+        }
+        return h;
+    };
+
+    stamp = (data: ChunkData): void => {
+        if (this.all.length === 0) return;
+        const N = CHUNK_CELLS, gx0 = data.cx * N, gz0 = data.cz * N;
+        for (const t of this.all) {
+            const m = t.halfWidth + CELL;
+            if (Math.max(t.ex, t.wx) + m < gx0 * CELL || Math.min(t.ex, t.wx) - m > (gx0 + N) * CELL ||
+                Math.max(t.ez, t.wz) + m < gz0 * CELL || Math.min(t.ez, t.wz) - m > (gz0 + N) * CELL) continue;
+            for (let lz = 0; lz < N; lz++)
+                for (let lx = 0; lx < N; lx++) {
+                    const c = passCoord(t, (gx0 + lx + 0.5) * CELL, (gz0 + lz + 0.5) * CELL);
+                    if (c.a < 0 || c.a > c.len || c.p > t.halfWidth) continue;
+                    data.kinds[lz * N + lx] = c.a >= t.gateFrom && c.a < t.gateFrom + t.gateLen ? Cell.Rock : Cell.Road;
+                }
+        }
+    };
 }

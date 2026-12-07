@@ -8,6 +8,13 @@
  * - 藤蔓墙：VineWall，火箭烧掉才能过，最小 2 格（设计表里没有，按墙取裂岩墙的值）
  * - 无：天然的锁（湖心岛等），不改地形，只登记锁点
  * 山体台地要改地形高度（groundY），不是改格子类型就能做到，阶段 3 不做（见 docs/进度/3.3.md）。
+ * 5.18 加了四种（data/World 的 LOCK_STAMP_LAYERS）：灵门圈 SpiritGate；藤门圈 外 VineWall、内 SpiritGate；
+ * 深谷圈 Chasm；深谷水圈 外 Chasm、内 Water。这四种的环也盖掉山体（LOCK_STAMP_OVER_MOUNTAIN），
+ * 深谷两种还用高度钩子把环和内圈压低 LOCK_CHASM_DEPTH 米（lockHeightAt、LockStampRegistry.heightHook）。
+ *
+ * 多层的环（5.18）：外半径往里按层切成同心环带，每层的厚度是该层最小厚度，多出来的厚度全部给最内层。
+ * 环格子按"伸出该层内边界的最外一层"归层（离中心最远的角超过第 k 层的内半径，就归第 k 层，k 取最小）：
+ * 最外层完整覆盖自己的环带（宽度在任何方向都不小于该层厚度），里面的层最多被外层吃掉一格。
  *
  * 几何（保证环的宽度在任何方向都不小于 thickness × CELL 米）：
  * - 格子整个落在内圈里（离中心最远的角 ≤ inner）：内圈格子。树、灌木、岩石、树桩清成草地，其余不动
@@ -24,11 +31,12 @@
  */
 import { ABILITIES, AbilityId, abilityMask } from "../data/Abilities";
 import {
-    LOCK_INNER_DEFAULT, LOCK_INNER_MAX, LOCK_INNER_MIN, LOCK_SPOT_KINDS, LOCK_STAMP_CELL, LOCK_STAMP_KINDS, LOCK_STAMP_MIN_CELLS,
+    LOCK_CHASM_DEPTH, LOCK_CHASM_RAMP, LOCK_INNER_DEFAULT, LOCK_INNER_MAX, LOCK_INNER_MIN, LOCK_SPOT_KINDS, LOCK_STAMP_KINDS,
+    LOCK_STAMP_LAYERS, LOCK_STAMP_MIN_CELLS, LOCK_STAMP_OVER_MOUNTAIN, LOCK_STAMP_SINKS, inLockGate,
     LOCK_THICKNESS_MAX, LockSpotKind, LockStampKind,
 } from "../data/World";
 import { CELL, CHUNK_CELLS, CHUNK_SIZE, Cell, chunkKey } from "./WorldConfig";
-import { ChunkData } from "./WorldGen";
+import { ChunkData, WATER_Y } from "./WorldGen";
 
 /** 一个锁点的运行时数据（设计 05 §5.1 的 LockSpot，加上印章的几何） */
 export interface LockSpotInfo {
@@ -53,6 +61,8 @@ export interface LockSpotInfo {
     inner: number;
     /** 环的厚度（格子数），已经按最小尺寸抬高过 */
     thickness: number;
+    /** 门口方向（度，0 = +x，90 = +z；5.18 雷门圈、急流圈用，见 data/World 的 LOCK_STAMP_GATED），缺省 0 */
+    gateAngle?: number;
 }
 
 /** 编辑器组件的属性（editor/LockSpotPoint 的字段；tools/lockAudit 从 Scene.ls 读出的也是这些） */
@@ -65,6 +75,7 @@ export interface LockSpotProps {
     stamp?: string;
     inner?: number;
     thickness?: number;
+    gateAngle?: number;
 }
 
 /**
@@ -79,6 +90,7 @@ export const LOCK_SPOT_DEFAULTS = {
     stamp: "none" as LockStampKind,
     inner: LOCK_INNER_DEFAULT,
     thickness: 0,
+    gateAngle: 0,
 };
 
 const ABILITY_IDS = new Set<string>(ABILITIES.map(a => a.id));
@@ -122,11 +134,48 @@ export function lockSpotFromProps(p: LockSpotProps, x: number, z: number, fallba
     const st = stamp as LockStampKind;
     const thickness = stampThickness(st, p.thickness ?? LOCK_SPOT_DEFAULTS.thickness);
     const stamina = Math.max(0, isFinite(p.stamina ?? 0) ? (p.stamina ?? 0) : 0);
+    const ga = p.gateAngle ?? LOCK_SPOT_DEFAULTS.gateAngle;
+    const gateAngle = isFinite(ga) ? ((ga % 360) + 360) % 360 : 0;
     return {
         id, x, z, needs, needsMask: abilityMask(needs), stamina,
         kind: kind as LockSpotKind, reward: p.reward ?? LOCK_SPOT_DEFAULTS.reward,
-        stamp: st, inner, thickness,
+        stamp: st, inner, thickness, gateAngle,
     };
+}
+
+/**
+ * 环的各层（从外到内）：格子类型和该层的外、内半径（米）。没有印章时为空。
+ * 每层厚度取 LOCK_STAMP_LAYERS 的最小厚度，s.thickness 比各层之和多出来的全部给最内层。
+ */
+export function ringLayers(s: Pick<LockSpotInfo, "stamp" | "inner" | "thickness">): { cell: number; outer: number; inner: number }[] {
+    if (s.stamp === "none") return [];
+    const defs = LOCK_STAMP_LAYERS[s.stamp];
+    const extra = Math.max(0, s.thickness - LOCK_STAMP_MIN_CELLS[s.stamp]);
+    const out: { cell: number; outer: number; inner: number }[] = [];
+    let r = outerRadius(s);
+    for (let i = 0; i < defs.length; i++) {
+        const t = defs[i].min + (i === defs.length - 1 ? extra : 0);
+        const inner = i === defs.length - 1 ? s.inner : r - t * CELL;
+        out.push({ cell: defs[i].cell, outer: r, inner });
+        r = inner;
+    }
+    return out;
+}
+
+/**
+ * 一个格子盖上锁点印章后的类型（几何见文件头）。near、far 是格子离锁点中心最近、最远的点的距离（米），
+ * kind 是盖印章前的类型。印章范围外（near > 外半径）原样返回。stampLock 和 tools 的探针共用。
+ */
+export function lockCellKind(s: LockSpotInfo, near: number, far: number, kind: number,
+    layers: readonly { cell: number; outer: number; inner: number }[] = ringLayers(s), wx = NaN, wz = NaN): number {
+    if (near > outerRadius(s)) return kind;
+    if (far <= s.inner) return CLEAR_INNER.has(kind) ? Cell.Grass : kind;
+    if (layers.length === 0) return kind;
+    if (kind === Cell.Mountain && !LOCK_STAMP_OVER_MOUNTAIN.has(s.stamp as never)) return kind;
+    // 5.18 急流圈：门口（data/World 的 inLockGate，wx、wz 是格子中心）是水道；雷门圈的门口和环一样是岩石，由机关打开
+    if (s.stamp === "rapidsGate" && !isNaN(wx) && inLockGate(s, wx, wz)) return Cell.Water;
+    for (const l of layers) if (far > l.inner) return l.cell;
+    return layers[layers.length - 1].cell;
 }
 
 /**
@@ -139,8 +188,7 @@ export function stampLock(data: ChunkData, s: LockSpotInfo): number {
     const outer = outerRadius(s);
     const minX = gx0 * CELL, minZ = gz0 * CELL, maxX = (gx0 + N) * CELL, maxZ = (gz0 + N) * CELL;
     if (s.x + outer < minX || s.x - outer > maxX || s.z + outer < minZ || s.z - outer > maxZ) return 0;
-    const ringKind = s.stamp === "none" ? -1 : LOCK_STAMP_CELL[s.stamp];
-    const in2 = s.inner * s.inner, out2 = outer * outer;
+    const layers = ringLayers(s);
     const k = data.kinds;
     let changed = 0;
     for (let lz = 0; lz < N; lz++) {
@@ -151,21 +199,45 @@ export function stampLock(data: ChunkData, s: LockSpotInfo): number {
         for (let lx = 0; lx < N; lx++) {
             const x0 = (gx0 + lx) * CELL, x1 = x0 + CELL;
             const nx = Math.max(x0 - s.x, 0, s.x - x1), fx = Math.max(Math.abs(x0 - s.x), Math.abs(x1 - s.x));
-            const near2 = nx * nx + nz * nz;
-            if (near2 > out2) continue;
+            const near = Math.hypot(nx, nz);
+            if (near > outer) continue;
             const i = lz * N + lx;
             const kind = k[i];
-            const far2 = fx * fx + fz * fz;
-            let to = kind;
-            if (far2 <= in2) {
-                if (CLEAR_INNER.has(kind)) to = Cell.Grass;
-            } else if (ringKind >= 0 && kind !== Cell.Mountain) {
-                to = ringKind;
-            }
+            const to = lockCellKind(s, near, Math.hypot(fx, fz), kind, layers, x0 + CELL / 2, z0 + CELL / 2);
             if (to !== kind) { k[i] = to; changed++; }
         }
     }
     return changed;
+}
+
+/** 内圈（小岛、落脚点）压低后至少比水面高这么多（米）：不会沉到水面下 */
+const SINK_LAND_ABOVE_WATER = 0.6;
+/** 深谷水圈的水压低后至少比水面低这么多（米）：水面画得出来 */
+const SINK_WATER_BELOW = 0.5;
+
+/**
+ * 下沉印章（深谷圈、深谷水圈，5.18）在 (wx,wz) 处的地面高度，h 是原来的高度；不下沉的印章、范围外原样返回 h。
+ * - 外半径往里 LOCK_CHASM_RAMP 米：从 h 线性降到 h − LOCK_CHASM_DEPTH（高度连续）
+ * - 再往里（深谷、水、内圈）：h − LOCK_CHASM_DEPTH；内圈不低于水面 + 0.6 米，深谷水圈的水不高于水面 − 0.5 米
+ * 只看世界坐标和固定的锁点数据，确定、和块无关。
+ */
+export function lockHeightAt(s: LockSpotInfo, wx: number, wz: number, h: number,
+    layers: readonly { cell: number; outer: number; inner: number }[] = ringLayers(s)): number {
+    if (!LOCK_STAMP_SINKS.has(s.stamp as never)) return h;
+    const outer = outerRadius(s);
+    const d = Math.hypot(wx - s.x, wz - s.z);
+    if (d >= outer) return h;
+    let low = h - LOCK_CHASM_DEPTH;
+    if (d <= s.inner) low = Math.max(low, WATER_Y + SINK_LAND_ABOVE_WATER);
+    else {
+        const l = layers.find(x => d > x.inner && d <= x.outer) ?? layers[layers.length - 1];
+        if (l && l.cell === Cell.Water) low = Math.min(low, WATER_Y - SINK_WATER_BELOW);
+    }
+    if (d > outer - LOCK_CHASM_RAMP) {
+        const t = (outer - d) / LOCK_CHASM_RAMP;
+        return h + (low - h) * t;
+    }
+    return low;
 }
 
 /** 按覆盖到的块索引所有锁点（参照 world/Towns 的 TownRegistry） */
@@ -208,4 +280,20 @@ export class LockStampRegistry {
         if (!list) return;
         for (const s of list) stampLock(data, s);
     };
+
+    /**
+     * 高度钩子（5.18）：深谷圈、深谷水圈压低地面（lockHeightAt）；没有下沉印章的地方原样返回 h。
+     * 挂在台地之后：setHeightHook([terraces.hook, locks.heightHook])。注入后不要再 add。
+     */
+    heightHook = (wx: number, wz: number, h: number): number => {
+        const list = this.byChunk.get(chunkKey(Math.floor(wx / CHUNK_SIZE), Math.floor(wz / CHUNK_SIZE)));
+        if (!list) return h;
+        for (const s of list) if (LOCK_STAMP_SINKS.has(s.stamp as never)) h = lockHeightAt(s, wx, wz, h);
+        return h;
+    };
+
+    /** 有没有下沉印章（没有时组装根可以不挂高度钩子） */
+    get sinks(): boolean {
+        return this.all.some(s => LOCK_STAMP_SINKS.has(s.stamp as never));
+    }
 }
