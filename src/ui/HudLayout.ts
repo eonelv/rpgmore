@@ -108,13 +108,6 @@ export function placeRect(W: number, touch: boolean): HudRect {
     return { x: m.x + (m.w - w) / 2, y, w, h };
 }
 
-/** 大地图打开时的地名牌（写"收起地图"）：大地图下边往下 4 像素、水平居中（bigMapRect：边长 min(W, H) − 80，居中） */
-export function closeMapRect(W: number, H: number): HudRect {
-    const s = Math.min(W, H) - 80;
-    const w = 110;
-    return { x: (W - w) / 2, y: (H - s) / 2 + s + 4, w, h: 26 };
-}
-
 /** 状态区头像的矩形（StatusPanel 里 12, 10 起 96×96，跟着状态区缩放）：点它打开角色面板 */
 export function portraitRect(W: number, touch: boolean): HudRect {
     const k = statusLayout(W, touch).scale;

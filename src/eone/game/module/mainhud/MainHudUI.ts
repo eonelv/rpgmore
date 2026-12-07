@@ -10,7 +10,7 @@ import { NO_ELEMENT, elementDef, elementUsable } from "../../../../data/Elements
 import { TOUCH_BUTTONS, TOP_RIGHT_BUTTONS } from "../../../../data/Input";
 import { ULTIMATE_SLOT_LEVEL } from "../../../../data/Ultimates";
 import {
-    HUD_ELEMENTS, UltButtonState, WHEEL_ACTIONS, WHEEL_ICONS, bigMapRect, cooldownFraction, cooldownLabel, cooldownLabelKey, hpFraction, iconIsPath,
+    HUD_ELEMENTS, UltButtonState, WHEEL_ACTIONS, WHEEL_ICONS, cooldownFraction, cooldownLabel, cooldownLabelKey, hpFraction, iconIsPath,
     keyLabel, skillIconKey, ultButtonState, ultimateIconKey, wheelVisible,
 } from "../../../../ui/HudData";
 import {
@@ -18,7 +18,7 @@ import {
     staminaRingPos, staminaRingWanted,
 } from "../../../../ui/HudLoco";
 import {
-    HudCircle, HudRect, closeMapRect, minimapRect, pcMenuLayout, pcWheelLayout, placeRect, portraitRect, rectsOverlap, ringRect, statusLayout, weatherRect,
+    HudCircle, minimapRect, pcMenuLayout, pcWheelLayout, placeRect, portraitRect, ringRect, statusLayout, weatherRect,
 } from "../../../../ui/HudLayout";
 import { FullFade, GhostBar, xpFraction } from "../../../../ui/HudViews";
 import { TRACKER_COLOR, TRACKER_ENTRY_H, bucketText, distanceBucket, trackerHeaderText, trackerStepLine } from "../../../../ui/QuestTracker";
@@ -39,7 +39,7 @@ interface Wheel {
     key: fgui.GTextField;
     /** 大招能量满时的发光圈（5.17） */
     glow: fgui.GObject;
-    /** 布局给的显隐（不在这个布局里、被大地图盖住时为 false）；实际显示还要看 wheelVisible（灵视键获得后才出现） */
+    /** 布局给的显隐（不在这个布局里时为 false；大地图打开时照常显示）；实际显示还要看 wheelVisible（灵视键获得后才出现） */
     laid: boolean;
     shownVisible: boolean;
     shownGlow: boolean;
@@ -615,25 +615,20 @@ export class MainHudUI extends CoreUI {
         const touch = d.model.touch;
         this._root.setSize(W, H);
         d.model.resize(W, H);
-        const big = this._bigMap ? bigMapRect(W, H) : null;
-        const hide = (r: HudRect) => !!big && rectsOverlap(r, big);
 
         const s = statusLayout(W, touch);
         this.fitStatus(s.barW);
         this._status.setScale(s.scale, s.scale);
         this._status.setXY(0, 0);
-        this._status.visible = !hide({ x: 0, y: 0, w: s.w, h: s.h });
+        this._status.visible = true;
 
         const ring = ringRect(W);
         const mm = minimapRect(W);
         this._ring[0].setXY(ring.x, ring.y);
         this._ring[1].setXY(mm.x + mm.w / 2 - 12, ring.y - 6);
         this._ring[2].setXY(mm.x + mm.w / 2 - 12, ring.y - 6);
-        for (const o of this._ring) {
-            o.visible = !this._bigMap;
-        }
-        // 地名牌：平时在小地图下部，大地图打开时移到大地图下面、写"收起地图"；点它开关大地图
-        const pl = this._bigMap ? closeMapRect(W, H) : placeRect(W, touch);
+        // 地名牌：在小地图下部，大地图打开时写"收起地图"；点它开关大地图
+        const pl = placeRect(W, touch);
         this._placeBg.setXY(pl.x, pl.y);
         this._place.setXY(pl.x, pl.y);
         this._placeHit.setXY(pl.x, pl.y);
@@ -643,12 +638,11 @@ export class MainHudUI extends CoreUI {
         this._weather.setXY(wr.x, wr.y);
         this._weather.setSize(wr.w, wr.h);
         this._weather.align = touch ? "right" : "center";
-        this._weather.visible = !this._bigMap;
 
         for (const m of pcMenuLayout(W)) {
             const b = this._menu.get(m.id);
             b.setXY(m.x, m.y);
-            b.visible = !touch && !hide(m);
+            b.visible = !touch;
         }
 
         const circles = touch ? layoutTouchButtons(W, H, d.model.inset) : pcWheelLayout(W, H, d.model.inset);
@@ -665,7 +659,7 @@ export class MainHudUI extends CoreUI {
             // WheelBtn 的 downEffect = scale，FGUI 会把轴心设到中心（不当锚点）：缩放绕中心，左上角往外多出 pivot × 80 × (1 − k)。
             // 按轴心算，按钮中心才落在 c 上（以前按左上角算，攻击键 k ≈ 2 时画面比命中圆偏左上约 40 像素）
             w.btn.setXY(c.x - 40 * k - w.btn.pivotX * 80 * (1 - k), c.y - 40 * k - w.btn.pivotY * 80 * (1 - k));
-            w.laid = !hide({ x: c.x - c.r, y: c.y - c.r, w: c.r * 2, h: c.r * 2 });
+            w.laid = true;
             // 真正的显隐在 updateWheels 里按 wheelVisible 定（灵视键获得前藏着）
             const shown = wheelVisible(w.id, !!d.spiritSight && d.spiritSight.owned());
             w.btn.visible = w.laid && shown;
@@ -700,7 +694,7 @@ export class MainHudUI extends CoreUI {
         for (let i = 0; i < this._pips.length; i++) {
             const p = this._pips[i];
             const c = touch ? null : circles.find(x => x.id === "elem" + i);
-            p.visible = !!c && i < HUD_ELEMENTS.length && !hide({ x: c.x - c.r, y: c.y - c.r, w: c.r * 2, h: c.r * 2 });
+            p.visible = !!c && i < HUD_ELEMENTS.length;
             if (c) {
                 const k = c.r / 17;
                 p.setScale(k, k);
@@ -709,9 +703,6 @@ export class MainHudUI extends CoreUI {
             this._pipShown[i] = "";
         }
         this.layoutTracker();
-        this._questHead.visible = this._questHead.visible && !this._bigMap;
-        this._questList.visible = this._questList.visible && !this._bigMap;
-        this._advice.visible = this._advice.visible && !this._bigMap;
     }
 
     /** 状态区条宽（缩放前）：生命条和三根细条一起缩短，药瓶跟在生命条右边 */

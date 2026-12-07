@@ -141,6 +141,8 @@ export class TouchControls {
      * 照常调 onPress，再点一次背包按钮就能关背包；按在面板本体上的不算（竖屏时面板盖住了按钮，点的是面板里的东西）
      */
     panelHit: (x: number, y: number) => boolean = () => false;
+    /** 这个位置被盖在按钮上面的界面（大地图）挡住了：按钮按不到、不出摇杆，按下照常算点击（组装根设） */
+    covered: (x: number, y: number) => boolean = () => false;
     /**
      * 按钮现在显示吗（5.17）：不显示的按钮不画、按不到，正按着的立即松开。组装根设成 ui/HudData 的 wheelVisible
      * （灵视键获得灵视后才出现）。每帧 update 里读
@@ -337,6 +339,7 @@ export class TouchControls {
     }
 
     private buttonAt(x: number, y: number): Btn | null {
+        if (this.covered(x, y)) return null;
         for (const b of this.buttons)
             if (b.on && (x - b.x) ** 2 + (y - b.y) ** 2 <= (b.r * 1.15) ** 2) return b;
         return null;
@@ -360,7 +363,7 @@ export class TouchControls {
             this.onPress(b.id);
             // 按钮打开了面板（背包、角色）：回调里已经 suspended 并松开了全部手指，这根手指也不再记（2.7b）
             if (this._suspended) { b.held = null; this.drawButton(b); return; }
-        } else if (x < Laya.stage.width * 0.45 && this.stickId === null) {
+        } else if (x < Laya.stage.width * 0.45 && this.stickId === null && !this.covered(x, y)) {
             f.role = "stick";
             this.stickId = id;
             this.stickX = x; this.stickY = y;

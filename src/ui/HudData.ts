@@ -3,7 +3,7 @@
  * - 快捷键文字（从 data/Input 的 INPUT_BINDINGS 读，改键位表时按钮上的字跟着变）
  * - 技能冷却的显示（比例、秒数文字）和技能栏要读的状态接口 SkillBarView（game/combat/Skills 的 SkillSystem 满足）
  * - 技能盘每个按钮按下触发的动作、图标
- * - 大地图的矩形（主界面在大地图打开时把被盖住的部分藏起来）
+ * - 大地图的矩形（大地图界面 WorldMapUI 和 ui/Minimap 用）
  * - 大招按钮、灵视按钮的状态（5.17）：要读的接口 HudUltimateView、HudSpiritView，按钮显隐 wheelVisible
  */
 import type { InputAction } from "../core/InputMap";
@@ -171,7 +171,7 @@ export function hpFraction(hp: number, maxHp: number, dead: boolean): number {
 
 // ───────────────────────── 大地图 ─────────────────────────
 
-/** 大地图的矩形（ui/Minimap.layout 的 big：边长 min(W, H) − 80，居中） */
+/** 大地图的矩形（地图本身，不含边框）：边长 min(W, H) − 80，居中 */
 export function bigMapRect(W: number, H: number): { x: number; y: number; w: number; h: number } {
     const s = Math.min(W, H) - 80;
     return { x: (W - s) / 2, y: (H - s) / 2, w: s, h: s };

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="rpgwmp01">
+  <resources>
+    <component id="w0m0001" name="WorldMapUI.xml" path="/" exported="true"/>
+  </resources>
+  <publish/>
+</packageDescription>

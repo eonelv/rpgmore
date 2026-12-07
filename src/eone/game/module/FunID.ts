@@ -17,4 +17,6 @@ export class FunID {
     public static readonly SKILL = 600;
     /** 坐骑面板（5.13）：选当前坐骑、看马厩容量 */
     public static readonly MOUNT = 700;
+    /** 大地图（M 键、点地名牌）：对话框层，盖在主界面上面 */
+    public static readonly WORLD_MAP = 800;
 }

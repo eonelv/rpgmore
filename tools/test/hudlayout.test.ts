@@ -8,7 +8,7 @@
 import { test, assert, near } from "./run.ts";
 import {
     HudRect, MINIMAP_SIZE, PC_MENU_IDS, PC_TRACKER_TOP, STATUS_BOTTOM, STATUS_W, minimapRect, pcMenuLayout, pcWheelLayout, pcWheelScale,
-    closeMapRect, placeRect, portraitRect, rectsOverlap, ringRect, statusLayout, statusRect, weatherRect,
+    placeRect, portraitRect, rectsOverlap, ringRect, statusLayout, statusRect, weatherRect,
 } from "../../src/ui/HudLayout.ts";
 import { onlineText } from "../../src/ui/Hud.ts";
 import { HUD_ELEMENTS, WHEEL_ACTIONS, actionKeys, bigMapRect, hpFraction, keyDisplayName, keyLabel } from "../../src/ui/HudData.ts";
@@ -153,11 +153,8 @@ test("快捷键文字从键位表读：地图 M、背包 I、角色 C、元素 Q
     assert.deepEqual(HUD_ELEMENTS, ["wind", "fire", "ice"]);
 });
 
-test("大地图矩形；大地图盖住时主界面要藏起来的部分", () => {
-    const big = bigMapRect(1334, 750);
-    assert.deepEqual(big, { x: 332, y: 40, w: 670, h: 670 });
-    assert.equal(rectsOverlap(ringRect(1334), big), false, "1334 宽时金环不被盖住（照样藏起来：大地图开着时小地图不显示）");
-    assert.equal(rectsOverlap(statusRect(1334, false), big), true, "状态区右边被大地图盖住，打开时整块藏起来");
+test("大地图矩形：边长 min(W, H) − 80，居中", () => {
+    assert.deepEqual(bigMapRect(1334, 750), { x: 332, y: 40, w: 670, h: 670 });
 });
 
 test("生命条比例：死了为 0，限制在 0~1", () => {
@@ -186,11 +183,8 @@ test("在线时长：不满 1 小时 m:ss，满 1 小时 h:mm:ss，负数和小�
     assert.equal(onlineText(-5), "在线 0:00");
 });
 
-test("手机：大地图打开时地名牌（收起地图）在大地图下面、屏幕内；头像矩形跟着状态区缩放", () => {
+test("手机：头像矩形跟着状态区缩放", () => {
     for (const W of [1334, 1649]) {
-        const big = bigMapRect(W, 750), c = closeMapRect(W, 750);
-        assert.ok(c.y >= big.y + big.h && c.y + c.h <= 750, `${W}：在大地图下面、屏幕内`);
-        near(c.x + c.w / 2, W / 2, 1e-9);
         const p = portraitRect(W, true), s = statusLayout(W, true);
         assert.deepEqual([p.x, p.y, p.w], [12 * s.scale, 10 * s.scale, 96 * s.scale]);
     }

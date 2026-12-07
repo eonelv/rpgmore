@@ -123,6 +123,7 @@ import { CharacterUI } from "./eone/game/module/character/CharacterUI";
 import { TalentUI } from "./eone/game/module/talent/TalentUI";
 import { MountUI } from "./eone/game/module/mount/MountUI";
 import { MountHost } from "./eone/game/module/mount/MountHost";
+import { WorldMapHost } from "./eone/game/module/worldmap/WorldMapHost";
 import { ItemRules } from "./ui/panels/PanelData";
 import { CameraRig } from "./world/CameraRig";
 import { ChunkManager } from "./world/ChunkManager";
@@ -648,11 +649,18 @@ export class Game {
 
         // 输入：手机上先建触屏控件（摇杆停在 DEBUG 面板上面，面板区域不响应）；电脑上 InputMap 监听鼠标左右键。键位表在 data/Input
         // 点 DEBUG 面板、主界面的任务栏和按钮时不寻路、不射击（这些创建得晚，闭包运行时才取）
-        const blocked = (x: number, y: number) =>
-            (!!this.debugPanel && this.debugPanel.hitTestPoint(x, y)) || (!!this.hudModel && this.hudModel.hitTest(x, y))
-            || (!!this.dlg && this.dlg.promptHit(x, y));   // 靠近提示框（手机上可点，点它不寻路）
+        // 大地图界面（WorldMapUI）带遮罩盖在主界面上面：点在地图上交给地图（不被下面的主界面按钮挡住），其他地方不寻路
+        const blocked = (x: number, y: number) => {
+            if (this.debugPanel && this.debugPanel.hitTestPoint(x, y)) return true;
+            if (this.minimap.bigContains(x, y)) return false;
+            if (this.minimap.isBig) return true;   // 大地图开着：遮罩盖住了世界和主界面
+            return (!!this.hudModel && this.hudModel.hitTest(x, y))
+                || (!!this.dlg && this.dlg.promptHit(x, y));   // 靠近提示框（手机上可点，点它不寻路）
+        };
         // 触屏按钮的画面由 FGUI 主界面画，TouchControls 只管手指（showButtons = false）
         if (Laya.Browser.onMobile) this.touch = new TouchControls(blocked, RenderDebugPanel.reservedHeight(), false);
+        // 大地图开着（遮罩盖住整个屏幕）：手机按钮和摇杆不响应，轻点照常交给地图寻路
+        if (this.touch) this.touch.covered = () => this.minimap.isBig;
         // 事件卡片的位置由任务栏决定（3.14b：排在任务栏下面，任务栏自己监听 RESIZE 并回调 onEventArea）
         this.input = new InputMap(INPUT_BINDINGS, this.touch);
         // 触屏笔记本（1.11，规则 A）：第一次手指触摸时提示操作方式
@@ -976,7 +984,10 @@ export class Game {
         this.input.bind("mountPanel", this, () => this.toggleUI(FunID.MOUNT));
         // Esc：先关 FGUI 界面，再关最上层的旧面板；都没有时什么都不做
         this.input.bind("menu", this, () => { if (!this.closeFguiPanels()) Panel.closeTop(); });
-        this.input.bind("map", this, () => { this.closeFguiPanels(); Panel.closeAll(); });    // M：先关面板，PlayerInput 照常开关地图
+        // M：先关旧面板（FGUI 界面由 UIMgr 在打开大地图时关掉），PlayerInput 调 minimap.toggle → 开关大地图界面
+        this.input.bind("map", this, () => Panel.closeAll());
+        WorldMapHost.deps = { map: this.minimap };
+        this.minimap.onToggle = () => this.toggleUI(FunID.WORLD_MAP);
         if (this.touch) this.touch.panelHit = (x, y) => Panel.hitBody(x, y) || this.fguiHit(x, y);
         // 对话（FGUI，eone/game/module/dialog）：DialogUI 打开关闭走 PanelHost.onOpen / onClose（和背包、角色一样暂停、挡输入）
         // 已经接过或完成的任务，它的接取选项不再出现（quests 后面才建，闭包运行时才读）
@@ -1987,7 +1998,7 @@ export class Game {
     /** 关掉开着的 FGUI 界面；返回有没有关掉 */
     private closeFguiPanels(): boolean {
         let closed = false;
-        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT, FunID.SKILL, FunID.MOUNT]) {
+        for (const id of [FunID.BAG, FunID.CHARACTER, FunID.DIALOG, FunID.TALENT, FunID.SKILL, FunID.MOUNT, FunID.WORLD_MAP]) {
             const ui = UIMgr.ins.getUI(id);
             if (!ui || !ui.isOpenning()) continue;
             UIMgr.ins.closeUI(id);

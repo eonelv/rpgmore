@@ -21,6 +21,7 @@ import { RuneRender } from "./skill/RuneRender";
 import { MountUI } from "./mount/MountUI";
 import { MountItemRender } from "./mount/MountItemRender";
 import { MountHost } from "./mount/MountHost";
+import { WorldMapUI } from "./worldmap/WorldMapUI";
 
 /**
  * UILogic - 注册 FGUI 界面和 Render（应用启动时一次）。
@@ -43,6 +44,7 @@ export class UILogic extends LogicBase {
         UIMgr.ins.registerUI(FunID.TALENT, TalentUI);
         UIMgr.ins.registerUI(FunID.SKILL, SkillUI);
         UIMgr.ins.registerUI(FunID.MOUNT, MountUI);   // 坐骑面板（5.13）
+        UIMgr.ins.registerUI(FunID.WORLD_MAP, WorldMapUI);   // 大地图
         fgui.UIObjectFactory.setExtension(UIConst.ITEM_RENDER, ItemRender);
         fgui.UIObjectFactory.setExtension(UIConst.MATERIAL_RENDER, MaterialRender);
         fgui.UIObjectFactory.setExtension(UIConst.STAT_RENDER, StatRender);

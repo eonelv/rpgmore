@@ -12,8 +12,8 @@
  *   30  bars       左上的生命/灵息/经验/金币/药瓶
  *   32  bossBar    首领血条（3.14，ui/BossBar：顶部居中或横幅下方），盖住条，不接收鼠标
  *   40  debugText  DEBUG 文字（Hud：小地图左上的 FPS、位置）
- *   45  questTracker 任务追踪栏（3.14，ui/QuestTracker：右侧，标题栏可点击折叠；根节点直接加到舞台才点得到），大地图打开时被盖住
- *   50  minimap    小地图 / 大地图（大地图打开时盖住条和 DEBUG 文字）
+ *   45  questTracker 任务追踪栏（3.14，ui/QuestTracker：右侧，标题栏可点击折叠；根节点直接加到舞台才点得到）
+ *   50  minimap    小地图（大地图是 FGUI 界面 WorldMapUI，跟着 FGUI 根节点在 panel 层，盖住主界面）
  *   54  fishing    钓鱼（4.4，ui/FishingHud：屏幕下方居中、操作提示上面的"上钩了！"和拉力条，不接收鼠标）
  *   55  toast      提示组件（2.7a，ui/kit/Toast：右上"事件"卡片、左侧"拾取"列表），盖住小地图，不盖触屏按钮
  *   56  hint       操作提示（3.10，ui/kit/Hint：屏幕下方居中，不接收鼠标）

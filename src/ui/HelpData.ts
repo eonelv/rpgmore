@@ -32,7 +32,7 @@ export const ACTION_HELP: readonly { action: InputAction; text: string }[] = [
     // 5.0：键先绑上，功能在 5.2（灵视）、5.7（大招）做完前按了没反应
     { action: "spiritSight", text: "灵视开关（获得灵视后）" },
     { action: "ultimate", text: "大招（能量满时）" },
-    { action: "map", text: "切换小地图 / 大地图" },
+    { action: "map", text: "开关大地图" },
     { action: "bag", text: "背包" },
     { action: "character", text: "角色（属性、装备、能力）" },
     { action: "talent", text: "天赋（10 级起每级 1 点）" },
@@ -99,7 +99,7 @@ export function touchKeyLines(): HelpLine[] {
         { text: `${label("bag")}（小地图下面）　背包` },
         { text: `${label("spirit")}（背包左边）　灵视开关（获得灵视后出现）` },
         { text: "左上角头像　角色" },
-        { text: "小地图下面的地名　打开大地图；大地图下面的\"收起地图\"　关上" },
+        { text: "小地图下面的地名　开关大地图（开着时写\"收起地图\"）；大地图右上角的 ×　关上" },
     ];
 }
 

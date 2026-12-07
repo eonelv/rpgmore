@@ -27,7 +27,7 @@ export interface HudDeps {
     /** 小地图下面的地名、天气和时段一行 */
     place: () => string;
     weather: () => string;
-    /** 大地图开着（被盖住的部分藏起来） */
+    /** 大地图开着（地名牌写"收起地图"）。大地图是盖在主界面上面的 WorldMapUI，主界面不藏东西 */
     bigMap: () => boolean;
     /** 点按钮 = 按快捷键（InputMap.trigger） */
     trigger: (action: InputAction) => void;

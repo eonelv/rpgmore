@@ -7,6 +7,7 @@ import { CELL, CHUNK_CELLS, CHUNK_SIZE, Cell, chunkKey } from "../world/WorldCon
 import { areaKeyAt, isNamedArea, newPlaceInfo, placeAt } from "../world/Areas";
 import { unwarp, warped } from "../world/Biome";
 import { UI_Z } from "./Layers";
+import { bigMapRect } from "./HudData";
 
 /**
  * 山体台地的平顶（任务 5.10）在小地图上的颜色：比山体（COLORS[Mountain] 0.52,0.49,0.45）亮、偏暖的土黄，
@@ -153,33 +154,58 @@ interface Tile {
     fogVer: number;
 }
 
+/** 一个地图画面：右上角的小地图，或者大地图界面（WorldMapUI）里的大地图。两者共用贴图缓存 */
+interface MapPane {
+    readonly big: boolean;
+    readonly view: Laya.Sprite;
+    readonly mapLayer: Laya.Sprite;
+    readonly iconLayer: Laya.Sprite;
+    /** 边长（像素）和显示的世界范围（米） */
+    size: number;
+    range: number;
+    /** 地图左上角的舞台坐标（点击换算用） */
+    x: number;
+    y: number;
+    lastKey: string;
+}
+
+function newPane(big: boolean, size: number, range: number): MapPane {
+    const view = new Laya.Sprite(), mapLayer = new Laya.Sprite(), iconLayer = new Laya.Sprite();
+    view.addChild(mapLayer);
+    view.addChild(iconLayer);
+    view.mouseEnabled = false;
+    return { big, view, mapLayer, iconLayer, size, range, x: 0, y: 0, lastKey: "" };
+}
+
+/** 大地图显示的世界范围（米） */
+const BIG_RANGE = 1600;
+
 /**
- * 右上角小地图。
- * - 每个块生成一张 32x32 贴图（1 格 = 1 像素），颜色取自地形配色，缓存起来
+ * 右上角小地图和大地图。
+ * - 每个块生成一张 32x32 贴图（1 格 = 1 像素），颜色取自地形配色，缓存起来（小地图、大地图共用）
  * - 格子被修改（砍树）时只重画那一块
  * - 区域分界画在贴图里（深色描边）；区域名写在区域露在地图里的那部分的中间，大地图上还写小地名
  * - 叠加：玩家箭头、怪物点、刷怪点范围、路径终点
  * - 3.16：聚落、首领巢穴图标（setLandmarks）；追踪任务的感叹号（quests，主线金色、其他银色），超出范围时贴边指方向
  * - 3.9：大地图迷雾（fog，没点亮的小地名格子盖 50% 深色、不写小地名；小地图不画迷雾）、锁点问号和 ✓（spots）、
  *   已激活的风铃石（waystones）；waystoneAt 给大地图点击传送用
- * - M 键切换 小地图 / 大地图
+ * - M 键开关大地图：小地图一直显示；大地图是 FGUI 界面 WorldMapUI（在主界面上层），界面把 bigView 放进自己的地图框，
+ *   打开、改大小时调 openBig，关闭时调 closeBig。没接界面（onToggle 为 null，测试用）时大地图直接加到舞台中间
  */
 export class Minimap {
-    readonly view = new Laya.Sprite();
-    private mapLayer = new Laya.Sprite();
-    /** 小地图的圆形遮罩（大地图不用） */
+    private small = newPane(false, 200, 320);
+    private large = newPane(true, 0, BIG_RANGE);
+    /** 正在画的画面（各 draw 函数读它的 size、range、big） */
+    private cur: MapPane = this.small;
+    private bigOpen = false;
+    /** 小地图的圆形遮罩 */
     private roundMask = new Laya.Sprite();
-    private iconLayer = new Laya.Sprite();
     private tiles = new Map<number, Tile>();
     private pixels = new Uint8Array(CHUNK_CELLS * CHUNK_CELLS * 4);
     private areaKeys = new Float64Array((CHUNK_CELLS + 2) * (CHUNK_CELLS + 2));
-    private big = false;
-    private lastKey = "";
 
-    /** 小地图边长（像素）和显示的世界范围（米） */
-    private size = 200;
-    private range = 320;
-
+    /** M 键 / 点地名牌：组装根设为开关大地图界面；null = 直接在舞台上开关（测试用） */
+    onToggle: (() => void) | null = null;
     /** 任务目标来源（3.16，组装根设）；null = 不画感叹号 */
     quests: MapQuestSource | null = null;
     /** 聚落和首领巢穴（3.16，setLandmarks 设；阶段 3 一开始就全部显示） */
@@ -200,32 +226,70 @@ export class Minimap {
     private glyph: SpotGlyph = { text: "", color: "", ring: false };
 
     constructor(private nav: NavGrid, private spawns: SpawnInfo[]) {
-        this.view.addChild(this.mapLayer);
-        this.view.addChild(this.iconLayer);
-        this.view.mouseEnabled = false;
-        Laya.stage.addChild(this.view);
-        this.view.zOrder = UI_Z.minimap;   // 1.8：图层顺序见 ui/Layers
-        this.layout();
-        Laya.stage.on(Laya.Event.RESIZE, this, this.layout);
+        const v = this.small.view;
+        Laya.stage.addChild(v);
+        v.zOrder = UI_Z.minimap;   // 1.8：图层顺序见 ui/Layers
+        const S = this.small.size;
+        v.scrollRect = new Laya.Rectangle(0, 0, S, S);
+        // 小地图是圆的（外面的金环由 FGUI 主界面画）
+        this.roundMask.graphics.drawCircle(S / 2, S / 2, S / 2, "#ffffff");
+        v.mask = this.roundMask;
+        this.layoutSmall();
+        Laya.stage.on(Laya.Event.RESIZE, this, this.onStageResize);
     }
 
+    /** 开关大地图（M 键、点地名牌） */
     toggle() {
-        this.big = !this.big;
-        this.layout();
+        if (this.onToggle) { this.onToggle(); return; }
+        if (this.bigOpen) {
+            this.large.view.removeSelf();
+            this.closeBig();
+            return;
+        }
+        Laya.stage.addChild(this.large.view);
+        this.large.view.zOrder = UI_Z.minimap;
+        this.placeBigOnStage();
     }
 
-    /** 现在是大地图（3.9b：只有大地图上能点风铃石传送） */
-    get isBig(): boolean { return this.big; }
+    /** 大地图开着（3.9b：只有大地图上能点风铃石传送） */
+    get isBig(): boolean { return this.bigOpen; }
+
+    /** 大地图的画面：大地图界面打开时把它加到自己的地图框里（左上角对齐） */
+    get bigView(): Laya.Sprite { return this.large.view; }
+
+    /** 大地图打开或改大小：(x, y) 是地图左上角的舞台坐标，size 是边长（像素） */
+    openBig(x: number, y: number, size: number) {
+        const p = this.large;
+        p.x = x;
+        p.y = y;
+        if (p.size !== size) {
+            p.size = size;
+            p.view.scrollRect = new Laya.Rectangle(0, 0, size, size);
+        }
+        p.lastKey = "";
+        this.bigOpen = true;
+    }
+
+    /** 大地图关上 */
+    closeBig() {
+        this.bigOpen = false;
+    }
+
+    /** (sx, sy)（舞台坐标）落在开着的大地图上 */
+    bigContains(sx: number, sy: number): boolean {
+        const p = this.large;
+        return this.bigOpen && sx >= p.x && sy >= p.y && sx <= p.x + p.size && sy <= p.y + p.size;
+    }
 
     /**
      * 大地图上 (sx, sy)（舞台坐标）点中的已激活风铃石：返回它在 waystones.markers 里的下标，没点中返回 -1。
      * 小地图上总是 -1（设计 12 §5"在大地图上点击"）。组装根在 PlayerInput 的地图点击寻路之前先问它（见 docs/进度/3.9.md）
      */
     waystoneAt(sx: number, sy: number): number {
-        const src = this.waystones, c = this.center;
-        if (!this.big || !src || !c || !this.view.visible) return -1;
-        const S = this.size, scale = S / this.range;
-        const lx = sx - this.view.x, ly = sy - this.view.y;
+        const src = this.waystones, c = this.center, p = this.large;
+        if (!this.bigOpen || !src || !c) return -1;
+        const S = p.size, scale = S / p.range;
+        const lx = sx - p.x, ly = sy - p.y;
         if (lx < 0 || ly < 0 || lx > S || ly > S) return -1;
         let best = -1, bestD = MAP_WAYSTONE_PICK_R * MAP_WAYSTONE_PICK_R;
         const ms = src.markers;
@@ -245,34 +309,32 @@ export class Minimap {
         this.lairs = lairs;
     }
 
-    private layout() {
-        if (this.big) {
-            this.size = Math.min(Laya.stage.width, Laya.stage.height) - 80;
-            this.range = 1600;
-            this.view.pos((Laya.stage.width - this.size) / 2, (Laya.stage.height - this.size) / 2);
-        } else {
-            this.size = 200;
-            this.range = 320;
-            this.view.pos(Laya.stage.width - this.size - 10, 10);
-        }
-        this.view.scrollRect = new Laya.Rectangle(0, 0, this.size, this.size);
-        // 小地图是圆的（外面的金环由 FGUI 主界面画）；大地图还是方的
-        const mg = this.roundMask.graphics;
-        mg.clear();
-        if (this.big) {
-            this.view.mask = null;
-        } else {
-            mg.drawCircle(this.size / 2, this.size / 2, this.size / 2, "#ffffff");
-            this.view.mask = this.roundMask;
-        }
-        this.lastKey = "";
+    private onStageResize() {
+        this.layoutSmall();
+        // 舞台上的大地图（没接界面时）跟着居中；接了界面时由界面的 onResize 调 openBig
+        if (this.bigOpen && !this.onToggle) this.placeBigOnStage();
+    }
+
+    private layoutSmall() {
+        const p = this.small;
+        p.x = Laya.stage.width - p.size - 10;
+        p.y = 10;
+        p.view.pos(p.x, p.y);
+        p.lastKey = "";
+    }
+
+    /** 没接界面时：大地图放在舞台中间，边长 min(W, H) − 80（同 ui/HudData 的 bigMapRect） */
+    private placeBigOnStage() {
+        const r = bigMapRect(Laya.stage.width, Laya.stage.height);
+        this.large.view.pos(r.x, r.y);
+        this.openBig(r.x, r.y, r.w);
     }
 
     /** 格子被修改后调用：丢掉这一块的缓存，下次绘制时重画 */
     invalidate(cx: number, cz: number) {
         const key = chunkKey(cx, cz);
         const t = this.tiles.get(key);
-        if (t) { this.freeTile(t); this.tiles.delete(key); this.lastKey = ""; }
+        if (t) { this.freeTile(t); this.tiles.delete(key); this.small.lastKey = this.large.lastKey = ""; }
     }
 
     /** 每帧最多新生成几块贴图（打开大地图时分几帧画完，不卡顿） */
@@ -384,37 +446,57 @@ export class Minimap {
 
     /**
      * 屏幕坐标是否落在地图上；落在地图上则返回对应的世界坐标，否则返回 null。
-     * 小地图和大地图通用（两者只是 size / range 不同）。
+     * 大地图开着时先看大地图，再看小地图（两者只是 size / range 不同）。
      */
     pick(sx: number, sy: number): Vec2 | null {
-        if (!this.center || !this.view.visible) return null;
-        const lx = sx - this.view.x, ly = sy - this.view.y, S = this.size;
+        if (!this.center) return null;
+        if (this.bigOpen) {
+            const r = this.pickPane(this.large, sx, sy);
+            if (r) return r;
+        }
+        return this.small.view.visible ? this.pickPane(this.small, sx, sy) : null;
+    }
+
+    private pickPane(p: MapPane, sx: number, sy: number): Vec2 | null {
+        const c = this.center!;
+        const lx = sx - p.x, ly = sy - p.y, S = p.size;
         if (lx < 0 || ly < 0 || lx > S || ly > S) return null;
         // 小地图是圆的：圆外（四个角）不算
-        if (!this.big && (lx - S / 2) ** 2 + (ly - S / 2) ** 2 > (S / 2) ** 2) return null;
-        const k = this.range / S;
-        return { x: this.center.x + (lx - S / 2) * k, z: this.center.z + (ly - S / 2) * k };
+        if (!p.big && (lx - S / 2) ** 2 + (ly - S / 2) ** 2 > (S / 2) ** 2) return null;
+        const k = p.range / S;
+        return { x: c.x + (lx - S / 2) * k, z: c.z + (ly - S / 2) * k };
     }
 
     update(player: Vec2, heading: number, units: MapUnit[], target: Vec2 | null) {
-        const S = this.size, scale = S / this.range;
         this.center = { x: player.x, z: player.z };
-        const ox = player.x - this.range / 2, oz = player.z - this.range / 2;   // 左上角的世界坐标
+        this.buildBudget = 12;
+        this.drawPane(this.small, player, heading, units, target);
+        if (this.bigOpen) this.drawPane(this.large, player, heading, units, target);
+        // 回收按显示范围大的那个算（大地图开着时它的范围包含小地图）
+        const p = this.bigOpen ? this.large : this.small;
+        const ox = player.x - p.range / 2, oz = player.z - p.range / 2;
+        this.trimTiles(Math.floor(ox / CHUNK_SIZE), Math.floor((ox + p.range) / CHUNK_SIZE),
+            Math.floor(oz / CHUNK_SIZE), Math.floor((oz + p.range) / CHUNK_SIZE));
+    }
+
+    private drawPane(pane: MapPane, player: Vec2, heading: number, units: MapUnit[], target: Vec2 | null) {
+        this.cur = pane;
+        const S = pane.size, R = pane.range, scale = S / R;
+        const ox = player.x - R / 2, oz = player.z - R / 2;   // 左上角的世界坐标
         const toX = (wx: number) => (wx - ox) * scale, toY = (wz: number) => (wz - oz) * scale;
 
         // 地图层：玩家每移动约 1 像素才重画（贴图都已缓存，很便宜）
         // 大地图迷雾（3.9）：点亮列表变了也要重画。小地图不画迷雾（见 docs/进度/3.9.md）
-        const fogOn = this.big && !!this.fog;
+        const fogOn = pane.big && !!this.fog;
         const key = `${Math.round(ox * scale)},${Math.round(oz * scale)},${S},${fogOn ? this.fog!.version : -1}`;
-        if (key !== this.lastKey) {
-            this.lastKey = key;
-            const g = this.mapLayer.graphics;
+        if (key !== pane.lastKey) {
+            pane.lastKey = key;
+            const g = pane.mapLayer.graphics;
             g.clear();
             g.drawRect(0, 0, S, S, "#1a2a3a");
-            const c0x = Math.floor(ox / CHUNK_SIZE), c1x = Math.floor((ox + this.range) / CHUNK_SIZE);
-            const c0z = Math.floor(oz / CHUNK_SIZE), c1z = Math.floor((oz + this.range) / CHUNK_SIZE);
+            const c0x = Math.floor(ox / CHUNK_SIZE), c1x = Math.floor((ox + R) / CHUNK_SIZE);
+            const c0z = Math.floor(oz / CHUNK_SIZE), c1z = Math.floor((oz + R) / CHUNK_SIZE);
             const tw = CHUNK_SIZE * scale;
-            this.buildBudget = 12;
             let missing = false;
             for (let cz = c0z; cz <= c1z; cz++)
                 for (let cx = c0x; cx <= c1x; cx++) {
@@ -427,12 +509,11 @@ export class Minimap {
                         else if (f === undefined) missing = true;
                     }
                 }
-            if (missing) this.lastKey = "";   // 下一帧继续画没生成完的块
-            this.trimTiles(c0x, c1x, c0z, c1z);
+            if (missing) pane.lastKey = "";   // 下一帧继续画没生成完的块
         }
 
         // 图标层：每帧重画
-        const g = this.iconLayer.graphics;
+        const g = pane.iconLayer.graphics;
         g.clear();
         for (const s of this.spawns) {
             const x = toX(s.x), y = toY(s.z), r = Math.max(3, s.radius * scale);
@@ -443,7 +524,7 @@ export class Minimap {
         this.drawLandmarks(g, toX, toY);
         this.drawWaystones(g, toX, toY);
         this.drawSpots(g, toX, toY);
-        const dot = this.big ? 2 : 2.5;
+        const dot = pane.big ? 2 : 2.5;
         for (const u of units) {
             if (u.mods && u.mods.hidden) continue;   // 隐身的怪（5.8 潜伏、白天幽灵）不画，否则小地图暴露位置
             const x = toX(u.pos.x), y = toY(u.pos.z);
@@ -463,7 +544,7 @@ export class Minimap {
             px - sn * L * 0.5 - cs * L * 0.55, py - cs * L * 0.5 + sn * L * 0.55,
         ], "#3388ff", "#ffffff", 1.5);
         // 大地图画白框和北线；小地图的金环、"北"由 FGUI 主界面画
-        if (this.big) {
+        if (pane.big) {
             g.drawRect(0, 0, S, S, null, "#ffffff", 2);
             g.drawLine(S / 2, 3, S / 2, 12, "#ffffff", 1);   // 北 = -Z = 上方
         }
@@ -471,7 +552,7 @@ export class Minimap {
 
     /** 聚落（房子：方块 + 屋顶）和首领巢穴（暗红菱形 + 白边）。不在地图里的不画；大地图上写名字 */
     private drawLandmarks(g: Laya.Graphics, toX: (x: number) => number, toY: (z: number) => number) {
-        const S = this.size, big = this.big, font = "12px Arial";
+        const S = this.cur.size, big = this.cur.big, font = "12px Arial";
         for (const t of this.towns) {
             const x = toX(t.x), y = toY(t.z);
             if (x < 6 || y < 6 || x > S - 6 || y > S - 6) continue;
@@ -492,7 +573,7 @@ export class Minimap {
     private drawWaystones(g: Laya.Graphics, toX: (x: number) => number, toY: (z: number) => number) {
         const src = this.waystones;
         if (!src) return;
-        const S = this.size, big = this.big;
+        const S = this.cur.size, big = this.cur.big;
         for (const w of src.markers) {
             if (!w.active) continue;
             const x = toX(w.x), y = toY(w.z);
@@ -507,7 +588,7 @@ export class Minimap {
     private drawSpots(g: Laya.Graphics, toX: (x: number) => number, toY: (z: number) => number) {
         const src = this.spots;
         if (!src) return;
-        const S = this.size, big = this.big, t = src.time;
+        const S = this.cur.size, big = this.cur.big, t = src.time;
         for (const m of src.markers) {
             const gl = spotGlyph(m, big, t, this.glyph);
             if (!gl) continue;
@@ -528,9 +609,9 @@ export class Minimap {
     private drawQuestMarks(g: Laya.Graphics, player: Vec2, scale: number) {
         const src = this.quests;
         if (!src) return;
-        const S = this.size, R = MAP_MARK_R, m = this.mark;
+        const S = this.cur.size, R = MAP_MARK_R, m = this.mark;
         for (const q of src.markers) {
-            const place = this.big ? markerPlace : markerPlaceRound;
+            const place = this.cur.big ? markerPlace : markerPlaceRound;
             place((q.x - player.x) * scale, (q.z - player.z) * scale, S, MAP_MARK_EDGE, m);
             const c = q.main ? MAP_MARK_COLOR.main : MAP_MARK_COLOR.area;
             if (m.edge) {
@@ -556,7 +637,7 @@ export class Minimap {
      * - 大地图上小地名写在小地名格子的中心（格子中心不在地图里就不写）
      */
     private drawNames(g: Laya.Graphics, ox: number, oz: number, toX: (x: number) => number, toY: (z: number) => number) {
-        const S = this.size, R = this.range, big = this.big;
+        const S = this.cur.size, R = this.cur.range, big = this.cur.big;
         const fs = big ? 20 : 14, font = `bold ${fs}px Arial`;
         const pfs = 13, pfont = `${pfs}px Arial`;
         const steps = big ? 8 : 3;
@@ -610,7 +691,8 @@ export class Minimap {
         for (const t of this.tiles.values()) this.freeTile(t);
         this.tiles.clear();
         if (this.fullFog) { this.fullFog.t2d.destroy(); this.fullFog = null; }
-        this.view.destroy(true);
+        this.small.view.destroy(true);
+        this.large.view.destroy(true);
     }
 }
 

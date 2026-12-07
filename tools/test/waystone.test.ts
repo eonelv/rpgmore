@@ -210,8 +210,8 @@ test("复活点：离死亡位置最近的已激活风铃石东边 2 米；没�
 test("大地图点风铃石：只有大地图、只有已激活的、12 像素内才算点中；小地图返回 -1", () => {
     const g = globalThis as any, old = g.Laya;
     class Sprite { graphics = { clear() { }, drawRect() { }, drawTexture() { }, drawCircle() { }, drawPoly() { }, drawLine() { }, fillText() { }, fillBorderText() { } };
-        x = 0; y = 0; visible = true; mouseEnabled = true; zOrder = 0; scrollRect: unknown = null;
-        addChild() { } pos(x: number, y: number) { this.x = x; this.y = y; } destroy() { } }
+        x = 0; y = 0; visible = true; mouseEnabled = true; zOrder = 0; scrollRect: unknown = null; mask: unknown = null;
+        addChild() { } removeSelf() { } pos(x: number, y: number) { this.x = x; this.y = y; } destroy() { } }
     g.Laya = {
         Sprite, Rectangle: class { constructor(..._a: number[]) { } },
         stage: { width: 1000, height: 800, addChild() { }, on() { }, offAllCaller() { } },
@@ -237,6 +237,23 @@ test("大地图点风铃石：只有大地图、只有已激活的、12 像素�
         assert.equal(map.waystoneAt(603, 400), -1);      // 13 像素
         // 甲石 (0,0) 没激活：点不中
         assert.equal(map.waystoneAt(500, 400), -1);
+        // 点在大地图上寻路到对应位置；大地图开着时小地图照样能点
+        assert.deepEqual(map.pick(590, 400), { x: 200, z: 0 });
+        assert.equal(map.bigContains(590, 400), true);
+        assert.deepEqual(map.pick(890, 110), { x: 0, z: 0 }, "小地图中心 (890, 110) = 主角");
+        // 大地图界面（WorldMapUI）：接上 onToggle 后 toggle 交给界面，界面告诉地图位置和边长
+        map.toggle();
+        assert.equal(map.isBig, false);
+        assert.equal(map.bigContains(590, 400), false);
+        let toggled = 0;
+        map.onToggle = () => { toggled++; };
+        map.toggle();
+        assert.equal(toggled, 1);
+        assert.equal(map.isBig, false, "开不开由界面决定");
+        map.openBig(100, 50, 400);   // 400 像素显示 1600 米 → 0.25 像素/米
+        assert.equal(map.waystoneAt(100 + 200 + 50, 50 + 200), 1);
+        map.closeBig();
+        assert.equal(map.waystoneAt(350, 250), -1);
     } finally { if (old === undefined) delete g.Laya; else g.Laya = old; }
 });
 

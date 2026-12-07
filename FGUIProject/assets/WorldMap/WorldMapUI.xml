@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="744,744" opaque="true">
+  <displayList>
+    <component id="n1_w0m0" name="frame" src="r3ecc2f" fileName="PanelFrame.xml" xy="0,0" pkg="rpgcmn01" size="744,744">
+      <relation target="" sidePair="width-width,height-height"/>
+      <Label title="地 图"/>
+    </component>
+    <graph id="n2_w0m0" name="mapHolder" xy="12,12" size="720,720" type="rect" lineSize="0" fillColor="#ff1a2a3a">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="n3_w0m0" name="btnClose" src="r4c9a2a" fileName="BtnClose.xml" xy="710,-14" pkg="rpgcmn01">
+      <relation target="" sidePair="right-right"/>
+    </component>
+  </displayList>
+</component>
