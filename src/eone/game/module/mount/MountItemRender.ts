@@ -1,3 +1,4 @@
+import { leatherRow } from "../common/Illustration";
 import { RenderBase } from "../../RenderBase";
 import { RenderData } from "../../RenderData";
 import { MountRowData } from "./MountHost";
@@ -15,11 +16,13 @@ export class MountItemRender extends RenderBase {
 
     protected onConstruct(): void {
         super.onConstruct();
+        leatherRow(this);
         this._nameText = this.getChild("mountName").asTextField;
         this._coat = this.getChild("coat").asTextField;
         this._tag = this.getChild("tag").asTextField;
         this._desc = this.getChild("desc") as fgui.GRichTextField;
         this._sel = this.getController("sel");
+        this.getChild("selFrame").asGraph.drawRect(2, "#f2c46e", "#094844", [8, 8, 8, 8]);
     }
 
     protected onRenderRelease(): void {

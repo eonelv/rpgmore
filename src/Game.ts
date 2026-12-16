@@ -425,9 +425,7 @@ export class Game {
         this.sfx = new SfxRouter(this.audio);
         // 音乐（4.10）：自己监听手势解锁；文件缺失时每首只警告一次
         this.music = new Music(MUSIC_LIST, this.audio, { resolveUrl: p => Laya.URL.formatURL(p) });
-        // 雾和背景同色，远处的块在雾中淡入，看不到加载边界。
-        // 雾色、雾距离、环境光每帧由 Weather 按主角所在的地貌设置
-        camera.clearFlag = Laya.CameraClearFlags.SolidColor;
+        // Weather 统一设置天空、地平线雾色和环境光。
         this.weather = new Weather(scene, camera);
         // 昼夜（4.1）：光照系数乘在天气的地貌目标值上；平行光改由时钟驱动（东升西落、夜晚月光）
         this.dayNight = new DayNight(this.clock);

@@ -12,6 +12,7 @@
  */
 import type { RGB } from "../core/Types";
 import { HOME_BUILDINGS, HOME_RADIUS, HOME_X, HOME_Z, HomeBuildingDef, HomeBuildingId } from "../data/Home";
+import { tiledRoof } from "./FarmRender";
 import { MeshBuilder } from "./MeshBuilder";
 import { groundY } from "./WorldGen";
 
@@ -46,7 +47,7 @@ export function homeModelScale(level: number): number {
 
 const WOOD: RGB = [0.55, 0.38, 0.22], WOOD_TOP: RGB = [0.62, 0.45, 0.27];
 const STONE: RGB = [0.55, 0.53, 0.5], STONE_TOP: RGB = [0.64, 0.62, 0.58];
-const WALL: RGB = [0.94, 0.92, 0.86], ROOF: RGB = [0.68, 0.24, 0.18], ROOF_DARK: RGB = [0.55, 0.2, 0.15];
+const WALL: RGB = [0.94, 0.92, 0.86], ROOF_DARK: RGB = [0.55, 0.2, 0.15];
 const FLAME: RGB = [1.0, 0.6, 0.2], FLAME_TOP: RGB = [1.0, 0.85, 0.4];
 const HAY: RGB = [0.86, 0.76, 0.4];
 const RED_POT: RGB = [0.85, 0.25, 0.25], TEAL_POT: RGB = [0.3, 0.75, 0.7];
@@ -62,17 +63,18 @@ function foundation(mb: MeshBuilder, s: number) {
     for (const [x, z] of [[-h, -h], [h, -h], [-h, h], [h, h]]) mb.box(x, -0.1, z, 0.35, 0.9, 0.35, WOOD, WOOD_TOP);
 }
 
-/** 四坡屋顶：四棱锥（cone 4 片，相位 45° 让棱对着角） */
-function roof(mb: MeshBuilder, x: number, y: number, z: number, s: number, h: number, col: RGB = ROOF) {
-    mb.box(x, y, z, s * 1.12, 0.15, s * 1.12, ROOF_DARK, col);
-    mb.cone(x, y + 0.15, z, s * 0.8, h, col, 4, Math.PI / 4);
-}
-
 /** 一间屋：墙 + 屋顶 + 门 */
-function hut(mb: MeshBuilder, x: number, z: number, s: number, wall: RGB, roofCol: RGB = ROOF) {
+function hut(mb: MeshBuilder, x: number, z: number, s: number, wall: RGB) {
     const wh = s * 0.55;
     mb.box(x, 0, z, s, wh, s, wall, wall);
-    roof(mb, x, wh, z, s, s * 0.45, roofCol);
+    tiledRoof(mb, x, wh + s * 0.4, z, s * 0.59, s * 0.42, s * 0.58, false);
+    for (const d of [-1, 1]) {
+        const face = z + d * s * 0.5;
+        mb.tri(x - s / 2, wh, face, x + s / 2, wh, face, x, wh + s * 0.4, face, wall, x, wh, z);
+        mb.box(x, wh - s * 0.05, face, s, s * 0.06, s * 0.05, WOOD);
+        mb.box(x, wh, face, s * 0.05, s * 0.38, s * 0.05, WOOD);
+        for (const side of [-1, 1]) mb.box(x + side * s * 0.48, 0, face, s * 0.05, wh, s * 0.05, WOOD);
+    }
     mb.box(x, 0, z + s / 2 + 0.01, s * 0.22, wh * 0.65, 0.06, WOOD, WOOD);
 }
 
@@ -89,9 +91,9 @@ function campfireMesh(mb: MeshBuilder, s: number) {
 }
 
 function storageMesh(mb: MeshBuilder, s: number, lv: number) {
-    hut(mb, 0, 0, s, WOOD_TOP, WOOD);
+    hut(mb, 0, 0, s, WOOD_TOP);
     if (lv >= 2) for (let i = 0; i < 3; i++) mb.box(s / 2 + 0.6, i === 2 ? 0.7 : 0, -0.5 + i * 0.7 - (i === 2 ? 0.35 : 0), 0.7, 0.7, 0.7, WOOD, WOOD_TOP);
-    if (lv >= 3) hut(mb, -s * 0.55, -s * 0.15, s * 0.5, WOOD_TOP, WOOD);
+    if (lv >= 3) hut(mb, -s * 0.55, -s * 0.15, s * 0.5, WOOD_TOP);
 }
 
 function workshopMesh(mb: MeshBuilder, s: number, lv: number) {
@@ -211,6 +213,8 @@ export class HomeRender {
             const sp = new Laya.MeshSprite3D(this.meshOf(def, 0));
             sp.name = "home_" + def.id;
             sp.meshRenderer.sharedMaterial = this.mat;
+            sp.meshRenderer.castShadow = true;
+            sp.meshRenderer.receiveShadow = true;
             const x = HOME_X + def.slot.x, z = HOME_Z + def.slot.z;
             this.pos.setValue(x, groundY(x, z), z);
             sp.transform.position = this.pos;

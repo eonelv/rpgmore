@@ -20,11 +20,11 @@ export class UIString {
     /** 卸下成功 */
     public static readonly UNEQUIPPED = "已卸下：%1";
     /** 世界能力小标题后面的计数 */
-    public static readonly ABILITY_HEAD = "世界能力  [size=12][color=#a59f8e]%1 / %2[/color][/size]";
+    public static readonly ABILITY_HEAD = "世界能力  [size=14][color=#794728]%1 / %2[/color][/size]";
     /** 世界能力：没获得 */
     public static readonly ABILITY_UNKNOWN = "？";
     /** 角色名一行：名字 + 等级 */
-    public static readonly NAME_LINE = "[size=20][color=#f1e2b4]%1[/color][/size]  [color=#a59f8e]Lv %2[/color]";
+    public static readonly NAME_LINE = "[size=20][color=#482617]%1[/color][/size]  [color=#794728]Lv %2[/color]";
     /** 角色名（还没有起名系统） */
     public static readonly HERO_NAME = "无名游侠";
     /** 素材已满 */

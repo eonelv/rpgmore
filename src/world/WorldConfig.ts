@@ -91,6 +91,9 @@ export const Cell = {
      * 灵桥判定（TerrainStamps 的 isGap）把它算作要跨越的格子。
      */
     Chasm: 17,
+    /** 农舍、磨坊和木栅栏的实体占地，不能当成资源采集。 */
+    Structure: 18,
+    Fence: 19,
 } as const;
 
 /**
@@ -105,6 +108,8 @@ const WALKABLE = [
     false, false,
     // 17 Chasm（5.18）：深谷，任何能力都不可走
     false,
+    // 18 Structure、19 Fence：实体建筑与栅栏
+    false, false,
 ];
 
 export function isWalkableKind(kind: number): boolean {

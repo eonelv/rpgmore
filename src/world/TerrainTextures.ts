@@ -127,7 +127,7 @@ function grassPixels(): Float32Array {
     for (let y = 0; y < SIZE; y++) {
         for (let x = 0; x < SIZE; x++) {
             const u = x / SIZE, v = y / SIZE;
-            const lum = 0.78 + 0.28 * pfbm(u, v, 6, 6, 4, SEED + 900);
+            const lum = 0.84 + 0.18 * pfbm(u, v, 4, 4, 3, SEED + 900);
             const dry = Math.max(0, pfbm(u, v, 4, 4, 3, SEED + 950) - 0.5) * 2;   // 偏黄的干草斑
             const fine = 0.94 + 0.12 * hash2(x, y, SEED + 977);
             const i = (y * SIZE + x) * 3;
@@ -137,7 +137,7 @@ function grassPixels(): Float32Array {
         }
     }
     // 草叶：从根部到叶尖逐渐变亮的短线，坐标取模保证无缝
-    const BLADES = 5000;
+    const BLADES = 1100;
     for (let b = 0; b < BLADES; b++) {
         const r0 = hash2(b, 1, SEED + 1001), r1 = hash2(b, 2, SEED + 1001), r2 = hash2(b, 3, SEED + 1001);
         const r3 = hash2(b, 4, SEED + 1001), r4 = hash2(b, 5, SEED + 1001);
@@ -317,7 +317,7 @@ function gravelPixels(): Float32Array {
             const u = x / SIZE, v = y / SIZE;
             const patch = pfbm(u, v, 4, 4, 3, SEED + 2500);
             const mid = pfbm(u, v, 12, 12, 2, SEED + 2550);
-            const grain = 0.9 + 0.2 * hash2(x, y, SEED + 2600);
+            const grain = 0.98 + 0.04 * hash2(x, y, SEED + 2600);
             const lum = (0.86 + 0.2 * patch) * (0.94 + 0.12 * mid) * grain;
             const i = (y * SIZE + x) * 3;
             buf[i] = lum * 1.02; buf[i + 1] = lum; buf[i + 2] = lum * 0.95;
@@ -328,7 +328,7 @@ function gravelPixels(): Float32Array {
             const cx = hash2(b, 1, seed) * SIZE, cy = hash2(b, 2, seed) * SIZE;
             const r = rMin + hash2(b, 3, seed) * (rMax - rMin);
             const ecc = 0.7 + hash2(b, 4, seed) * 0.6;          // 椭圆
-            const tone = 0.82 + hash2(b, 5, seed) * 0.4;
+            const tone = 0.94 + hash2(b, 5, seed) * 0.12;
             const grey = 0.5 + hash2(b, 6, seed) * 0.4;          // 往灰色拉多少
             const R = Math.ceil(r * 1.4) + 1;
             for (let j = -R; j <= R; j++) {
@@ -357,7 +357,7 @@ function gravelPixels(): Float32Array {
 }
 
 /**
- * 花岗岩（散落的石头用）：比山体岩石细碎，大量黑白矿物斑点 + 少量细裂纹 + 风化斑块
+ * 花岗岩（散落的石头用）：小幅暖冷变化，明暗层次由网格折面决定
  */
 function granitePixels(): Float32Array {
     const buf = new Float32Array(SIZE * SIZE * 3);
@@ -366,16 +366,8 @@ function granitePixels(): Float32Array {
             const u = x / SIZE, v = y / SIZE;
             const mass = pfbm(u, v, 3, 3, 4, SEED + 3000);
             const mid = pfbm(u, v, 16, 16, 3, SEED + 3050);
-            let lum = (0.8 + 0.3 * mass) * (0.88 + 0.24 * mid);
-            // 矿物斑点：黑云母（深）、长石（浅）、石英（浅灰），用中频噪声成团分布
-            const s = pfbm(u, v, 48, 48, 2, SEED + 3100);
-            const sp = hash2(x, y, SEED + 3150);
-            if (s > 0.62 && sp < 0.55) lum *= 0.55;
-            else if (s < 0.36 && sp < 0.5) lum *= 1.22;
-            lum *= 0.92 + 0.16 * hash2(x, y, SEED + 3200);
-            // 细裂纹
-            const ridge = 1 - Math.abs(2 * pfbm(u, v, 5, 5, 4, SEED + 3250) - 1);
-            if (ridge > 0.965) lum *= 0.6;
+            // 大色面由几何法线提供，只留轻微的矿物色差。
+            const lum = 0.94 + 0.08 * mass + 0.04 * mid;
             const warm = pfbm(u, v, 6, 6, 2, SEED + 3300) - 0.5;   // 偏暖/偏冷的斑块
             const i = (y * SIZE + x) * 3;
             buf[i] = lum * (1 + warm * 0.1);

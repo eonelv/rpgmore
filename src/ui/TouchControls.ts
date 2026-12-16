@@ -274,10 +274,10 @@ export class TouchControls {
     private drawStick() {
         const g = this.stickBase.graphics;
         g.clear();
-        g.drawCircle(0, 0, this.stickR, "#000000", "#ffffff", 3);
+        g.drawCircle(0, 0, this.stickR, "#40251f", "#ffc878", 4);
         const k = this.stickKnob.graphics;
         k.clear();
-        k.drawCircle(0, 0, this.stickR * 0.45, "#ffffff", "#000000", 2);
+        k.drawCircle(0, 0, this.stickR * 0.45, "#aa5c35", "#ffe2b1", 4);
         this.applyStickAlpha();
     }
 
@@ -328,14 +328,14 @@ export class TouchControls {
         const g = b.view.graphics;
         g.clear();
         const on = b.held !== null;
-        const fill = b.id === "attack" ? (on ? "#e05a3a" : "#a8402a") : (on ? "#4a90d0" : "#2c5f8f");
+        const fill = b.id === "attack" ? (on ? "#11a296" : "#08766f") : (on ? "#a95e32" : "#60311e");
         if (b.hi) {
             g.drawCircle(b.x, b.y, b.r, fill, HIGHLIGHT_LINE, 5);
             b.view.alpha = on ? 0.95 : 0.85;
             return;
         }
-        g.drawCircle(b.x, b.y, b.r, fill, "#ffffff", 3);
-        b.view.alpha = on ? 0.85 : 0.55;
+        g.drawCircle(b.x, b.y, b.r, fill, "#efb764", 3);
+        b.view.alpha = on ? 0.98 : 0.82;
     }
 
     private buttonAt(x: number, y: number): Btn | null {

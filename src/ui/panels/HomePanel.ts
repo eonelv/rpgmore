@@ -205,6 +205,11 @@ export class HomePanel {
             styleText(title, TITLE_FONT, TEXT_COLOR.title);
             styleText(effect, FONT - 1, TEXT_COLOR.body);
             styleText(cost, FONT - 1, TEXT_COLOR.dim);
+            for (const label of [title, effect, cost]) {
+                label.stroke = 0;
+                label.color = "#482617";
+            }
+            title.bold = true;
             const btn = new Button(deps.assets, "建造", BUILD_BTN_W, BUILD_BTN_H);
             btn.onClick = () => this.onBuild(def.id);
             for (const n of [icon, title, effect, cost]) view.addChild(n);
@@ -238,6 +243,10 @@ export class HomePanel {
         for (const b of [this.modeBtn, this.prevBtn, this.nextBtn]) this.pages[2].addChild(b.view);
         styleText(this.bagLabel, FONT, TEXT_COLOR.body);
         styleText(this.storeLabel, FONT, TEXT_COLOR.body);
+        for (const field of [this.bagLabel,this.storeLabel]) {
+            field.stroke = 0;
+            field.color = "#482617";
+        }
         this.pages[2].addChild(this.bagLabel);
         this.pages[2].addChild(this.storeLabel);
         this.bagGrid = new SlotGrid(deps.assets, STORE_PAGE, 10, SLOT_SIZE, 6);
@@ -248,7 +257,8 @@ export class HomePanel {
         this.pages[2].addChild(this.storeGrid.view);
 
         // 状态行（三页共用，在内容区底部）
-        styleText(this.status, FONT, PANEL_COLOR.warn);
+        styleText(this.status, FONT, "#922919");
+        this.status.stroke = 0;
         c.addChild(this.status);
 
         p.onLayout = (w, h) => this.layout(w, h);
@@ -280,9 +290,18 @@ export class HomePanel {
     /** 重新读数据并重画（面板关着时直接返回） */
     refresh() {
         if (!this.panel.isOpen) return;
+        this.panel.gold = this.d.gold.gold;
         const t = this.panel.tab;
         if (t === 0) this.refreshRows();
         else if (t === 2) this.refreshStore();
+        else {
+            const url = "resources/ui/journey/camp.png";
+            const g = this.pages[1].graphics;
+            g.clear();
+            const columns = Math.max(1, Math.floor((this.w + GAP) / (REST_BTN_W + GAP)));
+            const height = this.h - Math.ceil((this.restButtons.length + 1) / columns) * (REST_BTN_H + GAP) - 72;
+            if (height > 30 && !paintTexture(g, this.d.assets, url, 0, 34, this.w, height)) this.d.assets.ensure(url);
+        }
         this.status.text = this.statusText;
     }
 
@@ -307,7 +326,7 @@ export class HomePanel {
             r.title.text = t.title;
             r.effect.text = t.effect;
             r.cost.text = t.cost;
-            r.cost.color = t.warn ? PANEL_COLOR.warn : TEXT_COLOR.dim;
+            r.cost.color = t.warn ? "#b82319" : "#704629";
             r.btn.label = t.button;
             r.btn.enabled = t.enabled;
             this.paintIcon(r);
@@ -418,26 +437,37 @@ export class HomePanel {
         this.status.size(w, statusH);
         this.status.pos(0, h - statusH);
         // 建筑页
-        const L = homeRowsLayout(w, bodyH, this.rows.length);
+        const columns = w >= 740 ? 2 : 1;
+        const cardW = Math.floor((w - (columns - 1) * GAP) / columns);
+        const rowH = Math.floor(bodyH / Math.ceil(this.rows.length / columns));
+        const L = homeRowsLayout(cardW, rowH, 1);
         this.rows.forEach((r, i) => {
-            r.view.pos(0, i * L.rowH);
-            r.view.size(w, L.rowH);
+            r.view.pos((i % columns) * (cardW + GAP), Math.floor(i / columns) * rowH);
+            r.view.size(cardW, rowH);
+            const g = r.view.graphics;
+            g.clear();
+            if (columns === 2) g.drawRect(0, 0, cardW, rowH - 6, "#ffebc477", "#ba8752", 1);
+            else g.drawRect(0, rowH - 2, cardW, 1, "#ba8752");
             r.icon.size(L.icon, L.icon);
-            r.icon.pos(0, Math.floor((L.rowH - L.icon) / 2));
-            const lh = Math.floor((L.rowH - 4) / 3);
-            r.title.size(L.textW, lh); r.title.pos(L.textX, 2);
-            r.effect.size(L.textW, lh); r.effect.pos(L.textX, 2 + lh);
-            r.cost.size(L.textW, lh); r.cost.pos(L.textX, 2 + lh * 2);
+            r.icon.pos(0, Math.floor((rowH - L.icon) / 2));
+            const lh = Math.floor((rowH - 4) / 3);
+            r.title.size(L.textW, lh); r.title.pos(L.textX, 3);
+            r.effect.size(L.textW, lh); r.effect.pos(L.textX, 3 + lh);
+            r.cost.size(cardW - L.textX, lh); r.cost.pos(L.textX, 2 + lh * 2);
+            r.cost.fontSize = columns === 2 ? 13 : FONT - 1;
+            r.cost.overflow = r.effect.overflow = "shrink";
             r.btn.resize(BUILD_BTN_W, BUILD_BTN_H);
-            r.btn.view.pos(L.btnX, Math.floor((L.rowH - BUILD_BTN_H) / 2));
+            r.btn.view.pos(L.btnX - 5, Math.floor((rowH - BUILD_BTN_H) / 2));
         });
         // 营火页
         this.restInfo.size(w, 24);
-        this.restInfo.pos(0, 0);
-        const cols = Math.max(1, Math.min(this.restButtons.length, Math.floor((w + GAP) / (REST_BTN_W + GAP))));
-        this.restButtons.forEach((b, i) => b.view.pos((i % cols) * (REST_BTN_W + GAP), 36 + Math.floor(i / cols) * (REST_BTN_H + GAP)));
-        const restRows = Math.ceil(this.restButtons.length / cols);
-        this.cookBtn.view.pos(0, 36 + restRows * (REST_BTN_H + GAP) + GAP);
+        this.restInfo.pos(0, 2);
+        this.restInfo.stroke = 0;
+        this.restInfo.color = "#482617";
+        const buttons = [...this.restButtons, this.cookBtn];
+        const cols = Math.max(1, Math.min(buttons.length, Math.floor((w + GAP) / (REST_BTN_W + GAP))));
+        const top = Math.max(36, bodyH - Math.ceil(buttons.length / cols) * (REST_BTN_H + GAP));
+        buttons.forEach((b, i) => b.view.pos((i % cols) * (REST_BTN_W + GAP) + Math.floor((w + GAP - cols * (REST_BTN_W + GAP)) / 2), top + Math.floor(i / cols) * (REST_BTN_H + GAP)));
         // 仓库页
         const S = storeLayout(w, bodyH);
         this.modeBtn.view.pos(0, 0);

@@ -1,6 +1,7 @@
 import { hash2, fbm, valueNoise } from "./Noise";
 import { createWaterMaterial } from "./WaterShader";
 import { MeshBuilder, RGB } from "./MeshBuilder";
+import { drawFarm, drawFence } from "./FarmRender";
 import { GroundBuilder, createGroundMaterial } from "./GroundMesh";
 import {
     BARK_TILE, FOLIAGE_TILE, STONE_TILE, TEX_GAIN,
@@ -10,9 +11,9 @@ import { CELL, CHUNK_CELLS, CHUNK_SIZE, Cell, SEED } from "./WorldConfig";
 import { spiritBridgeDayVisible } from "./TerrainStamps";
 import { LP, biomeLook } from "./Biome";
 import {
-    ChunkData, MOUNTAIN_TRAIL_HALF, SAND_NOISE, WATER_NOISE, WATER_Y, WALK_MIN_Y, chunkHasMountainTrail,
+    ChunkData, MOUNTAIN_TRAIL_HALF, SAND_NOISE, WATER_NOISE, waterY, DECK_CLEARANCE, chunkHasMountainTrail,
     mountainTrailDistance, onRegularRoad,
-    terrainHeight, terrainNoise, trailGroundKind,
+    gridHeight, groundY, terrainHeight, terrainNoise, trailGroundKind,
 } from "./WorldGen";
 
 /**
@@ -30,7 +31,7 @@ export function setSpiritBridgeNight(fn: () => boolean) {
 export const COLORS: Record<number, RGB> = {
     [Cell.Grass]: [0.36, 0.62, 0.30],
     [Cell.Sand]: [0.86, 0.80, 0.55],
-    [Cell.Road]: [0.62, 0.50, 0.34],
+    [Cell.Road]: [0.94, 0.73, 0.45],
     [Cell.Bridge]: [0.55, 0.38, 0.22],
     [Cell.Water]: [0.45, 0.42, 0.30],   // 水底
     [Cell.Rock]: [0.50, 0.50, 0.52],
@@ -38,6 +39,8 @@ export const COLORS: Record<number, RGB> = {
     [Cell.Bush]: [0.33, 0.58, 0.28],
     [Cell.Stump]: [0.40, 0.58, 0.28],
     [Cell.Mountain]: [0.52, 0.49, 0.45],   // 小地图用的颜色，3D 中按高度另行着色
+    [Cell.Structure]: [0.84, 0.38, 0.16],
+    [Cell.Fence]: [0.49, 0.32, 0.17],
     // 任务 3.13：锁点格子。不按地貌调色（cellColor 直接返回这里的值），哪个地貌里都是同一个颜色，好认
     [Cell.Ice]: [0.70, 0.86, 0.95],           // 冰面：浅蓝白（3D 里是水面上的一层冰）
     [Cell.Rubble]: [0.64, 0.62, 0.58],        // 碎石地：浅灰，比 Rock 亮、偏暖
@@ -51,7 +54,7 @@ export const COLORS: Record<number, RGB> = {
     [Cell.Chasm]: [0.30, 0.24, 0.20],
 };
 const MTN_GRASS: RGB = [0.34, 0.52, 0.28];
-const MTN_ROCK: RGB = [0.50, 0.47, 0.43];
+const MTN_ROCK: RGB = [0.56, 0.52, 0.50];
 const MTN_ROCK_HI: RGB = [0.60, 0.58, 0.56];
 const SNOW: RGB = [0.94, 0.95, 0.98];
 /** 雪线（米） */
@@ -72,7 +75,7 @@ function smoothstep(a: number, b: number, x: number): number {
  * 草地层盖在岩石层上，用这个权重做 alpha 裁切，草和岩石的分界是参差的
  */
 function mountainGrass(h: number, slope: number): number {
-    return 1 - smoothstep(0.35, 0.8, (h - 4) / 7 + slope * 0.75);
+    return 1 - smoothstep(0.52, 0.96, slope + Math.max(0, h - 16) * 0.035);
 }
 
 /**
@@ -144,7 +147,7 @@ const BUSH_LIGHT: RGB = [0.40, 0.62, 0.26];
 const FLOWER_COLORS: RGB[] = [[0.95, 0.92, 0.85], [0.95, 0.75, 0.25], [0.85, 0.45, 0.70], [0.65, 0.55, 0.92]];
 const BERRY: RGB = [0.78, 0.12, 0.14];
 /** 散落石头的颜色（乘石头贴图，所以带 TEX_GAIN） */
-const GRANITE: RGB = [0.56 * TEX_GAIN, 0.56 * TEX_GAIN, 0.58 * TEX_GAIN];
+const GRANITE: RGB = [0.64 * TEX_GAIN, 0.585 * TEX_GAIN, 0.56 * TEX_GAIN];
 const STRATA: RGB = [0.66 * TEX_GAIN, 0.57 * TEX_GAIN, 0.45 * TEX_GAIN];
 const MOSS: RGB = [0.30 * TEX_GAIN, 0.46 * TEX_GAIN, 0.22 * TEX_GAIN];
 
@@ -170,6 +173,15 @@ const PLANT_GROUND_TINT: Record<number, RGB> = {
 
 const POST: RGB = [0.40, 0.27, 0.15];
 const RAIL: RGB = [0.50, 0.34, 0.19];
+
+function wildflower(m: MeshBuilder, x: number, y: number, z: number, rot: number, petal: RGB) {
+    for (let k = 0; k < 5; k++) {
+        const a = k * Math.PI * 0.4 + rot, u = Math.cos(a), v = Math.sin(a);
+        m.tri(x, y, z, x + u * 0.15 - v * 0.08, y + 0.07, z + v * 0.15 + u * 0.08,
+            x + u * 0.15 + v * 0.08, y + 0.06, z + v * 0.15 - u * 0.08, petal, x, y - 1, z);
+    }
+    m.cone(x, y + 0.012, z, 0.06, 0.06, [1, 0.62, 0.06], 4);
+}
 
 function shade(c: RGB, f: number): RGB {
     return [Math.min(1, c[0] * f), Math.min(1, c[1] * f), Math.min(1, c[2] * f)];
@@ -225,9 +237,21 @@ function crown(v: Veg, x: number, yc: number, z: number, rx: number, ry: number,
 }
 export interface ChunkMesh { mesh: Laya.Mesh; layer: TerrainLayer }
 
+/** 运行时与编辑器共用。只有实体层投影，低画质由主光关闭阴影贴图。 */
+export function terrainSprite(part: ChunkMesh, material: Laya.Material): Laya.MeshSprite3D {
+    const sprite = new Laya.MeshSprite3D(part.mesh);
+    const renderer = sprite.meshRenderer;
+    renderer.sharedMaterial = material;
+    renderer.castShadow = part.layer === "ground" || part.layer === "base" || part.layer === "bark"
+        || part.layer === "granite" || part.layer === "strata";
+    renderer.receiveShadow = true;
+    return sprite;
+}
+
 /** 地面用草地贴图的格子：草地以及长在草地上的树、灌木、树桩 */
 function isGrassGround(kind: number): boolean {
-    return kind === Cell.Grass || kind === Cell.Tree || kind === Cell.Bush || kind === Cell.Stump || kind === Cell.Rock;
+    return kind === Cell.Grass || kind === Cell.Tree || kind === Cell.Bush || kind === Cell.Stump
+        || kind === Cell.Rock || kind === Cell.Structure || kind === Cell.Fence;
 }
 
 function isSandGround(kind: number): boolean {
@@ -332,6 +356,10 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                 if (mountainTrailDistance(wx, wz) <= MOUNTAIN_TRAIL_HALF && !onRegularRoad(wx, wz)) {
                     k = trailGroundKind(wx, wz);
                     TR[(z + 1) * M + x + 1] = 1;
+                } else if (onRegularRoad(wx, wz) && !onRegularRoad(wx, wz, 3.4)) {
+                    // 主路保留完整通行宽度，外侧是草肩。桥头留出木板宽度。
+                    const gx = gx0 + x, gz = gz0 + z;
+                    if (!NEIGHBORS8.some(([dx, dz]) => kindGlobal(gx + dx, gz + dz) === Cell.Bridge)) k = Cell.Grass;
                 }
             }
             K[(z + 1) * M + x + 1] = k;
@@ -361,7 +389,7 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
     const R = new Float32Array(RW * RW);
     for (let z = -1; z <= V; z++)
         for (let x = -1; x <= V; x++)
-            R[(z + 1) * RW + x + 1] = terrainHeight((gx0 + x) * CELL, (gz0 + z) * CELL);
+            R[(z + 1) * RW + x + 1] = gridHeight(gx0 + x, gz0 + z);
     // TA：山路砂石层的顶点 alpha，按顶点到山路中心线的距离算（连续的，所以路边是平滑的曲线而不是格子边）
     // 和 R 一样多算一圈（下标 (z+1)*RW+x+1），用来判断外面一圈格子是不是挨着山路
     const TA = new Float32Array(RW * RW);
@@ -406,13 +434,13 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                 s += w;
             } else if (w > 0) {
                 // 四邻全是水格的顶点（s===0）：若地形接近水面，也铺沙地贴图以遮盖水底深褐色。
-                // depth>0 表示在水下；depth<0 表示地形高于水面（水格噪声低但高度可能超过 WATER_Y）。
+                // depth>0 表示在水下；depth<0 表示地形高于水面（以当地水位为准）。
                 // smoothstep(0.2, 1.6, depth)：0.2m 以内全沙，1.6m 以下无沙，过渡藏在水面以下不可见。
-                const depth = WATER_Y - h;
+                const depth = waterY((gx0 + x) * CELL, (gz0 + z) * CELL) - h;
                 const sf = 1 - smoothstep(0.2, 1.6, depth);
                 if (sf > 0) s = 4 * sf;
             }
-            if (road) h = Math.max(h, WALK_MIN_Y) - 0.02;
+            if (road) h = Math.max(h, waterY((gx0 + x) * CELL, (gz0 + z) * CELL) + DECK_CLEARANCE) - 0.02;
             H[z * V + x] = h;
             MG[z * V + x] = mg;
             AG[z * V + x] = 0.5 + 0.5 * (g / 4);
@@ -431,7 +459,8 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
     for (let z = 0; z <= N; z++) {
         for (let x = 0; x <= N; x++) {
             const L = biomeLook((gx0 + x) * CELL, (gz0 + z) * CELL);
-            const flat: RGB = [L[LP.GrassR], L[LP.GrassG], L[LP.GrassB]];
+            const patch = valueNoise((gx0 + x) / 6, (gz0 + z) / 6, SEED + 5650) - 0.5;
+            const flat: RGB = [L[LP.GrassR] * (1 + patch * 0.36), L[LP.GrassG] * (1 + patch * 0.15), L[LP.GrassB] * (1 - patch * 0.16)];
             const mtn: RGB = [flat[0] * MTN_GRASS_RATIO[0], flat[1] * MTN_GRASS_RATIO[1], flat[2] * MTN_GRASS_RATIO[2]];
             SL[z * V + x] = L[LP.SnowLine];
             let r = 0, g = 0, b = 0, sf = 0;
@@ -439,7 +468,10 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                 for (let i = -1; i <= 0; i++) {
                     const k = kindAt(x + i, z + j), jt = hash2(gx0 + x + i, gz0 + z + j, SEED + 3);
                     const c = k === Cell.Mountain ? mtn : flat;
-                    const f = k === Cell.Mountain ? 0.94 + jt * 0.12 : k === Cell.Rock ? 0.88 + jt * 0.06 : 0.97 + jt * 0.06;
+                    // 即使低画质关闭动态阴影，树根与岩石周围仍有连续的接触暗部。
+                    const f = k === Cell.Mountain ? 0.94 + jt * 0.12
+                        : k === Cell.Rock || k === Cell.Tree ? 0.57 + jt * 0.10
+                        : k === Cell.Bush ? 0.74 + jt * 0.08 : 0.97 + jt * 0.06;
                     r += c[0] * f; g += c[1] * f; b += c[2] * f;
                     // 3.13：藤蔓墙、密灌木脚下的草更暗（没有这两种格子时不进这里，颜色和原来逐位相同）
                     const pt = PLANT_GROUND_TINT[k];
@@ -635,6 +667,7 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
 
     yield;
     const cellLook = new Float32Array(LOOK_LEN);
+    for (const yard of data.yards) drawFarm(mb, yard, far);
     for (let lz = 0; lz < N; lz++) {
         for (let lx = 0; lx < N; lx++) {
             const kind = kindAt(lx, lz);
@@ -656,7 +689,7 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
             const t00 = (lz + 1) * RW + lx + 1;
             const tMax = Math.max(TA[t00], TA[t00 + 1], TA[t00 + RW + 1], TA[t00 + RW]);
 
-            const baseY = Math.max(Math.min(h00, h10, h01, h11), WALK_MIN_Y - 0.3);
+            const baseY = Math.max(Math.min(h00, h10, h01, h11), (h00 + h11) * 0.5 - 0.32);
             const r = hash2(gx, gz, SEED + 99);
             // 芦苇：挨着水的草地、沙地格子（只是画面，格子仍然可以走）
             if ((kind === Cell.Grass || kind === Cell.Sand) && !far && look[LP.Reed] > 0 &&
@@ -665,9 +698,71 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                 for (const [dx, dz] of NEIGHBORS8) if (kindAt(lx + dx, lz + dz) === Cell.Water) { wet = true; break; }
                 if (wet) reedCell(veg, gx, gz, cxw, baseY, czw, look);
             }
+            // 用矮草和碎石衔接路肩、围栏与空地。只在近景生成，位置按地面三角形插值。
+            if (!far && kind === Cell.Grass && slope < 0.72 && tMax === 0 && r < 0.52) {
+                const border = NEIGHBORS8.some(([dx, dz]) => {
+                    const k = kindAt(lx + dx, lz + dz);
+                    return k === Cell.Road || k === Cell.Fence || k === Cell.Rock || k === Cell.Sand;
+                });
+                const patch = valueNoise(cxw / 8, czw / 8, SEED + 5570);
+                const turf = look[LP.GrassB] < 0.48 && look[LP.GrassG] > 0.38;
+                if (turf && (border || (patch > 0.36 && r < 0.23))) {
+                    const y = (h00 + h11) / 2;
+                    const blade: RGB = [look[LP.GrassR] * 0.86, look[LP.GrassG] * 0.93, look[LP.GrassB] * 0.48];
+                    for (let j = 0; j < 5; j++) {
+                        const a = j * 2.4 + jitter * 6.28, u = Math.sin(a), v = Math.cos(a);
+                        const ht = 0.22 + 0.36 * hash2(gx, gz, SEED + 5571 + j);
+                        const x = cxw + u * 0.12, z = czw + v * 0.12;
+                        mb.tri(x - v * 0.11, y - 0.06, z + u * 0.11, x + v * 0.11, y - 0.06, z - u * 0.11,
+                            x + u * ht * 0.65, y + ht, z + v * ht * 0.65, shade(blade, 0.9 + j * 0.09), cxw, y - 1, czw);
+                    }
+                }
+                if (r < 0.036 && (border || patch > 0.61)) {
+                    const stone: RGB = [0.64, 0.59, 0.53];
+                    const y = (h00 + h11) / 2;
+                    for (let i = 0; i < 3; i++) {
+                        const size = i ? 0.14 + i * 0.05 : 0.37;
+                        mb.boulder(cxw + (i - 1) * 0.39, y - size * 0.49, czw + i % 2 * 0.3, size,
+                            shade(stone, 0.88 + i * 0.09), j => hash2(gx + j, gz, SEED + 5670 + i));
+                    }
+                } else if (turf && ((border && r < 0.33) || (r < 0.15 && patch > 0.5))) {
+                    const petal: RGB = jitter < 0.52 ? [1, 0.81, 0.16] : [1, 0.98, 0.83];
+                    for (let i = 0; i < 4; i++) {
+                        const u = 0.15 + 0.7 * hash2(gx, gz, SEED + 5580 + i);
+                        const v = 0.15 + 0.7 * hash2(gx, gz, SEED + 5590 + i);
+                        const y = h00 * (1 - Math.max(u, v)) + h11 * Math.min(u, v) + (u > v ? h10 : h01) * Math.abs(u - v);
+                        const x = x0 + u * CELL, z = z0 + v * CELL;
+                        const tip = y + 0.24 + 0.24 * u;
+                        veg.leaf.leaf(x, y - 0.03, z, x + 0.06, tip, z, 0.045, 0.02, [0.38, 0.59, 0.13]);
+                        wildflower(mb, x + 0.06, tip, z, jitter, petal);
+                    }
+                }
+            }
+            // 在树根和孤岩两侧沿坡面聚集白花与剑形草叶，根部使用和地面相同的对角线插值。
+            if (!far && (kind === Cell.Rock || kind === Cell.Tree) && look[LP.GrassG] > 0.68 && slope < 0.8 &&
+                NEIGHBORS8.some(([dx, dz]) => kindAt(lx + dx, lz + dz) === Cell.Grass) && (kind === Cell.Rock || r < 0.3)) {
+                const radius = kind === Cell.Tree ? 0.54 : 0.99;
+                for (let j = 0; j < 4; j++) {
+                    const a = jitter * 6.28 + j * 1.64;
+                    const dx = Math.sin(a) * radius, dz = Math.cos(a) * radius;
+                    const u = 0.5 + dx / CELL, v = 0.5 + dz / CELL;
+                    const y = h00 * (1 - Math.max(u, v)) + h11 * Math.min(u, v) + (u > v ? h10 : h01) * Math.abs(u - v);
+                    const x = cxw + dx, z = czw + dz;
+                    for (let i = 0; i < 5; i++) {
+                        const b = a + i * 2.4, sx = Math.cos(b), sz = Math.sin(b);
+                        const len = 0.34 + hash2(gx + i, gz + j, SEED + 5652) * 0.41;
+                        mb.tri(x - sz * 0.16, y - 0.11, z + sx * 0.16, x + sz * 0.16, y - 0.11, z - sx * 0.16,
+                            x + sx * 0.36, y + len, z + sz * 0.36, i % 2 ? [0.41, 0.59, 0.08] : [0.65, 0.75, 0.14], x, y - 1, z);
+                    }
+                    if (j !== 1) wildflower(mb, x, y + 0.4, z, a, j ? [1, 0.79, 0.1] : [1, 1, 0.92]);
+                }
+            }
             switch (kind) {
+                case Cell.Fence:
+                    drawFence(mb, x0, czw, (h00 + h01) / 2, (h10 + h11) / 2);
+                    break;
                 case Cell.Tree:
-                    treeCell(veg, gx, gz, cxw, baseY, czw, 0.8 + r * 0.6, lookLeaf(look), false, look);
+                    treeCell(veg, gx, gz, cxw, baseY, czw, 0.65 + r * 0.4, lookLeaf(look), false, look);
                     break;
                 case Cell.Mountain: {
                     // 山上的装饰（只是画面，山体格子本来就不可走）：长草的地方有树，裸露的岩石上有大石块
@@ -675,7 +770,7 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                     const snowy = snowLine < 0;
                     if ((!snowy && hAvg > snowLine - 3) || tMax > 0 || isTrail(lx, lz)) break;
                     if (snowy) {
-                        if (r < 0.04 && slope < 1.0) {
+                        if (r < 0.014 && slope < 1.0) {
                             const fx = 0.25 + 0.5 * hash2(gx, gz, SEED + 101), fz = 0.25 + 0.5 * hash2(gx, gz, SEED + 102);
                             const py = fineY((lx + fx) * MTN_SUB, (lz + fz) * MTN_SUB);
                             treeCell(veg, gx, gz, x0 + fx * CELL, py - 0.25 - slope * 0.3, z0 + fz * CELL, 0.9,
@@ -688,7 +783,7 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                     const fx = 0.25 + 0.5 * hash2(gx, gz, SEED + 101), fz = 0.25 + 0.5 * hash2(gx, gz, SEED + 102);
                     const px = x0 + fx * CELL, pz = z0 + fz * CELL;
                     const py = fineY((lx + fx) * MTN_SUB, (lz + fz) * MTN_SUB);
-                    if (cg > 0.45 && slope < 1.3 && r < 0.12 + cg * 0.33) {
+                    if (cg > 0.45 && slope < 1.3 && r < 0.025 + cg * 0.065) {
                         // 越高越偏黄，山顶附近有整棵变红的
                         // 秋色丘陵、山谷（红叶权重高）整座山都偏秋色
                         const leaf0 = lookLeaf(look);
@@ -715,14 +810,21 @@ function* buildSteps(data: ChunkData, kindGlobal: (gx: number, gz: number) => nu
                     // 石林里：约三成格子只有碎石（露出草地，石头之间有空隙），其余尺寸差别大
                     // 零散的单块石头基本占满格子，保证看起来挡路
                     const inField = rockN >= 3;
-                    const strataZone = stoneZone(cxw, czw);
+                    const strataZone = inField || look[LP.StrataBias] > 0.2 ? stoneZone(cxw, czw) : 0;
                     if (inField && hs(1) < 0.3) {
                         if (!far) pebbles(granite, strata, gx, gz, x0, z0, baseY, bigStones, strataZone, 2);
                         break;
                     }
                     const scale = inField ? 0.5 + hs(0) * 0.55 : 0.85 + hs(0) * 0.2;
                     stoneCell(granite, strata, gx, gz, cxw, baseY, czw, jitter, scale, stoneHeightScale(cxw, czw), strataZone, far);
-                    if (!far) pebbles(granite, strata, gx, gz, x0, z0, baseY, bigStones, strataZone, 0);
+                    if (!far && !inField && strataZone === 0) {
+                        for (let j = 0; j < 2; j++) {
+                            const a = jitter * 6.28 + j * 1.1, size = j ? 0.28 : 0.47;
+                            const x = cxw + Math.cos(a) * 0.84, z = czw + Math.sin(a) * 0.84;
+                            granite.rock(x, groundY(x, z) - 0.08, z, size, size * 0.84, size * 1.27, a, GRANITE,
+                                n => hs(110 + j * 128 + n), 1, undefined, 5);
+                        }
+                    } else if (!far) pebbles(granite, strata, gx, gz, x0, z0, baseY, bigStones, strataZone, 0);
                     break;
                 }
                 case Cell.Bush:
@@ -889,10 +991,13 @@ function bushCell(v: Veg, gx: number, gz: number, x: number, y: number, z: numbe
  * 每格的明暗略有变化，成片的冰面能看出一块块的冰
  */
 function iceCell(mb: MeshBuilder, x0: number, z0: number) {
-    const y = WALK_MIN_Y - 0.03, x1 = x0 + CELL, z1 = z0 + CELL;
+    const x1 = x0 + CELL, z1 = z0 + CELL;
+    const iceY = (x: number, z: number) => waterY(x, z) + DECK_CLEARANCE - 0.03;
     const gx = Math.floor(x0 / CELL), gz = Math.floor(z0 / CELL);
     const c = shade(ICE_SHEET, 0.94 + hash2(gx, gz, SEED + 5600) * 0.08);
-    mb.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], c, [(x0 + x1) / 2, y - 10, (z0 + z1) / 2]);
+    mb.quad([x0, iceY(x0, z0), z0], [x1, iceY(x1, z0), z0],
+        [x1, iceY(x1, z1), z1], [x0, iceY(x0, z1), z1], c,
+        [(x0 + x1) / 2, iceY(x0, z0) - 10, (z0 + z1) / 2]);
 }
 
 /**
@@ -985,7 +1090,9 @@ function thicketCell(v: Veg, gx: number, gz: number, x: number, y: number, z: nu
 // ───────────────────────── 任务 5.10：灵桥、灵门、浅水岸 ─────────────────────────
 
 /** 灵桥桥面高度（米）：略高于可走高度，半透明，能看见下面的水 */
-const SPIRIT_DECK_Y = WALK_MIN_Y + 0.05;
+function spiritDeckY(x: number, z: number): number {
+    return waterY(x, z) + DECK_CLEARANCE + 0.05;
+}
 /** 灵桥桥面厚度（米） */
 const SPIRIT_DECK_THICK = 0.12;
 /** 灵桥顶点 alpha（半透明，设计 05 §4.4"半透明的残桥"） */
@@ -1013,18 +1120,21 @@ function spiritBridgeCell(mb: MeshBuilder, kindAt: (lx: number, lz: number) => n
     lx: number, lz: number, gx: number, gz: number, x0: number, z0: number, alongX: boolean) {
     const [pos, len] = spiritBridgeRun(kindAt, lx, lz, alongX);
     if (!spiritBridgeNight() && !spiritBridgeDayVisible(pos, len)) return;
-    const x1 = x0 + CELL, z1 = z0 + CELL, y = SPIRIT_DECK_Y;
+    const x1 = x0 + CELL, z1 = z0 + CELL;
+    const y00 = spiritDeckY(x0, z0), y10 = spiritDeckY(x1, z0);
+    const y11 = spiritDeckY(x1, z1), y01 = spiritDeckY(x0, z1);
     const c = shade(COLORS[Cell.SpiritBridge], 0.9 + hash2(gx, gz, SEED + 7100) * 0.15);
-    mb.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], c, [(x0 + x1) / 2, y - 10, (z0 + z1) / 2],
+    mb.quad([x0, y00, z0], [x1, y10, z0], [x1, y11, z1], [x0, y01, z1], c, [(x0 + x1) / 2, y00 - 10, (z0 + z1) / 2],
         undefined, [SPIRIT_ALPHA, SPIRIT_ALPHA, SPIRIT_ALPHA, SPIRIT_ALPHA]);
     // 侧面：只在不接灵桥的边上画一条薄边，看得出桥有厚度
-    const bot = y - SPIRIT_DECK_THICK, side = shade(c, 0.75);
+    const side = shade(c, 0.75);
     const edges: [number, number, number, number, number, number][] = [
         [0, -1, x0, z0, x1, z0], [0, 1, x0, z1, x1, z1], [-1, 0, x0, z0, x0, z1], [1, 0, x1, z0, x1, z1],
     ];
     for (const [dx, dz, ax, az, bx, bz] of edges) {
         if (kindAt(lx + dx, lz + dz) === Cell.SpiritBridge) continue;
-        mb.quad([ax, bot, az], [bx, bot, bz], [bx, y, bz], [ax, y, az], side, [ax, bot, az],
+        const ay = spiritDeckY(ax, az), by = spiritDeckY(bx, bz);
+        mb.quad([ax, ay - SPIRIT_DECK_THICK, az], [bx, by - SPIRIT_DECK_THICK, bz], [bx, by, bz], [ax, ay, az], side, [ax, ay - SPIRIT_DECK_THICK, az],
             undefined, [SPIRIT_ALPHA, SPIRIT_ALPHA, SPIRIT_ALPHA, SPIRIT_ALPHA]);
     }
 }
@@ -1183,9 +1293,9 @@ function reedCell(v: Veg, gx: number, gz: number, x: number, y: number, z: numbe
 
 /**
  * 一棵树，按格子哈希从几种造型里选一种（选法见 pickTree；force ≥ 0 时直接用这一种）：
- * 0 松树（树干 + 五层松枝裙摆，下沿由松枝贴图裁成参差的枝梢）；1 阔叶树（主干分出三根枝，四团叶簇）；
+ * 0 松树（树干 + 四层错位的分面松冠）；1 阔叶树（主干分出三根枝，四团叶簇）；
  * 2 红叶树（浅色树干分出三根枝，五团红叶）；3 棕榈（两节弯曲的树干 + 七片弧形长叶）。
- * 叶簇画在 leafcard 层、松枝画在 pine 层，树干树枝画在 bark 层（树皮贴图），棕榈的长叶和果子画在 base 层（纯顶点色）。
+ * 阔叶树与松树的实体树冠画在 base 层，树干树枝画在 bark 层（树皮贴图），棕榈的长叶和果子画在 base 层（纯顶点色）。
  * 高度 4~6 米。s 是整体缩放，leaf 是基础叶色，mountain 为 true 时不出棕榈、红叶树用传入的秋色。
  * 棕榈只出现在水边，松树按低频噪声成片分布、大小不一
  */
@@ -1196,35 +1306,61 @@ function treeCell(v: Veg, gx: number, gz: number, x: number, y: number, z: numbe
     const rot = h(1) * Math.PI * 2;
     let variant = force;
     if (variant < 0) variant = pickTree(x, z, mountain, look, h);
+    // 牧歌坪院边的两株花树使用原有树格，村口仍然可以通过。
+    if (!mountain && force < 0 && ((x === 11 && z === 37) || (x === 57 && z === 35))) { variant = 2; s = 1.11; }
     if (variant === 4) { deadTree(v, x, y, z, s, rot, h); return; }
     if (variant === 5) { willowTree(v, x, y, z, s, rot, leaf, h, rnd); return; }
-    // 松林里大树小树混在一起：松树的大小差别拉大（约 0.55~1.25 倍）
-    if (variant === 0) s *= 0.55 + h(5) * 0.7;
+    // 松林里混合高矮不同的松树
+    if (variant === 0) s *= 0.8 + h(5) * 0.72;
     // 叶子和树干乘贴图，颜色要补偿贴图的平均亮度
     const T = (c: RGB, f = 1) => shade(c, f * TEX_GAIN);
     const trunk = T(TRUNK, 0.9 + h(2) * 0.2);
+    if (!v.far && !mountain && (variant === 0 || variant === 2) && s > 0.91) {
+        for (let j = 0; j < 4; j++) {
+            const a = rot + j * 1.57;
+            v.bark.prism(x + 0.37 * s * Math.cos(a), y - 0.12, z + 0.37 * s * Math.sin(a), 0.17 * s,
+                x, y + 0.73 * s, z, 0.13 * s, shade(trunk, 1.22), 3, a);
+        }
+    }
     /** 从 (bx,by,bz) 往方位角 a 伸出一根树枝，水平伸出 out、升高 up，返回枝梢 */
     const branch = (bx: number, by: number, bz: number, a: number, out: number, up: number, r0: number, col: RGB) => {
         const ex = bx + Math.cos(a) * out * s, ey = by + up * s, ez = bz + Math.sin(a) * out * s;
         v.bark.prism(bx, by, bz, r0 * s, ex, ey, ez, r0 * 0.45 * s, col, 4, a);
         return [ex, ey, ez];
     };
-    /** 一团叶簇：中心 c，水平半径 r、竖直半径 ry */
+    // 实体冠层有朝向明确的亮面、侧面和深色底面，远处减少侧面数。
     const clump = (c: number[], r: number, ry: number, col: RGB, top: RGB, k: number) =>
-        crown(v, c[0], c[1], c[2], r * s, ry * s, r * (0.85 + h(10 + k) * 0.3) * s, col, top, rnd(k), r > 1.1 ? 12 : 9);
+        v.base.blob(c[0], c[1], c[2], r * s * 1.24, ry * s * 1.2, r * (1.05 + h(10 + k) * 0.35) * s,
+            shade(col, 0.94), top, rnd(k), v.far ? 3 : 5);
 
     if (variant === 0) {
-        // 松树：树干下面露出一截，上面五层往下垂的松枝裙摆，一层压一层、越往上越小，最上面收成尖顶。
-        // 每层的下沿由松枝贴图裁成参差的枝梢，从缝隙里能看到下一层和树干
-        v.bark.prism(x, y, z, 0.22 * s, x, y + 3.6 * s, z, 0.06 * s, trunk, 5, rot);
-        const TIERS = 5;
-        for (let k = 0; k < TIERS; k++) {
-            const t = k / (TIERS - 1);
-            const rBot = 1.5 * (1 - t * 0.7) * (0.92 + h(60 + k) * 0.16) * s;
-            const yBot = y + (0.75 + k * 0.85) * s;
-            const yTop = yBot + (1.5 - t * 0.4) * s;
-            v.pine.skirt(x, yTop, z, k === TIERS - 1 ? 0 : rBot * 0.2, yBot, rBot, T(leaf, 0.85 + t * 0.35),
-                v.far ? 5 : 8, rot + k * 0.9, k < 2 ? 2 : 1);
+        v.bark.prism(x, y, z, 0.25 * s, x, y + 3.9 * s, z, 0.07 * s, trunk, 5, rot);
+        const tiers = 4, sides = v.far ? 6 : 10;
+        if (!v.far) for (let j = 0; j < 3; j++) {
+            branch(x, y + (0.94 + j * 0.21) * s, z, rot + j * 2.1, 0.81, 0.94, 0.1, trunk);
+        }
+        for (let k = 0; k < tiers; k++) {
+            const t = k / (tiers - 1), a = rot + k * 0.88;
+            const r = (1.97 - t * 1.17) * s;
+            const base = y + (1.72 + k * 0.88) * s;
+            const tip = base + (2.22 - 0.54 * t) * s;
+            const tx = x + Math.cos(a) * 0.19 * s, tz = z + Math.sin(a) * 0.19 * s;
+            const ring = (i: number) => {
+                const angle = a + i * 2 * Math.PI / sides;
+                const len = r * ((i % 2 ? 0.61 : 0.94) + 0.22 * h(80 + k * 16 + i));
+                return [x + Math.cos(angle) * len, base + (0.35 * (i % 2) + h(210 + k * 16 + i) * 0.27) * s, z + Math.sin(angle) * len];
+            };
+            const first = ring(0);
+            let p = first;
+            for (let i = 1; i <= sides; i++) {
+                const q = i === sides ? first : ring(i);
+                const lit = (i % 2 ? 0.08 : 0.37) + 0.3 * t + h(320 + k * 16 + i) * 0.16;
+                const col = mountain || !look || look[LP.GrassG] < 0.68 ? shade(leaf, 0.7 + lit) : mix(leaf, [0.79, 0.86, 0.12], lit);
+                v.base.tri(p[0], p[1], p[2], q[0], q[1], q[2], tx, tip, tz, col, x, base + 0.2 * s, z);
+                if (!v.far) v.base.tri(p[0], p[1], p[2], q[0], q[1], q[2], x, base + 0.1 * s, z,
+                    shade(col, 0.63), x, tip, z);
+                p = q;
+            }
         }
         return;
     }
@@ -1247,12 +1383,35 @@ function treeCell(v: Veg, gx: number, gz: number, x: number, y: number, z: numbe
     }
     if (variant === 2) {
         // 红叶树：浅色的高树干在 2/3 处分成三根枝，树冠是好几团红叶，又宽又高
-        const bark = T([0.62, 0.50, 0.40], 0.92 + h(3) * 0.16);
-        const top = y + 2.2 * s;
+        const blossom = !mountain && look && look[LP.GrassG] > 0.68 && look[LP.GrassB] < 0.4;
+        const bark = T(blossom ? TRUNK : [0.62, 0.50, 0.40], 0.92 + h(3) * 0.16);
+        const top = y + (blossom ? 1.42 : 2.2) * s;
         v.bark.prism(x, y, z, 0.32 * s, x, top, z, 0.2 * s, bark, 6, rot);
         // 平地上的红叶树偏橙红，山上的直接用传进来的秋色
-        const red = mountain ? leaf : mix(LEAF_RED, LEAF_YELLOW, h(4) * 0.35);
-        const col = T(red, 0.92), light = T(mix(red, LEAF_YELLOW, 0.3), 1.05);
+        const red: RGB = blossom ? [0.98, 0.53, 0.67] : mountain ? leaf : mix(LEAF_RED, LEAF_YELLOW, h(4) * 0.35);
+        const col: RGB = blossom ? [1, 0.42, 0.61] : T(red, 0.92);
+        const light: RGB = blossom ? [1, 0.79, 0.8] : T(mix(red, LEAF_YELLOW, 0.3), 1.05);
+        if (blossom) {
+            for (let k = 0; k < 4; k++) {
+                const a = rot + k * Math.PI / 2;
+                const fork = branch(x, top - 0.22 * s, z, a, 0.84, 0.66, 0.18, bark);
+                const end = branch(fork[0], fork[1], fork[2], a + 0.23, 0.7, 0.6 + h(30 + k) * 0.54, 0.11, bark);
+                clump(end, 0.88, 0.74, col, light, k);
+                if (!v.far) {
+                    clump([end[0] + Math.cos(a) * 0.68 * s, end[1] - 0.2 * s, end[2] + Math.sin(a) * 0.68 * s],
+                        0.55, 0.56, col, light, k + 5);
+                    clump([fork[0], end[1] + 0.66 * s, fork[2]], 0.75, 0.76, red, light, k + 9);
+                    for (let j = 0; j < 3; j++) {
+                        const b = a + (j - 1) * 1.2;
+                        clump([end[0] + 0.78 * s * Math.cos(b), end[1] + (0.11 + 0.49 * h(44 + j + k * 3)) * s,
+                            end[2] + 0.78 * s * Math.sin(b)], 0.44, 0.48, red, light, 18 + j + k * 3);
+                    }
+                }
+            }
+            v.bark.prism(x, top - 0.17 * s, z, 0.2 * s, x, top + 2 * s, z, 0.09 * s, bark, 5, rot);
+            clump([x, top + 2.35 * s, z], 1.22, 1, red, light, 4);
+            return;
+        }
         for (let k = 0; k < 3; k++) {
             const tip = branch(x, top, z, rot + k * 2.1 + (h(20 + k) - 0.5) * 0.6, 1.0 + h(30 + k) * 0.3, 1.1 + h(40 + k) * 0.4, 0.15, bark);
             clump(tip, 1.05, 0.8, col, light, k);
@@ -1332,7 +1491,7 @@ function stoneCell(granite: MeshBuilder, strata: MeshBuilder, gx: number, gz: nu
         case 2: {
             const s = 0.9 + h(4) * 0.25;
             granite.rock(x + ox, y, z + oz, R * 0.92 * s, R * 0.82 * s, (1.1 + h(5) * 0.4) * s * hScale, rot, gcol, rnd(0), 1.12,
-                shade(MOSS, 0.9 + h(6) * 0.2), seg);
+                strataZone === 0 ? undefined : shade(MOSS, 0.9 + h(6) * 0.2), seg);
             break;
         }
         case 3: {
@@ -1458,9 +1617,9 @@ function drawBigStone(granite: MeshBuilder, strata: MeshBuilder, s: BigStone) {
     const rx = s.r * (0.85 + hash2(s.seed, 2, SEED + 4830) * 0.3);
     const rz = s.r * (0.85 + hash2(s.seed, 3, SEED + 4830) * 0.3);
     const bulge = s.strata ? 0.8 + hash2(s.seed, 4, SEED + 4830) * 0.25 : 1.02 + hash2(s.seed, 4, SEED + 4830) * 0.16;
-    // 14 个切面，大石头看起来圆，不会是一个大锥子；平滑着色，看不出一块块的三角面
+    // 近景主岩保留大折面，与路缘碎石使用相同的分面方式。
     mb.rock(s.x, terrainHeight(s.x, s.z) - 0.4, s.z, rx, rz, s.h, s.rot, col, rnd, bulge,
-        s.moss ? shade(MOSS, 0.9 + hash2(s.seed, 5, SEED + 4830) * 0.2) : undefined, 14, true);
+        s.moss ? shade(MOSS, 0.9 + hash2(s.seed, 5, SEED + 4830) * 0.2) : undefined, 8);
 }
 
 /** 格子角落的碎石：只在石头格子旁边出现，打破格子的轮廓 */
@@ -1483,7 +1642,7 @@ function pebbles(granite: MeshBuilder, strata: MeshBuilder, gx: number, gz: numb
 /** 砂石路面：所有格子同一个颜色（不做逐格明暗，否则会拼成棋盘格），深浅变化交给贴图 */
 const GRAVEL_COL = shade(COLORS[Cell.Road], TEX_GAIN);
 /** 桥面顶部高度 = 可走高度，角色正好站在桥面上 */
-const DECK_Y = WALK_MIN_Y;
+
 const DECK_THICK = 0.22;
 const RAIL_H = 0.95;
 
@@ -1495,17 +1654,17 @@ function buildBridgeCell(mb: MeshBuilder, plank: MeshBuilder, kindAt: (lx: numbe
     lx: number, lz: number, x0: number, z0: number, alongX: boolean, floorY: number, jitter: number) {
     const x1 = x0 + CELL, z1 = z0 + CELL;
     const cxw = x0 + CELL / 2, czw = z0 + CELL / 2;
-    const top = DECK_Y, bot = DECK_Y - DECK_THICK;
+    const deck = (x: number, z: number) => waterY(x, z) + DECK_CLEARANCE;
 
     // 桥面：一个格子 = 一张木板贴图，贴图的 u 是木板长度方向
     const deckCol = shade(COLORS[Cell.Bridge], (0.96 + jitter * 0.08) * TEX_GAIN);
     const uv = alongX
         ? [0, 0, 0, 1, 1, 1, 1, 0]    // 桥沿 x 延伸：木板沿 z 铺，u 对应 z
         : [0, 0, 1, 0, 1, 1, 0, 1];   // 桥沿 z 延伸：木板沿 x 铺，u 对应 x
-    plank.quad([x0, top, z0], [x1, top, z0], [x1, top, z1], [x0, top, z1], deckCol, [cxw, -1000, czw], uv);
+    plank.quad([x0, deck(x0, z0), z0], [x1, deck(x1, z0), z0], [x1, deck(x1, z1), z1], [x0, deck(x0, z1), z1], deckCol, [cxw, -1000, czw], uv);
 
     const sideCol = shade(COLORS[Cell.Bridge], 0.78);
-    const ref = [cxw, bot + DECK_THICK / 2, czw];
+    const ref = [cxw, deck(cxw, czw) - DECK_THICK / 2, czw];
     // 四条边：邻格方向 (dx,dz) + 边的两个端点
     const edges: [number, number, number, number, number, number][] = [
         [0, -1, x0, z0, x1, z0],
@@ -1517,7 +1676,9 @@ function buildBridgeCell(mb: MeshBuilder, plank: MeshBuilder, kindAt: (lx: numbe
         const nk = kindAt(lx + dx, lz + dz);
         if (nk === Cell.Bridge) continue;
         // 桥面侧边（与陆地相接处会埋进地形里）
-        mb.quad([ax, bot, az], [bx, bot, bz], [bx, top, bz], [ax, top, az], sideCol, ref);
+        const a = deck(ax, az), b = deck(bx, bz);
+        const top = (a + b) / 2, bot = top - DECK_THICK;
+        mb.quad([ax, a - DECK_THICK, az], [bx, b - DECK_THICK, bz], [bx, b, bz], [ax, a, az], sideCol, ref);
         if (nk !== Cell.Water) continue;
 
         // 栏杆往格子内缩一点
@@ -1555,7 +1716,7 @@ export function shallowShoreDepth(d: number, left: number, right: number, up: nu
 /**
  * 块 (cx,cz) 的水面网格（世界坐标），只覆盖有顶点低于水位的格子；没有水返回 null。
  * 顶点色 r = 水深 0~1，水面 shader 用它混合深浅颜色和岸边泡沫；
- * g = 浊水程度（沼泽的黄绿水），b = 冰面程度（北域），都是 0~1，按地貌平滑过渡。
+ * a = 跌水白沫强度，g = 浊水程度（沼泽的黄绿水），b = 冰面程度（北域），都是 0~1，按地貌平滑过渡。
  */
 export function buildWaterMesh(cx: number, cz: number): Laya.Mesh | null {
     const N = CHUNK_CELLS;
@@ -1566,7 +1727,7 @@ export function buildWaterMesh(cx: number, cz: number): Laya.Mesh | null {
     const DE = new Float32Array(W * W);
     for (let z = -1; z <= N + 1; z++)
         for (let x = -1; x <= N + 1; x++)
-            DE[(z + 1) * W + x + 1] = (WATER_Y - terrainHeight((gx0 + x) * CELL, (gz0 + z) * CELL)) / WATER_FULL_DEPTH;
+            DE[(z + 1) * W + x + 1] = (waterY((gx0 + x) * CELL, (gz0 + z) * CELL) - gridHeight(gx0 + x, gz0 + z)) / WATER_FULL_DEPTH;
     for (let z = 0; z <= N; z++)
         for (let x = 0; x <= N; x++) {
             const c = (z + 1) * W + x + 1;
@@ -1585,7 +1746,9 @@ export function buildWaterMesh(cx: number, cz: number): Laya.Mesh | null {
             // g = 沼泽浊水程度，b = 冰面程度（按地貌，水面 shader 用它们混色）
             const wx = (gx0 + x) * CELL, wz = (gz0 + z) * CELL;
             const L = biomeLook(wx, wz);
-            verts.push(wx, WATER_Y, wz, 0, 1, 0, d, L[LP.Murk], L[LP.Ice], 1);
+            const fall = Math.abs(waterY(wx, wz + CELL) - waterY(wx, wz - CELL))
+                + Math.abs(waterY(wx + CELL, wz) - waterY(wx - CELL, wz));
+            verts.push(wx, waterY(wx, wz), wz, 0, 1, 0, d, L[LP.Murk], L[LP.Ice], smoothstep(0.28, 1.2, fall));
         }
         return vmap[k];
     };

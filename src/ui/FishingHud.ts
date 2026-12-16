@@ -13,7 +13,7 @@
 import { UI_Z } from "./Layers";
 import { HintRect } from "./kit/Hint";
 import { UiAssets, paintSkin } from "./kit/Assets";
-import { FALLBACK, FISH_BAR_SKINS, TEXT_COLOR } from "./kit/Skins";
+import { paperCard, FALLBACK, FISH_BAR_SKINS, TEXT_COLOR } from "./kit/Skins";
 import { hintLayout } from "./TutorialLayout";
 
 /** 结构接口（game/world/Fishing 满足） */
@@ -40,8 +40,8 @@ export const FISH_HUD_STEPS = 100;
 export const FISH_VIBRATE_MS = 200;
 const COLOR_ZONE = "#4caf50";
 const COLOR_POINTER = "#fff3c4";
-const COLOR_PROG = "#7fd0ff";
-const COLOR_BITE = "#ffd34d";
+const COLOR_PROG = "#08766f";
+const COLOR_BITE = "#b82319";
 
 /** 显示与否：这几个状态显示（idle 不显示） */
 export function fishHudVisible(state: string): boolean {
@@ -132,8 +132,8 @@ export class FishingHud {
         r.visible = false;
         const t = this.text;
         t.fontSize = 18;
-        t.color = TEXT_COLOR.body;
-        t.stroke = 3;
+        t.color = "#482617";
+        t.stroke = 0;
         t.strokeColor = TEXT_COLOR.stroke;
         t.align = "center";
         t.mouseEnabled = false;
@@ -167,7 +167,7 @@ export class FishingHud {
         if (txt !== this.lastText) {
             this.lastText = txt;
             this.text.text = txt;
-            this.text.color = s === "bite" ? COLOR_BITE : TEXT_COLOR.body;
+            this.text.color = s === "bite" ? COLOR_BITE : "#482617";
         }
         // 拉力条只在拉线、结果显示时画
         const barOn = s === "reel" || s === "caught" || (s === "escaped" && v.endReason === "snap");
@@ -216,6 +216,8 @@ export class FishingHud {
         const p = this.opts.layout(), q = this.rect;
         q.x = p.x; q.y = p.y; q.w = p.w; q.h = p.h;
         this.root.pos(p.x, p.y);
+        this.root.graphics.clear();
+        paperCard(this.root.graphics, -6, -5, p.w + 12, p.h + 10);
         this.text.width = p.w;
         this.text.pos(0, 0);
         // 指针：一根竖线，画一次，之后只改 x（中心在 x = 0）

@@ -1,3 +1,4 @@
+import { illustration } from "../common/Illustration";
 import { DialogLine, SPEAKER_NARRATOR, SPEAKER_PLAYER } from "../../../../data/Dialogs";
 import { NPCS, portraitUrl } from "../../../../data/Npcs";
 import { isRepeat } from "../../../../core/InputMap";
@@ -15,8 +16,8 @@ import { DialogHost } from "./DialogHost";
 /**
  * DialogUI - NPC 对话（Dialog/DialogUI）：屏幕下方的对话栏，探出的圆形头像、名字牌、正文、翻页点；翻完后右侧出选项。
  *
- * - 状态 line（控制器 state = 0）：正文 760 宽，右下"空格 点击继续"。点对话栏、按空格或回车翻页；最后一句没有选项时结束对话。
- * - 状态 choice（state = 1）：正文缩到 470 宽，右侧选项（ChoiceRender，数据里的选项 + "告辞"）。点选项或按 1、2 选，Esc 告辞。
+ * - 状态 line（控制器 state = 0）：全文宽，右下"空格 点击继续"。点对话栏、按空格或回车翻页；最后一句没有选项时结束对话。
+ * - 状态 choice（state = 1）：右上方选项（ChoiceRender，数据里的选项 + "告辞"）。点选项或按 1、2 选，Esc 告辞。
  * - 自动：开着时每句按字数停一会儿自动翻页，到选项停下。回顾：正文换成这次对话里说过的最近几句，再点一次或点对话栏回去。
  *   跳过：直接翻到这段的最后一句（有选项时出选项）。
  *
@@ -26,9 +27,6 @@ export class DialogUI extends CoreUI {
     /** 状态页 */
     private static readonly PAGE_LINE = 0;
     private static readonly PAGE_CHOICE = 1;
-    /** 正文宽：翻页状态、选项状态 */
-    private static readonly BODY_W_LINE = 760;
-    private static readonly BODY_W_CHOICE = 470;
     /** 回顾时显示最近几句 */
     private static readonly REVIEW_LINES = 4;
     /** 离舞台下边、左右的距离 */
@@ -99,6 +97,26 @@ export class DialogUI extends CoreUI {
         this._hintKey = ui.getChild("hintKey");
         this._hintKeyText = ui.getChild("hintKeyText");
         this._choiceList = ui.getChild("choiceList").asList;
+        for (const name of ["body", "pager", "hint"]) {
+            const field = ui.getChild(name).asTextField;
+            field.stroke = 0;
+            field.color = DIALOG_COLOR.body;
+        }
+        this._nameSub.color = "#fff0c4";
+        for (const name of ["panel", "cornerTL", "cornerTR", "cornerBL", "cornerBR", "vline"]) {
+            ui.getChild(name).visible = false;
+        }
+        illustration(ui, "postmaster", 118, -303, 384, 380);
+        illustration(ui, "dialogue", 0, 65, 1000, 215, 1);
+        this._choiceList.setXY(660, -130);
+        this._choiceList.setSize(290, 160);
+        this._body.setXY(64, 112);
+        this._body.width = 875;
+        this._body.fontSize = 21;
+        ui.getChild("pager").x = 67;
+        ui.getChild("namebar").x = 64;
+        this._nameText.x = 91;
+        this._nameSub.x = 180;
         this._body.ubbEnabled = true;
         this._pager.ubbEnabled = true;
 
@@ -138,7 +156,7 @@ export class DialogUI extends CoreUI {
         }
         const W = Laya.stage.width;
         const H = Laya.stage.height;
-        const s = Math.min(1, (W - DialogUI.MARGIN_SIDE * 2) / v.width);
+        const s = Math.min(H / 612, (W - DialogUI.MARGIN_SIDE * 2) / v.width);
         v.setScale(s, s);
         v.setXY(Math.round((W - v.width * s) / 2), Math.round(H - DialogUI.MARGIN_BOTTOM * s - v.height * s));
     }
@@ -180,11 +198,21 @@ export class DialogUI extends CoreUI {
         this._nameText.text = npc ? npc.name : "";
         this._nameSub.text = speakerSub(npc);
         this._badgeText.text = badgeChar(npc);
-        this._portrait.url = npc ? portraitUrl(npc) : null;
+        const ui = this._displayObject;
+        const illustrated = npc?.id === "postmaster";
+        ui.getChild("postmaster").visible = illustrated;
+        for (const name of ["portrait", "portraitBg", "portraitRing", "badge", "badgeText"]) {
+            ui.getChild(name).visible = !!npc && !illustrated;
+        }
+        for (const name of ["portrait", "portraitBg", "portraitRing"]) {
+            ui.getChild(name).y = name === "portraitRing" ? -115 : -107;
+        }
+        ui.getChild("badge").setXY(36, 8);
+        this._badgeText.setXY(45, 17);
+        this._portrait.url = npc && !illustrated ? portraitUrl(npc) : null;
 
         const choosing = d.atEnd && !this._review && d.choices.length > 0;
         this._state.selectedIndex = choosing ? DialogUI.PAGE_CHOICE : DialogUI.PAGE_LINE;
-        this._body.width = choosing ? DialogUI.BODY_W_CHOICE : DialogUI.BODY_W_LINE;
         this._chipAuto.selected = this._auto;
         this._chipReview.selected = this._review;
         this._chipSkip.visible = d.hasNext && !this._review;

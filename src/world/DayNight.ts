@@ -178,6 +178,7 @@ export class DayNight {
     private last: DayPhase | null = null;
 
     private sun: Laya.DirectionLightCom | null = null;
+    private shadowTier = "";
     private sunNode: Laya.Sprite3D | null = null;
     /** 场景原有光色（attachSun 时记下） */
     private sunBase = { r: 1, g: 1, b: 1 };
@@ -206,6 +207,7 @@ export class DayNight {
     attachSun(node: Laya.Sprite3D, light: Laya.DirectionLightCom) {
         this.sunNode = node;
         this.sun = light;
+        this.shadowTier = "";
         const c = light.color;
         this.sunBase = { r: c.r, g: c.g, b: c.b };
         this.euler = new Laya.Vector3();
@@ -231,6 +233,15 @@ export class DayNight {
 
         // 平行光
         if (this.sun && this.sunNode && this.euler) {
+            // 只在换档时调整阴影贴图，避免每帧重建。
+            const tier = quality.tier;
+            if (this.shadowTier !== tier && Laya.ShadowMode) {
+                this.shadowTier = tier;
+                this.sun.shadowDistance = tier === "high" ? 66 : 42;
+                this.sun.shadowResolution = tier === "high" ? 2048 : 1024;
+                this.sun.shadowStrength = 0.72;
+                this.sun.shadowMode = tier === "low" ? Laya.ShadowMode.None : Laya.ShadowMode.SoftLow;
+            }
             const st = sunStateAt(hour, this.sunBase, this.sunState), base = this.sunBase;
             const r = base.r * st.r, g = base.g * st.g, b = base.b * st.b;
             this.sun.color.setValue(r > 1 ? 1 : r, g > 1 ? 1 : g, b > 1 ? 1 : b, 1);

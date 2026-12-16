@@ -8,7 +8,7 @@
  */
 import { UI_Z } from "./Layers";
 import { HintRect } from "./kit/Hint";
-import { FALLBACK, TEXT_COLOR } from "./kit/Skins";
+import { paperCard, FALLBACK, TEXT_COLOR } from "./kit/Skins";
 import { hintLayout } from "./TutorialLayout";
 import { TAME_DIR_TEXT, TAME_MAX_SLIPS, TameDir, TameMiss } from "../data/Mounts";
 
@@ -28,7 +28,7 @@ const GAP = 4;
 export const TAME_HUD_H = TAME_TEXT_H + GAP + TAME_BAR_H;
 export const TAME_HUD_STEPS = 100;
 const COLOR_FILL = "#ffb74d";
-const COLOR_MISS = "#ff6b5b";
+const COLOR_MISS = "#b82319";
 
 /** 那一行文字（纯函数）。touch：手机说"摇杆一直推"，电脑说"长按" */
 export function tamingHudText(v: TamingView, touch: boolean): string {
@@ -76,8 +76,8 @@ export class TamingHud {
         const t = this.text;
         t.fontSize = 18;
         t.bold = true;
-        t.color = TEXT_COLOR.title;
-        t.stroke = 3;
+        t.color = "#482617";
+        t.stroke = 0;
         t.strokeColor = TEXT_COLOR.stroke;
         t.align = "center";
         t.mouseEnabled = false;
@@ -103,7 +103,7 @@ export class TamingHud {
         const miss = this.view.miss !== null;
         const st = tamingStep(this.view.progress);
         if (st === this.shownStep && miss === this.shownMiss) return;
-        if (miss !== this.shownMiss) this.text.color = miss ? COLOR_MISS : TEXT_COLOR.title;
+        if (miss !== this.shownMiss) this.text.color = miss ? COLOR_MISS : "#482617";
         this.shownStep = st;
         this.shownMiss = miss;
         const g = this.fill.graphics;
@@ -121,6 +121,8 @@ export class TamingHud {
         const p = this.layout(), q = this.rect;
         q.x = p.x; q.y = p.y; q.w = p.w; q.h = p.h;
         this.root.pos(p.x, p.y);
+        this.root.graphics.clear();
+        paperCard(this.root.graphics, -6, -5, p.w + 12, p.h + 10);
         this.text.width = p.w;
         this.text.height = TAME_TEXT_H;
         this.text.pos(0, 0);

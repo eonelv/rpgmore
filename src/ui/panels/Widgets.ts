@@ -151,8 +151,15 @@ export class Button {
     onClick: () => void = () => { };
     private readonly text = new Laya.Text();
     private _enabled = true;
+    private pressed = false;
     private w = 0;
     private h = 0;
+
+    private press(down: boolean) {
+        this.pressed = down && this._enabled;
+        this.text.y = this.pressed ? 2 : 0;
+        this.paint();
+    }
 
     constructor(private readonly assets: UiAssets, label: string, w: number, h: number) {
         this.view.mouseEnabled = true;
@@ -167,6 +174,9 @@ export class Button {
         t.text = label;
         this.view.addChild(t);
         this.view.on(Laya.Event.CLICK, this, () => { if (this._enabled && this.view.visible) this.onClick(); });
+        this.view.on(Laya.Event.MOUSE_DOWN, this, () => this.press(true));
+        this.view.on(Laya.Event.MOUSE_UP, this, () => this.press(false));
+        this.view.on(Laya.Event.MOUSE_OUT, this, () => this.press(false));
         this.resize(w, h);
     }
 
@@ -176,7 +186,7 @@ export class Button {
     set enabled(v: boolean) {
         if (v === this._enabled) return;
         this._enabled = v;
-        this.paint();
+        this.press(false);
     }
 
     resize(w: number, h: number) {
@@ -190,7 +200,7 @@ export class Button {
     paint() {
         const g = this.view.graphics;
         g.clear();
-        paintSkin(g, this.assets, this._enabled ? "btn_normal" : "btn_disabled", 0, 0, this.w, this.h,
+        paintSkin(g, this.assets, !this._enabled ? "btn_disabled" : this.pressed ? "btn_pressed" : "btn_normal", 0, 0, this.w, this.h,
             this._enabled ? FALLBACK.button : FALLBACK.tab, FALLBACK.panelLine);
         this.text.color = this._enabled ? TEXT_COLOR.body : TEXT_COLOR.dim;
     }

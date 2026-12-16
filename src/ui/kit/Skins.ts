@@ -123,29 +123,29 @@ export function preloadUrls(): string[] {
 }
 
 /**
- * 加载失败时代替皮肤的纯色（深石青灰底，设计 22 §2.1、需求单 §1："UI 框架以深石青灰为底、浅金/米白描边"）。
+ * 加载失败时代替皮肤的纯色（皮革和黄铜）。
  * 只在图片没加载到时使用，所以不追求和素材一样
  */
 export const FALLBACK = {
     /** 面板底色 */
-    panel: "#2b3540",
+    panel: "#783b24",
     /** 面板描边 */
-    panelLine: "#c8b27a",
+    panelLine: "#ca8b45",
     /** 标题栏 */
-    title: "#4a3424",
+    title: "#783b24",
     /** 格子底色 */
-    slot: "#1c232b",
+    slot: "#40251f",
     /** 格子描边 */
-    slotLine: "#5a6672",
+    slotLine: "#ac693a",
     /** 页签（未选中 / 选中） */
-    tab: "#323c48",
-    tabSelected: "#2f7f8c",
+    tab: "#86421f",
+    tabSelected: "#08766f",
     /** 关闭按钮 */
     close: "#8a2c2c",
     /** 提示卡片底色 */
-    tooltip: "#141a24",
+    tooltip: "#40251f",
     /** 按钮 */
-    button: "#2f7f8c",
+    button: "#08766f",
 } as const;
 
 /** 面板文字颜色（米白和浅金，设计 22 §2.1 避免纯白） */
@@ -153,9 +153,21 @@ export const TEXT_COLOR = {
     /** 正文 */
     body: "#ece6d6",
     /** 标题 */
-    title: "#f4e2b0",
+    title: "#fff0c4",
     /** 描边 */
-    stroke: "#1a1410",
+    stroke: "#34180f",
     /** 次要文字（数量角标等） */
-    dim: "#c9c2b0",
+    dim: "#e1c7a5",
 } as const;
+
+/** Laya 动态行与读条共用的纸底，边界和文字分别排版。 */
+export function paperCard(g: Laya.Graphics, x: number, y: number, w: number, h: number) {
+    if (w < 6 || h < 6) return;
+    if (typeof g.loadImage === "function") {
+        g.loadImage("resources/ui/journey/dialogue.png", x - 5, y - 4, w + 10, h + 8);
+        return;
+    }
+    g.drawRect(x, y, w, h, "#86421f", "#40251f", 1);
+    g.drawRect(x + 2, y + 2, w - 4, h - 4, "#ffe2b1", "#ca8b45", 1);
+    g.drawRect(x + 3, y + 3, w - 6, 1, "#fff0c4");
+}

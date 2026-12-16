@@ -1,3 +1,15 @@
+import { SkillPanelHost } from "../../src/eone/game/module/skill/SkillPanelHost";
+import { TalentHost } from "../../src/eone/game/module/talent/TalentHost";
+import { MountHost } from "../../src/eone/game/module/mount/MountHost";
+import { Talents } from "../../src/game/combat/Talents";
+import { Crafting } from "../../src/game/items/Crafting";
+import { Wallet } from "../../src/game/items/Wallet";
+import { Home } from "../../src/game/home/Home";
+import { HomePanel } from "../../src/ui/panels/HomePanel";
+import { CraftPanel } from "../../src/ui/panels/CraftPanel";
+import { HelpPanel } from "../../src/ui/HelpPanel";
+import { UiAssets } from "../../src/ui/kit/Assets";
+import { MessageLog } from "../../src/ui/kit/MessageLog";
 // FGUI 界面的独立预览：真引擎 + 已发布的 .fui + 测试数据，不跑 3D 游戏。只用于开发时截图验证。
 import { UIMgr } from "../../src/eone/core/ui/UIMgr";
 import { LogicMgr } from "../../src/eone/framework/logic/LogicMgr";
@@ -35,15 +47,15 @@ const items: ItemInstance[] = [
     mk({ templateId: "bow_longwind", quality: "blue", level: 5 }), mk({ templateId: "trinket_ring", slot: "ring", mainOption: "critRate", quality: "green", level: 3 }),
     mk({ templateId: "armor_leather", slot: "armor", mainOption: "hpDef", quality: "white", level: 1 }),
 ];
-raw.items = raw.items.concat(items);
+raw.items = q.has("empty") ? [] : raw.items.concat(items);
 raw.nextUid = uid;
-raw.mats = { oak: 24, plantain: 7, copper: 12, wolfHide: 9, windbell: 2, maple: 999 };
+raw.mats = q.has("empty") ? {} : { oak: 24, plantain: 7, copper: 12, wolfHide: 9, windbell: 2, maple: 999 };
 inv.deserialize(raw);
 inv.equip(items[2].uid);
 const level = 5;
 const owned = new Set(["wind", "fire"]);
 PanelHost.deps = {
-    inv: inv as any, gold: { gold: 3480 }, level: () => level, touch: false,
+    inv: inv as any, gold: { gold: q.has("empty") ? 0 : 3480 }, level: () => level, touch: false,
     rules: { mainStat: it => itemMainStat(it as ItemInstance), affixValue: a => affixEffectiveValue(a), stats: eq => recalc(level, eq as ItemInstance[]) },
     stats: () => recalc(level, inv.equippedItems() as ItemInstance[]),
     abilities: { entries: ABILITIES.map(a => ({ id: a.id, name: a.name, obtained: owned.has(a.id), where: a.where })) },
@@ -75,8 +87,49 @@ UIMgr.ins.initLoadingUI();
 LogicMgr.ins.init();
 (window as any).UIMgr = UIMgr; (window as any).FunID = FunID; (window as any).inv = inv;
 const open = q.get("ui") || "bag";
-const funOf = (o: string) => o === "char" ? FunID.CHARACTER : o === "hud" ? FunID.MAIN_HUD : o === "dialog" ? FunID.DIALOG : FunID.BAG;
-if (open === "dialog") {
+const slots: (string | null)[] = ["scatter", "backleap", null];
+SkillPanelHost.deps = {
+    skills: {
+        slotCount: slots.length, bar: { skill: i => slots[i] }, slotUnlocked: i => i < 2,
+        slotUnlockLevel: i => [1, 5, 10][i], cooldownLeft: () => 0, learned: () => true,
+        equip: (i,id) => { slots[i] = id; return "ok"; }, unequip: i => { slots[i] = null; return "ok"; },
+    }, level: () => level, inCombat: () => false,
+};
+TalentHost.deps = {
+    talents: new Talents({ level: 20, realm: 1 }, () => true),
+    level: () => 20, realm: () => 1, atCampfire: () => true,
+};
+MountHost.deps = {
+    mount: { ownedIds: ["horse"], current: "horse", riding: false, has: id => id === "horse",
+        coatOf: id => id === "horse" ? 0 : -1, select: id => id === "horse" ? "same" : "notOwned" },
+    stableLevel: () => 1,
+};
+const funOf = (o: string) => o === "skill" ? FunID.SKILL : o === "talent" ? FunID.TALENT :
+    o === "mount" ? FunID.MOUNT : o === "char" ? FunID.CHARACTER : o === "hud" ? FunID.MAIN_HUD : o === "dialog" ? FunID.DIALOG : FunID.BAG;
+const native = ["help", "home", "craft"].includes(open);
+if (native) {
+    const assets = new UiAssets();
+    await assets.preload();
+    const wallet = new Wallet();
+    wallet.deserialize({ gold: 3480 });
+    if (open === "help") {
+        const help = new HelpPanel({ assets, touch: hudTouch, log: new MessageLog(), now: () => 0,
+            advice: () => [{text: "驱赶狼群"}], adviceRevision: () => 1 });
+        help.open();
+        help.panel.selectTab(Number(q.get("tab")));
+    } else if (open === "home") {
+        const home = new Home({ bag: inv, wallet, pos: { x: 0, z: 0 }, noEvents: true, clock: { skipToNext: () => 0 },
+            parseItem: () => null, inCombat: () => false });
+        home.open();
+        new HomePanel({ assets, home, bag: inv, gold: wallet, cook: () => {} }).openFor(
+            q.get("tab") === "1" ? "campfire" : q.get("tab") === "2" ? "storage" : null);
+    } else {
+        const craft = new Crafting({bag: inv, wallet, stationLevel: () => 1, playerLevel: () => level, seed: 123});
+        craft.deserialize(undefined);
+        new CraftPanel({ assets, craft, gold: wallet }).openFor("workshop");
+    }
+    document.title = "ready";
+} else if (open === "dialog") {
     // ?ui=dialog&npc=postmaster&line=1（翻到第几句；超过最后一句就停在最后，有选项时出选项）&seen=1（追问算看过）&taken=quest.main1.accept（这些动作的任务已接）
     const host = new DialogHost({ dialogs: DIALOGS, touch: q.get("touch") === "1", seen: () => q.get("seen") === "1",
         offered: a => (q.get("taken") || "").split(",").indexOf(a) < 0 });
@@ -89,16 +142,18 @@ if (open === "dialog") {
 }
 const tab = +(q.get("tab") || 0);
 const sel = q.get("sel");
-const hook = setInterval(() => {
-    const ui: any = UIMgr.ins.getUI(funOf(open));
-    const v = ui && ui.isOpenning() ? ui.displayObject : null;
-    if (!v) return;
-    clearInterval(hook);
-    if (v && v.getController("tab")) v.getController("tab").selectedIndex = tab;
-    if (v && sel != null && open === "bag") { const list = v.getChild("itemList"); const r = list.getChildAt(+sel); r && ui.onItemClick(r); }
-    if (v && sel != null && open === "char") { const r = v.getChild(sel); r && ui.onSlotClick({ currentTarget: r.displayObject }); }
-    if (v && q.get("hover") != null && open === "bag") ui.showTip(+q.get("hover")!);
-    if (open === "dialog") ui.refresh();
-    (window as any).__ready = true;
-    document.title = "ready";
-}, 50);
+if (!native) {
+    const hook = setInterval(() => {
+        const ui: any = UIMgr.ins.getUI(funOf(open));
+        const v = ui && ui.isOpenning() ? ui.displayObject : null;
+        if (!v) return;
+        clearInterval(hook);
+        if (v && v.getController("tab")) v.getController("tab").selectedIndex = tab;
+        if (v && sel != null && open === "bag") { const list = v.getChild("itemList"); const r = list.getChildAt(+sel); r && ui.onItemClick(r); }
+        if (v && sel != null && open === "char") { const r = v.getChild(sel); r && ui.onSlotClick({ currentTarget: r.displayObject }); }
+        if (v && q.get("hover") != null && open === "bag") ui.showTip(+q.get("hover")!);
+        if (open === "dialog") ui.refresh();
+        (window as any).__ready = true;
+        document.title = "ready";
+    }, 50);
+}

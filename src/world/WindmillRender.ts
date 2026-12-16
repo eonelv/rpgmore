@@ -1,6 +1,6 @@
 /**
  * 风车顶宝箱的画面（game/explore/Windmill 的表现，模型全部由 MeshBuilder 程序生成）：
- * - 木塔：往上收的四棱台 + 塔顶的屋顶，正南面（-z）挂 4 片扇叶，风箭射中后一直转
+ * - 白墙磨坊：往上收的四棱台 + 塔顶的屋顶，正南面（-z）挂 4 片扇叶，风箭射中后一直转
  * - 吊臂：从塔顶向东伸出，末端垂一根绳子，吊着篮子和篮子里的宝箱
  * - 吊篮的高度跟着 lowered01（0 = 挂在高处，1 = 落地）；宝箱打开后换成掀开盖子的模型
  *
@@ -8,6 +8,7 @@
  */
 import type { RGB } from "../core/Types";
 import { WINDMILL_ARM, WINDMILL_BASKET_HIGH } from "../data/Explore";
+import { drawSail, tiledRoof } from "./FarmRender";
 import { MeshBuilder } from "./MeshBuilder";
 import { groundY } from "./WorldGen";
 
@@ -30,15 +31,21 @@ const BLADE_LEN = 3.4, SPIN_SPEED = 90;
 const BASKET_H = 0.5;
 
 const WOOD: RGB = [0.5, 0.34, 0.2], WOOD_DARK: RGB = [0.38, 0.25, 0.15], WOOD_TOP: RGB = [0.6, 0.42, 0.26];
-const ROOF: RGB = [0.62, 0.22, 0.18], ROOF_TOP: RGB = [0.72, 0.3, 0.24];
-const SAIL: RGB = [0.92, 0.88, 0.78];
 const ROPE: RGB = [0.75, 0.66, 0.45];
 const CHEST: RGB = [0.3, 0.45, 0.85], CHEST_LID: RGB = [0.36, 0.52, 0.92], GOLD: RGB = [0.95, 0.78, 0.3];
 
 function towerMesh(): Laya.Mesh {
     const mb = new MeshBuilder();
-    mb.prism(0, 0, 0, 1.5, 0, TOWER_H, 0, 0.9, WOOD, 4, Math.PI / 4);
-    mb.cone(0, TOWER_H, 0, 1.4, 1.6, ROOF, 4, Math.PI / 4);
+    mb.prism(0, 0, 0, 1.5, 0, TOWER_H, 0, 0.9, [1, 0.9, 0.74], 4, Math.PI / 4);
+    tiledRoof(mb, 0, TOWER_H + 1.12, 0, 1.04, 1.16, 0.99, false);
+    for (const d of [-1, 1]) {
+        const z = d * 0.64;
+        mb.tri(-0.98, TOWER_H, z, 0.98, TOWER_H, z, 0, TOWER_H + 1.12, z, WOOD, 0, 6, 0);
+        mb.box(0, TOWER_H - 0.25, z, 1.75, 0.22, 0.36, WOOD, WOOD_TOP);
+        mb.box(0, 4, d * 0.81, 0.45, 0.86, 0.15, WOOD);
+        mb.box(0, 4.1, d * 0.84, 0.3, 0.66, 0.16, [0.15, 0.22, 0.25]);
+    }
+    mb.box(0, 0, -1.03, 0.88, 2.1, 0.2, WOOD);
     mb.box(0, HUB_Y - 0.3, -0.9, 0.5, 0.6, 0.5, WOOD_DARK, WOOD_TOP);   // 扇叶的轴座
     // 吊臂：从塔中心伸到东边吊篮的正上方（多伸出 0.2 米）
     mb.box((WINDMILL_ARM + 0.2) / 2, ARM_Y - 0.15, 0, WINDMILL_ARM + 0.2, 0.25, 0.25, WOOD_DARK, WOOD_TOP);
@@ -48,8 +55,7 @@ function towerMesh(): Laya.Mesh {
 /** 一片扇叶：从轴心往上，原点在轴心（转动时绕 z 轴） */
 function bladeMesh(): Laya.Mesh {
     const mb = new MeshBuilder();
-    mb.box(0, 0.2, 0, 0.14, BLADE_LEN, 0.1, WOOD_DARK);
-    mb.box(0.28, 0.8, 0.02, 0.5, BLADE_LEN - 0.8, 0.04, SAIL);
+    drawSail(mb, 0, 0, 0, Math.PI / 2, BLADE_LEN, false);
     return mb.build()[0];
 }
 
@@ -152,6 +158,7 @@ export class WindmillRender {
         const s = new Laya.MeshSprite3D(m);
         s.meshRenderer.sharedMaterial = this.mat;
         s.meshRenderer.castShadow = shadow;
+        s.meshRenderer.receiveShadow = true;
         return s;
     }
 

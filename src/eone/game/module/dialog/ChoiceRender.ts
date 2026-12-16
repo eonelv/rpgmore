@@ -1,4 +1,4 @@
-import { ChoiceRow, DIALOG_COLOR } from "../../../../ui/panels/DialogData";
+import { ChoiceRow } from "../../../../ui/panels/DialogData";
 import { RenderBase } from "../../RenderBase";
 import { RenderData } from "../../RenderData";
 
@@ -39,9 +39,9 @@ export class ChoiceRender extends RenderBase {
         }
         this._kind.selectedIndex = ChoiceRender.KIND_PAGE[d.kind];
         this._titleText.text = d.text;
-        this._titleText.color = d.seen ? DIALOG_COLOR.mute : d.kind === "bye" ? DIALOG_COLOR.dim : DIALOG_COLOR.body;
+        this._titleText.color = d.seen ? "#dfc5a2" : "#fff0c4";
         this._tag.text = d.tag;
-        this._tag.color = d.seen ? DIALOG_COLOR.mute : d.kind === "talk" ? DIALOG_COLOR.jade : DIALOG_COLOR.gold;
+        this._tag.color = d.seen ? "#dfc5a2" : d.kind === "talk" ? "#94f9d6" : "#ffe09a";
         this._tagQuest.visible = !!d.tag;
         this._tagTalk.visible = !!d.tag;
         this._key.text = d.key;

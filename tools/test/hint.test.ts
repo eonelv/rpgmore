@@ -341,7 +341,7 @@ test("CameraRig 开场镜头：3 秒拉回跟随位置，期间返回 true；跳
     for (let i = 0; i < 12; i++) rig.updateIntro(F, p);
     assert.equal(rig.introActive, false);
     assert.equal(rig.updateIntro(F, p), false);
-    const f = followPoint(35, 53, 26, 0, Math.atan2(0.85, 0.75), groundY, { x: 0, y: 0, z: 0 });
+    const f = followPoint(35, 53, 12, 0, 22 * Math.PI / 180, groundY, { x: 0, y: 0, z: 0 });
     near(tr.position.x, f.x, 1e-6); near(tr.position.y, f.y, 1e-6); near(tr.position.z, f.z, 1e-6);
     near(tr.look.y, groundY(35, 53) + 1, 1e-6, "最后看着角色");
     rig.update(F, p);
@@ -360,6 +360,6 @@ test("CameraRig 开场镜头：角色在放的时候走动，终点跟着角色"
     const p = { x: 35, z: 53 };
     rig.startIntro(3, { x: 35, y: 200, z: 100 }, { x: 240, y: 69, z: -1276 });
     for (let i = 0; i < 180; i++) { p.x += 0.05; rig.updateIntro(F, p); }
-    const f = followPoint(p.x, p.z, 26, 0, Math.atan2(0.85, 0.75), groundY, { x: 0, y: 0, z: 0 });
+    const f = followPoint(p.x, p.z, 12, 0, 22 * Math.PI / 180, groundY, { x: 0, y: 0, z: 0 });
     near(tr.position.x, f.x, 1e-6);
 });

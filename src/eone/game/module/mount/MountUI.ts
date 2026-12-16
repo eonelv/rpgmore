@@ -1,3 +1,4 @@
+import { bindFrame } from "../common/Illustration";
 import { CoreUI, UILayer, UIType } from "../../../core/ui/CoreUI";
 import { RenderData } from "../../RenderData";
 import { PanelHost } from "../common/PanelHost";
@@ -49,6 +50,7 @@ export class MountUI extends CoreUI {
         this._relationTypeX = fgui.RelationType.Center_Center;
         this._relationTypeY = fgui.RelationType.Middle_Middle;
         const ui = this._displayObject;
+        bindFrame(ui);
         this._stableInfo = ui.getChild("stableInfo").asTextField;
         this._mountList = ui.getChild("mountList").asList;
         this._status = ui.getChild("status").asTextField;

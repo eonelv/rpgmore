@@ -30,14 +30,14 @@ export interface ChoiceRow {
 
 /** 颜色（和设计稿 design/README 配色一致） */
 export const DIALOG_COLOR = {
-    body: "#ece4d0",
-    dim: "#a59f8e",
-    mute: "#6f7a80",
-    jade: "#5fc0b2",
-    gold: "#e8b54a",
-    dotOn: "#f1e2b4",
-    dotRead: "#8c7a52",
-    dotOff: "#4a4434",
+    body: "#482617",
+    dim: "#794728",
+    mute: "#704629",
+    jade: "#07635d",
+    gold: "#874010",
+    dotOn: "#08766f",
+    dotRead: "#9a6036",
+    dotOff: "#bb895d",
 } as const;
 
 export const BYE_TEXT = "告辞";

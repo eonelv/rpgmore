@@ -38,8 +38,8 @@ export const CONTENT_PAD = 20;
 const MASK_COLOR = "#000000";
 const MASK_ALPHA = 0.45;
 /** 标题、页签文字的字号（像素） */
-const TITLE_FONT = 22;
-const TAB_FONT = 16;
+const TITLE_FONT = 28;
+const TAB_FONT = 19;
 
 /** 面板的矩形（舞台坐标，像素） */
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -138,6 +138,7 @@ export class Panel {
     private readonly mask = new Laya.Sprite();
     private readonly body = new Laya.Sprite();
     private readonly bg = new Laya.Sprite();
+    private readonly balance = new Laya.Text();
     private readonly titleText = new Laya.Text();
     private readonly closeBtn = new Laya.Sprite();
     private readonly tabs: Tab[] = [];
@@ -174,6 +175,12 @@ export class Panel {
         t.valign = "middle";
         t.mouseEnabled = false;
         this.body.addChild(t);
+        this.balance.align = "center";
+        this.balance.valign = "middle";
+        this.balance.color = TEXT_COLOR.title;
+        this.balance.bold = true;
+        this.balance.mouseEnabled = false;
+        this.body.addChild(this.balance);
         (opts.tabs || []).forEach((label, i) => {
             const view = new Laya.Sprite();
             view.mouseEnabled = true;
@@ -200,16 +207,30 @@ export class Panel {
         this.offAssets = assets.onChange(() => { if (this._open) this.paint(); });
     }
 
+    set gold(value: number) { this.balance.text = String(Math.floor(value)); }
+
+    private get guide() { return this.key === "help"; }
+    private get satchel() { return this.key === "craft" || this.key === "home"; }
+
+    private inner(r: Rect): Rect {
+        if (this.guide || this.satchel) {
+            const x = Math.round(r.w * (this.guide ? .077 : .11));
+            const y = Math.round(r.h * (this.guide ? .18 : .28));
+            return { x, y, w: r.w - 2 * x, h: Math.round(r.h * (this.guide ? .72 : .58)) };
+        }
+        return contentRect(r.w, r.h, this.tabs.length > 0);
+    }
+
     get isOpen(): boolean { return this._open; }
     /** 当前页签（从 0 开始；没有页签时为 0） */
     get tab(): number { return this._tab; }
     /** 内容区的宽高（像素） */
-    get contentWidth(): number { return contentRect(this.rect.w, this.rect.h, this.tabs.length > 0).w; }
-    get contentHeight(): number { return contentRect(this.rect.w, this.rect.h, this.tabs.length > 0).h; }
+    get contentWidth(): number { return this.inner(this.rect).w; }
+    get contentHeight(): number { return this.inner(this.rect).h; }
 
     /** 内容区左上角的舞台坐标（像素；2.7b 的 tooltip 按它把舞台范围换算到内容区坐标） */
-    get contentX(): number { return this.rect.x + contentRect(this.rect.w, this.rect.h, this.tabs.length > 0).x; }
-    get contentY(): number { return this.rect.y + contentRect(this.rect.w, this.rect.h, this.tabs.length > 0).y; }
+    get contentX(): number { return this.rect.x + this.inner(this.rect).x; }
+    get contentY(): number { return this.rect.y + this.inner(this.rect).y; }
 
     set title(v: string) { this.titleText.text = v; }
 
@@ -242,7 +263,7 @@ export class Panel {
     selectTab(i: number) {
         if (i < 0 || i >= this.tabs.length || i === this._tab) return;
         this._tab = i;
-        this.paintTabs();
+        this.paint();
         this.onTab(i);
     }
 
@@ -271,7 +292,26 @@ export class Panel {
             t.view.size(tw, TAB_H);
             t.text.size(tw, TAB_H);
         });
-        const c = contentRect(r.w, r.h, this.tabs.length > 0);
+        if (this.guide || this.satchel) {
+            const sx = r.w / 835, sy = r.h / 471;
+            this.titleText.pos((this.guide ? 108 : 88) * sx, 14 * sy);
+            this.titleText.size(100 * sx, 48 * sy);
+            this.titleText.fontSize = Math.min(34, Math.round(34 * sx));
+            this.balance.pos(627 * sx, 37 * sy);
+            this.balance.size(82 * sx, 33 * sy);
+            this.balance.fontSize = Math.min(22, Math.round(18 * sx));
+            this.closeBtn.pos((this.guide ? 790 : 773) * sx - CLOSE_SIZE / 2, (this.guide ? 37 : 51) * sy - CLOSE_SIZE / 2);
+            const width = (this.guide ? 132 : 114) * sx;
+            const height = Math.max(26, 39 * sy);
+            this.tabs.forEach((t, i) => {
+                t.view.pos((this.guide ? 240 : 120) * sx + i * width, (this.guide ? 33 : 74) * sy);
+                t.view.size(width, height);
+                t.text.size(width, height);
+                t.text.fontSize = Math.min(21, Math.floor(width / (t.text.text.length + .5)));
+                t.text.bold = true;
+            });
+        }
+        const c = this.inner(r);
         this.content.pos(c.x, c.y);
         this.content.size(c.w, c.h);
         this.paint();
@@ -287,11 +327,30 @@ export class Panel {
         this.mask.alpha = MASK_ALPHA;
         const g = this.bg.graphics;
         g.clear();
-        paintSkin(g, this.assets, "panel_large", 0, 0, r.w, r.h, FALLBACK.panel, FALLBACK.panelLine);
-        paintSkin(g, this.assets, "title_bar", 0, 0, r.w, TITLE_H, FALLBACK.title, FALLBACK.panelLine);
+        const file = this.guide ? "guide" : this.satchel ? "satchel" : "";
+        const url = "resources/ui/journey/" + file + ".png";
+        const bg = file && this.assets.get(url);
+        if (bg) {
+            g.drawTexture(bg, 0, 0, r.w, r.h);
+            if (this.guide && this.tab !== 2 && r.w >= 680) {
+                const road = "resources/ui/journey/road.png";
+                const art = this.assets.get(road);
+                if (art) g.drawTexture(art, .545 * r.w, .2 * r.h, .38 * r.w, .61 * r.h);
+                else this.assets.ensure(road);
+            }
+        } else {
+            if (file) this.assets.ensure(url);
+            paintSkin(g, this.assets, "panel_large", 0, 0, r.w, r.h, FALLBACK.panel, FALLBACK.panelLine);
+            if (!file) paintSkin(g, this.assets, "title_bar", 0, 0, r.w, TITLE_H, FALLBACK.title, FALLBACK.panelLine);
+            else {
+                const c = this.inner(r);
+                g.drawRect(c.x - 8, c.y - 5, c.w + 16, c.h + 10, "#ffe2b1");
+            }
+        }
         const cg = this.closeBtn.graphics;
         cg.clear();
-        if (this.assets.skin("btn_close")) paintSkin(cg, this.assets, "btn_close", 0, 0, CLOSE_SIZE, CLOSE_SIZE);
+        if (bg) this.closeBtn.hitArea = new Laya.Rectangle(0, 0, CLOSE_SIZE, CLOSE_SIZE);
+        else if (this.assets.skin("btn_close")) paintSkin(cg, this.assets, "btn_close", 0, 0, CLOSE_SIZE, CLOSE_SIZE);
         else {
             // 退路：暗红方块 + 白色叉
             const s = CLOSE_SIZE, p = s * 0.3;

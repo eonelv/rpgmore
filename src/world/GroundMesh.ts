@@ -81,7 +81,14 @@ void main()
     vec2 p = vec2(0.0);
 #endif
     float y = pixel.positionWS.y;
-    vec3 n = pixel.normalWS;
+    // 由三角形的世界坐标求面法线。草坡保留平滑过渡，陡面强调折角。
+    vec3 smoothN = normalize(pixel.normalWS);
+    vec3 facet = cross(dFdx(pixel.positionWS), dFdy(pixel.positionWS));
+    facet *= inversesqrt(max(dot(facet, facet), 0.00000001));
+    if (dot(facet, smoothN) < 0.0) facet = -facet;
+    float cliff = 1.0 - smoothstep(0.58, 0.97, smoothN.y);
+    vec3 n = normalize(mix(smoothN, facet, 0.45 + cliff * 0.45));
+    pixel.normalWS = n;
 
     vec4 grass = texture2D(u_GrassTex, p * u_TileInv.x);
 #ifdef Gamma_u_GrassTex
@@ -123,7 +130,10 @@ void main()
     c = mix(c, pow(u_GravelColor.rgb, vec3(2.2)) * gravel.rgb, cover(v_Under.a, gravel.a));
 
     Surface surface;
-    surface.diffuseColor = c;
+    // 横向光照让向阳面偏暖、背光面偏蓝紫，保留夜晚和各地区的底色。
+    float facing = dot(n, normalize(vec3(-0.72, 0.48, 0.52)));
+    vec3 shadeTint = mix(vec3(0.63, 0.72, 0.97), vec3(1.08, 1.02, 0.86), smoothstep(-0.15, 0.63, facing));
+    surface.diffuseColor = c * shadeTint;
     surface.alpha = 1.0;
     surface.alphaClip = 0.0;
     surface.normalTS = vec3(0.0, 0.0, 1.0);
@@ -197,7 +207,8 @@ function ensureGroundShader() {
         u_TileInv: new Laya.Vector4(1 / GRASS_TILE, 1 / SAND_TILE, 1 / GRAVEL_TILE, 1 / ROCK_TILE),
         u_GravelColor: new Laya.Vector4(1, 1, 1, 1),
     };
-    const shader = Laya.Shader3D.add(GROUND_SHADER_NAME, false, false);
+    // BlinnPhongLighting 读取 ReflectionProbe 环境光，首个可见物体是地面时也要绑定。
+    const shader = Laya.Shader3D.add(GROUND_SHADER_NAME, false, true);
     shader.shaderType = Laya.ShaderFeatureType.D3;
     const sub = new Laya.SubShader(attr, uniforms, defaults);
     shader.addSubShader(sub);

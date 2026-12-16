@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<title>长风原 · 场景美术定版</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff2d8;color:#49301e;font:22px "Microsoft YaHei"}main{width:1920px;height:1350px;padding:40px 54px}
+header,footer,.row,.swatches{display:flex;justify-content:space-between;align-items:center}
+header{height:80px}h1{font-size:46px;letter-spacing:3px;margin:0}strong{color:#11685f}
+.row{height:544px;gap:18px;margin:20px 0}figure{position:relative;overflow:hidden;margin:0;border-radius:22px;height:100%;background-size:cover;background-position:center}
+figcaption{position:absolute;bottom:16px;left:16px;border-radius:24px;padding:8px 18px;background:#49301ee8;color:#ffeecb;font-size:19px}
+section{display:flex;gap:18px;margin:12px 5% 0}section div{flex:1;text-align:center;font-weight:bold}
+aside{clip-path:inset(22px 0 0 round 16px);height:340px;background:url(valley.png) center 97%/90% auto no-repeat;border-radius:18px}
+.swatches{margin:32px 0 24px;gap:8px}.swatches div{flex:1;font:bold 19px 'Microsoft YaHei';text-align:center}
+i{display:block;height:56px;margin-bottom:9px;border-radius:12px;box-shadow:inset 0 -6px #0001}
+footer{font-size:20px;border-top:2px solid #b5844d55;padding-top:18px}
+</style><main>
+<header><h1>长风原　<span style="color:#aa5223">晴日牧歌</span></h1><strong>场景美术定版　 /　01　　 日景 · 长风原</strong></header>
+<div class="row">
+<figure style="width:966px;background-image:url(../src/world.png)"><figcaption>探索　·　草径引导，风车定向</figcaption></figure>
+<figure style="width:404px;background-image:url(valley.png);background-size:auto 164%;background-position:17% top"><figcaption>聚落　·　暖瓦白墙</figcaption></figure>
+<figure style="width:406px;background-image:url(post.png);background-position:24% center"><figcaption>人物　·　眉眼与大切面</figcaption></figure>
+</div>
+<aside></aside>
+<section><div>分层松冠</div><div>团簇花树</div><div>折面岩块</div><div>木栅与桶</div><div>驿站民居</div><div>风车地标</div></section>
+<div class="swatches"></div>
+<footer><strong>近景看切面　 /　中景认轮廓　 /　远景降对比</strong><span>暖色日光　·　冷色远山　·　短接触影　·　花草沿路缘成组</span></footer>
+</main>
+<script>
+document.querySelector(".swatches").innerHTML='晴空:50A9F4 远山:709FC6 松针:356448 草甸:A9C83A 溪水:29BDB5 土路:F4BE74 灰岩:91877F 木梁:92512D 屋瓦:D67430 花瓣:F99DB4'.split(' ').map(v=>{const [n,c]=v.split(':');return '<div><i style="background:#'+c+'"></i>'+n+' #'+c+'</div>'}).join('')
+</script></html>
+
+
+

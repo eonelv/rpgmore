@@ -1,3 +1,4 @@
+import { bindFrame } from "../common/Illustration";
 import { CoreUI, UILayer, UIType } from "../../../core/ui/CoreUI";
 import { RenderData } from "../../RenderData";
 import { PanelHost } from "../common/PanelHost";
@@ -63,6 +64,7 @@ export class TalentUI extends CoreUI {
         this._relationTypeX = fgui.RelationType.Center_Center;
         this._relationTypeY = fgui.RelationType.Middle_Middle;
         const ui = this._displayObject;
+        bindFrame(ui);
         this._tree = ui.getController("tree");
         this._pointInfo = ui.getChild("pointInfo").asTextField;
         this._treeInfo = ui.getChild("treeInfo").asTextField;

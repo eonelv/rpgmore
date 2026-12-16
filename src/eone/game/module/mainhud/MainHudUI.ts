@@ -1,3 +1,4 @@
+import { illustration } from "../common/Illustration";
 import { CoreUI, UILayer, UIType } from "../../../core/ui/CoreUI";
 import { RenderData } from "../../RenderData";
 import { UIString } from "../../strings/UIString";
@@ -21,7 +22,7 @@ import {
     HudCircle, minimapRect, pcMenuLayout, pcWheelLayout, placeRect, portraitRect, ringRect, statusLayout, weatherRect,
 } from "../../../../ui/HudLayout";
 import { FullFade, GhostBar, xpFraction } from "../../../../ui/HudViews";
-import { TRACKER_COLOR, TRACKER_ENTRY_H, bucketText, distanceBucket, trackerHeaderText, trackerStepLine } from "../../../../ui/QuestTracker";
+import { TRACKER_ENTRY_H, bucketText, distanceBucket, trackerHeaderText, trackerStepLine } from "../../../../ui/QuestTracker";
 import { layoutTouchButtons } from "../../../../ui/TouchControls";
 
 /** 技能盘的一个按钮 */
@@ -271,6 +272,11 @@ export class MainHudUI extends CoreUI {
 
     private bindStatus(c: fgui.GComponent): void {
         this._status = c;
+        illustration(c, "vitals", 65, 7, 332, 113);
+        for (const name of ["spiritLabel", "ultLabel", "expLabel"]) {
+            const label = c.getChild(name);
+            if (label) label.asTextField.color = "#ffe7ae";
+        }
         this._portraitHit = c.getChild("portraitHit");
         this._portraitHit.onClick(this, this.onPortraitClick);
         this._lv = c.getChild("lv").asTextField;
@@ -554,6 +560,10 @@ export class MainHudUI extends CoreUI {
             this._questHead.title = trackerHeaderText(m.list.length, m.collapsed);
         }
         const rows = Math.min(p.rows, MAX_TRACKED);
+        const sheet = illustration(this._root, "questSheet", 0, 0, p.w + 12, rows * TRACKER_ENTRY_H + 14,
+            this._root.getChildIndex(this._questList), "resources/ui/bag/paper.png");
+        sheet.visible = !!r.rows && rows > 0;
+        if (r.rows) sheet.setXY(r.rows.x - 6, r.rows.y - 7);
         this._questList.visible = !!r.rows;
         if (r.rows) {
             this._questList.setXY(r.rows.x, r.rows.y);
@@ -576,7 +586,7 @@ export class MainHudUI extends CoreUI {
         if (q) {
             const b = this.distBucket(q.id);
             this._rowBuckets[index] = b;
-            rd.data = { kind: q.kind, name: q.name, step: trackerStepLine(q), dist: bucketText(b), color: q.kind === "main" ? TRACKER_COLOR.main : TRACKER_COLOR.area };
+            rd.data = { kind: q.kind, name: q.name, step: trackerStepLine(q), dist: bucketText(b), color: q.kind === "main" ? "#7f3512" : "#482617" };
         }
         render.renderData = rd;
     }
@@ -724,6 +734,7 @@ export class MainHudUI extends CoreUI {
         this._elemIcon.x = right - 46;
         this._elemName.x = right - 26;
         this._status.width = right + 58;
+        this._status.getChild("vitals").width = right - 54;
     }
 
     // ── 点击 ──

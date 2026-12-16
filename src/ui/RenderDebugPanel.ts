@@ -167,7 +167,7 @@ export class RenderDebugPanel {
     }
 
     private paintEntry() {
-        this.entry.bgColor = this.expanded ? "#c08a2a" : "#3a3f4a";
+        this.entry.bgColor = this.expanded ? "#c08a2a" : "#783b24";
     }
 
     destroy() {
@@ -229,7 +229,7 @@ export class RenderDebugPanel {
         const w = this.gridW, h = top + this.gridH;
         this.sheet.size(w, h);
         this.sheet.graphics.clear();
-        this.sheet.graphics.drawRect(0, 0, w, h, "rgba(20,24,30,0.85)");
+        this.sheet.graphics.drawRect(0, 0, w, h, "rgba(64,37,31,0.94)", "#ca8b45", 2);
         this.place();
     }
 
@@ -259,6 +259,6 @@ export class RenderDebugPanel {
         this.paintEntry();
         if (!this.expanded) return;   // 收起时不建按钮（小键盘快捷键照样改开关，展开时再刷新颜色）
         if (this.changed()) this.build();
-        for (const b of this.buttons) b.text.bgColor = b.on() ? "#2e8b3a" : "#555555";
+        for (const b of this.buttons) b.text.bgColor = b.on() ? "#08766f" : "#716a63";
     }
 }

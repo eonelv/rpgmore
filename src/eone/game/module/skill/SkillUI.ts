@@ -1,3 +1,4 @@
+import { bindFrame } from "../common/Illustration";
 import { CoreUI, UILayer, UIType } from "../../../core/ui/CoreUI";
 import { RenderData } from "../../RenderData";
 import { PanelHost } from "../common/PanelHost";
@@ -34,7 +35,7 @@ export class SkillUI extends CoreUI {
         notOwned: "还没有获得这个符文",
         badRune: "这个技能没有装符文",
     };
-    /** 技能 id → 包里的图标名（5.19 出的图标；散射用 MainHud 的 hud_scatter；后跃射击还没有图标） */
+    /** 技能 id → 包里的图标名（后跃射击使用独立图片） */
     private static readonly ICON: Readonly<Partial<Record<SkillId, string>>> = {
         scatter: "icon_skill_scatter", pierce: "icon_skill_pierce", trap: "icon_skill_tripwire", homing: "icon_skill_homing",
         rain: "icon_skill_arrowRain", quake: "icon_skill_quake", decoy: "icon_skill_shadow", burst: "icon_skill_elemBurst",
@@ -71,6 +72,7 @@ export class SkillUI extends CoreUI {
 
     /** 技能的图标 url（没有图标返回空串） */
     public static iconOf(id: string | null): string {
+        if (id === "backleap") return "resources/ui/journey/backleap.png";
         const name = id ? SkillUI.ICON[id as SkillId] : undefined;
         return name ? `ui://${SkillUI.PKG}/${name}` : "";
     }
@@ -99,6 +101,7 @@ export class SkillUI extends CoreUI {
         this._relationTypeX = fgui.RelationType.Center_Center;
         this._relationTypeY = fgui.RelationType.Middle_Middle;
         const ui = this._displayObject;
+        bindFrame(ui);
         this._slotList = ui.getChild("slotList").asList;
         this._skillList = ui.getChild("skillList").asList;
         this._hint = ui.getChild("hint").asTextField;

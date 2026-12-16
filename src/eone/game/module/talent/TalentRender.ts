@@ -1,3 +1,4 @@
+import { leatherRow } from "../common/Illustration";
 import { RenderBase } from "../../RenderBase";
 import { RenderData } from "../../RenderData";
 
@@ -28,22 +29,37 @@ export interface TalentRenderData {
  */
 export class TalentRender extends RenderBase {
     private _nameText: fgui.GTextField;
+    private _talentIcon: fgui.GLoader;
     private _points: fgui.GTextField;
     private _desc: fgui.GRichTextField;
 
     protected onConstruct(): void {
         super.onConstruct();
+        // 五层和四条行间距一起放进 448 高的视口。
+        this.height = 81;
+        leatherRow(this);
         this._nameText = this.getChild("talentName").asTextField;
+        this._talentIcon = new fgui.GLoader();
+        this._talentIcon.setXY(8, 5);
+        this._talentIcon.fill = fgui.LoaderFillType.Scale;
+        this._talentIcon.setSize(28, 28);
+        this._talentIcon.touchable = false;
+        this.addChild(this._talentIcon);
+        this._nameText.x = 42;
+        this._nameText.width = 180;
         this._points = this.getChild("points").asTextField;
         this._desc = this.getChild("desc") as fgui.GRichTextField;
+        this._desc.height = 46;
     }
 
     protected onRenderRelease(): void {
+        this._talentIcon.url = null;
     }
 
     public set renderData(data: RenderData) {
         super.renderData = data;
         const d = data ? data.data as TalentRenderData : null;
+        this._talentIcon.url = d ? `gen/icons/talent/icon_talent_${d.tree}_${d.tier}_${"abc"[d.slot]}.png` : null;
         if (!d) {
             this._nameText.text = "";
             this._points.text = "";

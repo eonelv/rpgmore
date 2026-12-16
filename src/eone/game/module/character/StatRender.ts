@@ -25,6 +25,17 @@ export class StatRender extends RenderBase {
         this._iconLoader = this.getChild("icon").asLoader;
         this._titleText = this.getChild("title").asTextField;
         this._value = this.getChild("value").asTextField;
+        this.width = 320;
+        this.getChild("bg").visible = false;
+        this._iconLoader.setSize(34, 32);
+        this._iconLoader.setXY(0, 1);
+        this._titleText.setXY(42, 0);
+        this._titleText.width = 204;
+        for (const field of [this._titleText, this._value]) {
+            field.stroke = 0;
+            field.color = "#482617";
+            field.fontSize = 18;
+        }
     }
 
     protected onRenderRelease(): void {

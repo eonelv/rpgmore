@@ -6,8 +6,8 @@ Shader3D Start
     shaderType:D3,
     supportReflectionProbe:false,
     uniformMap:{
-        u_ShallowColor: { type: Color, default: [0.25, 0.65, 0.72, 0.45] },
-        u_DeepColor: { type: Color, default: [0.06, 0.26, 0.50, 0.88] },
+        u_ShallowColor: { type: Color, default: [0.18, 0.78, 0.72, 0.48] },
+        u_DeepColor: { type: Color, default: [0.025, 0.58, 0.61, 0.91] },
         u_SkyColor: { type: Color, default: [0.72, 0.85, 0.95, 1.0] },
         u_SunDir: { type: Vector3, default: [-0.4, 0.8, 0.45] },
     },
@@ -42,6 +42,7 @@ GLSL Start
     varying float v_Depth;
     // x = 沼泽浊水程度，y = 冰面程度（0~1，按地貌）
     varying vec2 v_Kind;
+    varying float v_Fall;
 
     void main()
     {
@@ -57,9 +58,11 @@ GLSL Start
         // 引擎会把顶点色当作 gamma 空间做 pow(2.2)，这里还原成原始数值
         v_Depth = pow(vertex.vertexColor.r, 1.0 / 2.2);
         // g = 沼泽浊水程度，b = 冰面程度（同样还原成原始数值）
+        v_Fall = vertex.vertexColor.a;
         v_Kind = pow(vertex.vertexColor.gb, vec2(1.0 / 2.2));
     #else
         v_Depth = 1.0;
+        v_Fall = 0.0;
         v_Kind = vec2(0.0);
     #endif
 
@@ -94,6 +97,7 @@ GLSL Start
     varying vec3 v_PositionWS;
     varying float v_Depth;
     varying vec2 v_Kind;
+    varying float v_Fall;
 
     // ---------- 噪声工具 ----------
 
@@ -152,7 +156,7 @@ GLSL Start
 
         // ---------- 基础水色 ----------
         // 使用更平滑的深度映射，避免跳变
-        float depthFactor = smoothstep(0.0, 0.6, depth);
+        float depthFactor = smoothstep(0.05, 0.95, depth);
         vec3 base = mix(u_ShallowColor.rgb, u_DeepColor.rgb, depthFactor);
         // 沼泽：黄绿色的浊水
         base = mix(base, mix(vec3(0.38, 0.42, 0.20), vec3(0.18, 0.24, 0.12), depthFactor), murk);
@@ -184,9 +188,9 @@ GLSL Start
         col += vec3(1.0, 0.97, 0.90) * spec;
 
         // ---------- 岸边泡沫（多层柔和） ----------
-        // 泡沫带最宽 (0.08 + 0.04) * 1.2 = 0.144，更深的地方没有泡沫，跳过噪声计算
+        // 泡沫带最宽 (0.08 + 0.04) * 1.2 = 0.144，深水只在跌水处计算白沫
         float foam = 0.0;
-        if (depth < 0.15 && ice < 0.5) {
+        if ((depth < 0.15 || v_Fall > 0.01) && ice < 0.5) {
             // 两个不同频率的噪声叠加，产生自然碎浪
             float nz1 = wNoise(p * 0.7 + vec2(u_Time * 0.18, u_Time * 0.12));
             float nz2 = wNoise(p * 1.5 + vec2(-u_Time * 0.14, u_Time * 0.22));
@@ -198,7 +202,7 @@ GLSL Start
             float foamEdge = (1.0 - smoothstep(band * 0.3, band * 1.2, depth));
             // 噪声裁切，让泡沫呈碎片状而不是实心白带
             float foamNoise = smoothstep(0.32, 0.55, nzBlend);
-            foam = foamEdge * foamNoise;
+            foam = max(foamEdge * foamNoise, v_Fall * (0.4 + 0.6 * foamNoise));
             // 极浅水区（depth ≈ 0）保留一层薄泡沫
             foam = max(foam, (1.0 - smoothstep(0.0, 0.06, depth)) * 0.6);
             // 泡沫颜色带一点水色，不要纯白

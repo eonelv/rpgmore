@@ -153,7 +153,8 @@ export class MajorBanner {
         this.root.size(p.w, p.h);
         const g = this.bg.graphics;
         g.clear();
-        g.drawRect(0, 0, p.w, p.h, FALLBACK.title, FALLBACK.panelLine, 2);
+        g.drawRect(0, 0, p.w, p.h, FALLBACK.slot, FALLBACK.panelLine, 2);
+        g.drawRect(4, 4, p.w - 8, p.h - 8, "#07635d", "#ffda8e", 1);
         const t = this.text;
         t.pos(PAD_X, 0);
         t.width = Math.max(0, p.w - PAD_X * 2);

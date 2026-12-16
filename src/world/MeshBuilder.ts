@@ -302,8 +302,8 @@ export class MeshBuilder {
             { y: 0.93, r: 0.42 * bulge },
         ] : [
             { y: -0.2, r: 1.0 },
-            { y: 0.45, r: bulge },
-            { y: 0.85, r: 0.55 * bulge },
+            { y: 0.36, r: bulge },
+            { y: 0.83, r: 0.69 * bulge },
         ];
         const cr = Math.cos(rot), sr = Math.sin(rot);
         const rings: number[][][] = levels.map((lv, l) => {
@@ -312,7 +312,7 @@ export class MeshBuilder {
                 const a = ((i + l * 0.5) / SEG) * Math.PI * 2;
                 const j = 0.82 + rand(l * SEG + i) * 0.36;   // 每个顶点的半径扰动
                 const lx = Math.cos(a) * rx * lv.r * j, lz = Math.sin(a) * rz * lv.r * j;
-                const yy = l === 0 ? lv.y : h * (lv.y + (rand(30 + l * SEG + i) - 0.5) * 0.14);
+                const yy = l === 0 ? lv.y : h * (lv.y + (rand(30 + l * SEG + i) - 0.5) * 0.17 + 0.09 * Math.sin(a));
                 ring.push([x + lx * cr - lz * sr, y0 + yy, z + lx * sr + lz * cr]);
             }
             return ring;
@@ -325,7 +325,7 @@ export class MeshBuilder {
         }
         let k = 0;
         const face = (c: RGB) => {
-            const f = 0.86 + rand(70 + k++) * 0.26;
+            const f = 0.9 + rand(70 + k++) * 0.2;
             return [Math.min(1, c[0] * f), Math.min(1, c[1] * f), Math.min(1, c[2] * f)] as RGB;
         };
         const T = (p: number[], q: number[], s: number[], c: RGB) =>
@@ -336,12 +336,12 @@ export class MeshBuilder {
             const upper = moss && l === 1 ? moss : col;
             for (let i = 0; i < SEG; i++) {
                 const n = (i + 1) % SEG, p = (i + SEG - 1) % SEG;
-                T(A[i], A[n], B[i], face(col));
+                T(A[i], A[n], B[i], face(l === 0 ? [col[0] * 0.8, col[1] * 0.86, col[2]] : col));
                 T(A[i], B[i], B[p], face(l === 1 && rand(90 + i) < 0.5 ? upper : col));
             }
         }
         const R = rings[rings.length - 1];
-        const topCol = moss ?? shadeTop(col);
+        const topCol: RGB = moss ?? [Math.min(1, col[0] * 1.34), Math.min(1, col[1] * 1.24), Math.min(1, col[2] * 1.13)];
         for (let i = 0; i < SEG; i++) T(R[i], R[(i + 1) % SEG], top, face(topCol));
     }
 
@@ -434,6 +434,25 @@ export class MeshBuilder {
                 x + Math.cos(a1) * r, y0, z + Math.sin(a1) * r,
                 x, y0 + h, z, col, ref[0], ref[1], ref[2]);
         }
+    }
+
+    /** 木构横梁和帆架，轴线位于 XY 平面，截面始终垂直于轴线。 */
+    beam(ax: number, ay: number, bx: number, by: number, z: number, width: number, depth: number, col: RGB) {
+        const dx = bx - ax, dy = by - ay, length = Math.hypot(dx, dy);
+        if (!length) return;
+        const u = -dy * width / (2 * length), v = dx * width / (2 * length);
+        const ref = [(ax + bx) / 2, (ay + by) / 2, z];
+        const ring = (x: number, y: number) => [
+            [x + u, y + v, z - depth / 2], [x - u, y - v, z - depth / 2],
+            [x - u, y - v, z + depth / 2], [x + u, y + v, z + depth / 2],
+        ];
+        const a = ring(ax, ay), b = ring(bx, by);
+        for (let i = 0; i < 4; i++) {
+            const j = (i + 1) % 4;
+            this.quad(a[i], a[j], b[j], b[i], col, ref);
+        }
+        this.quad(a[0], a[1], a[2], a[3], col, ref);
+        this.quad(b[0], b[1], b[2], b[3], col, ref);
     }
 
     /**

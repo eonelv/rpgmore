@@ -45,10 +45,10 @@ function makeRig() {
     }
 }
 
-/** CameraRig 的默认参数：距离 26 米、yaw 0、pitch = atan2(0.85, 0.75) */
+/** 沿用旧角度验证 followPoint 的几何公式，默认跟随镜头另测 */
 const PITCH0 = Math.atan2(0.85, 0.75);
 function expectedFollow(x: number, z: number): CamPoint {
-    return followPoint(x, z, 26, 0, PITCH0, groundY, { x: 0, y: 0, z: 0 });
+    return followPoint(x, z, 12, 0, 22 * Math.PI / 180, groundY, { x: 0, y: 0, z: 0 });
 }
 function dist3(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) {
     return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);

@@ -1,62 +1,21 @@
-import { GOLD, RED, RED_DARK, Rect, SKIN, SKIN_SHADE, T_FACE, T_HAIR, T_KIMONO, T_STRIPE, archerAtlas, faceU } from "./ArcherTexture";
+import { BLACK, CREAM, GOLD, HAIR, HAIR_SHADE, JADE, LEATHER, RED, RED_DARK, SKIN, SKIN_SHADE, TEAL, WOOD } from "./ArcherTexture";
 import { MeshBuilder, RGB } from "./MeshBuilder";
 
-/**
- * 二次元弓手少女（程序化生成，顶点色 + 一张运行时画出来的贴图，见 ArcherTexture）。
- * 身体、四肢、头、头发都是“放样曲面”：一圈圈水平截面连成的光滑表面，顶点共用、法线平滑。
- * 脸（五官）、和服布料、头发、衬裙用贴图，其余部件是纯色（顶点色）。
- * 卡通描边：每个部件另有一份沿法线外扩的黑色网格，只画背面，在轮廓上露出一圈黑边。
- *
- * 造型：银色长发高马尾 + 红色大蝴蝶结、刘海和垂到胸前的鬓发、红色眼睛；
- * 不对称的红黑和风短装（持弓手一侧是红色和服 + 宽袖 + 黑金肩甲，另一侧是黑色抹胸 + 露肩 + 黑色长手套）、
- * 黑色腰封和金腰绳、红色短裙露出条纹衬裙、背后的大结和飘动的后摆、腰间挂着的鬼面、
- * 大腿绑带、过膝袜、短靴；深色长弓。
- *
- * 节点：躯干 / 头 / 两条腿 / 两条手臂 / 马尾两节 / 后摆 / 弓 / 弓弦 / 搭在弦上的箭，动作全部用代码驱动：
- * - 走路：腿前后摆、手臂反向摆、身体上下颠，马尾和后摆往后飘
- * - 站立：呼吸起伏，马尾轻轻左右晃
- * - 射箭：持弓手把弓举到身前，拉弦手跟着弓弦往后拉，松手后弓弦弹回
- * 模型朝向 +Z，原点在脚底。
- */
-
-const HAIR: RGB = [0.97, 0.97, 1];
-const HAIR_SHADE: RGB = [0.8, 0.82, 0.94];
-const BLACK: RGB = [0.11, 0.1, 0.13];
-const WHITE: RGB = [0.97, 0.96, 0.94];
-/** 贴图自带颜色的部件用纯白顶点色 */
-const TEX: RGB = [1, 1, 1];
-const STOCKING: RGB = [0.24, 0.15, 0.17];
-const WOOD: RGB = [0.4, 0.22, 0.13];
+/** docs/design/v2/src/hero.png。低多边形刚性骨骼，脚底为原点，正面朝 +Z。 */
 const SHAFT: RGB = [0.62, 0.42, 0.2];
 const STRING: RGB = [0.96, 0.96, 0.9];
 const STEEL: RGB = [0.8, 0.84, 0.9];
 
-/** 胯部离地高度（腿长） */
-const HIP = 0.82;
-/** 肩膀相对胯部的位置（左右对称） */
-const SHOULDER_X = 0.19, SHOULDER_Y = 0.4;
-/** 肩膀到手心的长度（上臂、小臂各一半） */
-const ARM = 0.56;
-/** 手臂自然下垂时肩膀到手的距离：比臂长短一点，手肘微弯 */
-const REACH = 0.5;
-/** 胯到膝盖的长度 */
-const KNEE = 0.4;
-/** 脖子根部相对胯部的高度（头节点的位置） */
-const NECK = 0.52;
-/** 头部整体缩放：头的网格是按卡通大头建的，缩到写实比例（头高约 0.25 米） */
-const HEAD = 0.66;
-/** 马尾整体缩放（跟着头变小） */
-const TAIL = 0.75;
-/** 瞄准时弓的位置（相对胯部） */
+const HIP = 0.775;
+const SHOULDER_X = 0.205, SHOULDER_Y = 0.4;
+const ARM = 0.56, REACH = 0.46;
+const KNEE = 0.415, NECK = 0.543;
 const BOW_AIM = [0.16, 0.42, 0.55];
 /** 弓梢相对弓把的位置：上下 ±TIP_Y，往后 TIP_Z */
-const TIP_Y = 0.78, TIP_Z = -0.24;
-/** 马尾第一节的长度 */
-const TAIL_SEG = 0.5;
-/** 描边的粗细（米） */
-const OUTLINE = 0.007;
+const TIP_Y = 0.562, TIP_Z = -0.24;
+
 /** 弓弦拉满时往后拉的距离 */
-export const DRAW_MAX = 0.3;
+export const DRAW_MAX = BOW_AIM[2] + TIP_Z - 0.245;   // 手腕停在外袍前方
 /** 箭的长度（箭模型沿 +Z，中心在原点） */
 export const ARROW_LEN = 0.9;
 /** 翻滚姿势（1.2）：躯干最大前倾角（弧度）、身体最多放低胯高的多少、大腿前抬角、膝盖弯曲角（弧度） */
@@ -68,150 +27,414 @@ const SWIM_CROUCH = 0.55;
 /** 攀爬姿势（5.1 占位）：躯干朝坡面前倾的角度（弧度） */
 const CLIMB_LEAN = 0.5;
 
-// ---------------- 建模工具 ----------------
-
-/**
- * 描边网格的构建器：只收放样曲面（顶点沿法线外扩 width），
- * tri / box / quad 这些平面着色的小零件全部忽略（它们的法线在棱上不连续，外扩后会裂开）
- */
-class HullBuilder extends MeshBuilder {
-    constructor(readonly width: number) { super(false); }
-    tri(): void { /* 忽略 */ }
-}
-
-/** 放样曲面的一圈截面：高度 y、左右半径 rx、前后半径 rz、颜色，cx/cz = 截面中心的偏移 */
-interface Ring { y: number; rx: number; rz: number; col: RGB; cx: number; cz: number }
-
-function R(y: number, rx: number, rz: number, col: RGB, cx = 0, cz = 0): Ring {
-    return { y, rx, rz, col, cx, cz };
-}
-
-interface LoftOpts {
-    /** 每个顶点的半径倍数：a = 绕 Y 轴的角度（0 = +X，π/2 = 正前方 +Z），i = 第几圈 */
-    shape?: (a: number, i: number) => number;
-    /** 每个顶点的颜色（不给就用这一圈的颜色） */
-    color?: (a: number, i: number, base: RGB) => RGB;
-    /** 贴图：横向绕一圈铺满这一块（接缝在正后方），纵向从最高的一圈到最低的一圈 */
-    tex?: Rect;
-    /** 横向贴图坐标的重新映射（0~1 → 0~1），脸用它把正面放大 */
-    uMap?: (s: number) => number;
-}
-
-/**
- * 放样曲面：把一圈圈水平的椭圆截面连成光滑的表面（顶点共用，法线按周围各面平均）。
- * 半径为 0 的一圈会收成一个尖（封口用）。相邻两圈的高度不要完全相同。
- * 每圈 seg + 1 个顶点：第一个和最后一个位置相同（在正后方），贴图坐标分别是 0 和 1
- */
-function loft(mb: MeshBuilder, rings: Ring[], seg: number, opts?: LoftOpts) {
-    const cols = seg + 1, n = rings.length * cols;
-    const P = new Float32Array(n * 3), N = new Float32Array(n * 3);
-    const angle = (j: number) => -Math.PI / 2 + ((j % seg) / seg) * Math.PI * 2;
-    for (let i = 0; i < rings.length; i++) {
-        const r = rings[i];
-        for (let j = 0; j < cols; j++) {
-            const a = angle(j), m = opts?.shape ? opts.shape(a, i) : 1, o = (i * cols + j) * 3;
-            P[o] = r.cx + Math.cos(a) * r.rx * m;
-            P[o + 1] = r.y;
-            P[o + 2] = r.cz + Math.sin(a) * r.rz * m;
-        }
-    }
-    // 三角形（顶点下标），并把面法线（朝外）累加到三个顶点上
-    const T: number[] = [];
-    const face = (ia: number, ib: number, ic: number, ox: number, oy: number, oz: number) => {
-        const a = ia * 3, b = ib * 3, c = ic * 3;
-        const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
-        const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        if (nx * nx + ny * ny + nz * nz < 1e-16) return;   // 收尖处退化的三角形
-        const mx = (P[a] + P[b] + P[c]) / 3 - ox, my = (P[a + 1] + P[b + 1] + P[c + 1]) / 3 - oy,
-            mz = (P[a + 2] + P[b + 2] + P[c + 2]) / 3 - oz;
-        // Laya 的正面：从法线方向看过去是顺时针（和 MeshBuilder.tri 一致）
-        if (nx * mx + ny * my + nz * mz < 0) { nx = -nx; ny = -ny; nz = -nz; T.push(ia, ib, ic); }
-        else T.push(ia, ic, ib);
-        for (const k of [a, b, c]) { N[k] += nx; N[k + 1] += ny; N[k + 2] += nz; }
+/** 以椭圆截面构造折面。 */
+function oval(mb: MeshBuilder, x: number, y: number, z: number, rx: number, ry: number, rz: number,
+    color: RGB, sides = 10, rows = 6) {
+    const ring = (i: number, j: number) => {
+        const a = Math.PI * i / rows, b = Math.PI * 2 * j / sides;
+        return [x + rx * Math.sin(a) * Math.cos(b), y + ry * Math.cos(a), z + rz * Math.sin(a) * Math.sin(b)];
     };
-    for (let i = 0; i < rings.length - 1; i++) {
-        const r0 = rings[i], r1 = rings[i + 1];
-        const ox = (r0.cx + r1.cx) / 2, oy = (r0.y + r1.y) / 2, oz = (r0.cz + r1.cz) / 2;
-        for (let j = 0; j < seg; j++) {
-            const a = i * cols + j, b = a + 1, c = (i + 1) * cols + j, d = c + 1;
-            face(a, b, d, ox, oy, oz);
-            face(a, d, c, ox, oy, oz);
+    for (let i = 0; i < rows; i++) {
+        for (let j = 0; j < sides; j++) {
+            const a = ring(i, j), b = ring(i + 1, j), c = ring(i + 1, j + 1), d = ring(i, j + 1);
+            if (i !== rows - 1) mb.tri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], color, x, y, z);
+            if (i !== 0) mb.tri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], color, x, y, z);
         }
     }
-    // 位置相同的顶点法线要一致：接缝的两个顶点合并；收尖的一圈全部合并
-    for (let i = 0; i < rings.length; i++) {
-        const pole = rings[i].rx === 0 && rings[i].rz === 0;
-        const group = pole ? cols : 2;
-        let sx = 0, sy = 0, sz = 0;
-        for (let g = 0; g < group; g++) {
-            const o = (i * cols + (pole ? g : g * seg)) * 3;
-            sx += N[o]; sy += N[o + 1]; sz += N[o + 2];
-        }
-        let len = Math.hypot(sx, sy, sz);
-        if (len < 1e-9) {
-            // 算不出来（孤立的尖）：朝远离相邻一圈的方向
-            const other = rings[i === 0 ? 1 : i - 1];
-            sx = 0; sy = rings[i].y >= other.y ? 1 : -1; sz = 0; len = 1;
-        }
-        for (let g = 0; g < group; g++) {
-            const o = (i * cols + (pole ? g : g * seg)) * 3;
-            N[o] = sx / len; N[o + 1] = sy / len; N[o + 2] = sz / len;
-        }
-    }
-    for (let o = 0; o < N.length; o += 3) {
-        const len = Math.hypot(N[o], N[o + 1], N[o + 2]);
-        if (len > 1e-9) { N[o] /= len; N[o + 1] /= len; N[o + 2] /= len; } else N[o + 1] = 1;
-    }
+}
 
-    const grow = mb instanceof HullBuilder ? mb.width : 0;
-    let yMax = -Infinity, yMin = Infinity;
-    for (const r of rings) { yMax = Math.max(yMax, r.y); yMin = Math.min(yMin, r.y); }
-    const t = opts?.tex;
-    mb.reserve(n);
-    let base = 0;
-    for (let i = 0; i < rings.length; i++) {
-        for (let j = 0; j < cols; j++) {
-            const o = (i * cols + j) * 3;
-            const c = opts?.color ? opts.color(angle(j), i, rings[i].col) : rings[i].col;
-            let u = 0, v = 0;
-            if (t) {
-                const s = j / seg;
-                u = t[0] + (opts?.uMap ? opts.uMap(s) : s) * (t[2] - t[0]);
-                v = t[1] + ((yMax - rings[i].y) / (yMax - yMin || 1)) * (t[3] - t[1]);
+function band(mb: MeshBuilder, top: number, bottom: number, r: number, end: number, color: RGB) {
+    tube(mb, 0, top, 0, 0, bottom, 0, r, end, color, 10);
+}
+
+function buildThigh(mb: MeshBuilder) {
+    facets(mb, [[0,.045,0,.042,.062],[0,-.12,0,.082,.098],[0,-.265,0,.149,.147],[0,-.347,0,.169,.154],[0,-.408,0,.122,.11],[0,-.417,0,.075,.084]], CREAM, 9);
+}
+
+function buildShin(mb: MeshBuilder) {
+    band(mb, .06, -.083, .09, .071, CREAM);
+    band(mb, -.072, -.082, .096, .103, [.21,.104,.075]);
+    band(mb, -0.05, -0.29, 0.081, 0.074, WOOD);
+    facets(mb, [[0,-.078,0,.096,.096],[0,-.09,0,.109,.114],[0,-.146,0,.132,.135],[0,-.15,0,.08,.08]], LEATHER, 8);
+    oval(mb, 0, -0.276, 0.066, 0.105, 0.084, 0.151, LEATHER);
+    facets(mb, [[0,-.201,0,.083,.09],[0,-.23,.009,.103,.11],[0,-.27,.024,.096,.12]], LEATHER, 8);
+    oval(mb, 0, -0.333, 0.066, 0.11, 0.028, 0.153, WOOD, 10, 4);
+}
+
+/** 领口内侧、折回的上沿、受光面和下层阴影分开着色。 */
+function collar(mb: MeshBuilder) {
+    band(mb, .618, .434, .091, .096, [.767,.402,.258]);
+    const rows = [
+        [.089,.089,.47], [.173,.164,.567], [.201,.188,.555],
+        [.241,.24,.493], [.211,.214,.445], [.31,.253,.459],
+        [.287,.268,.427], [.201,.219,.368], [.149,.139,.39]
+    ];
+    const palette: RGB[] = [[.413,.086,.049], [.99,.363,.19], RED, [.733,.149,.075],
+        RED_DARK, [.974,.262,.117], [.801,.174,.093], [.412,.077,.04]];
+    function point(i: number, j: number) {
+        const [w,d,y] = rows[i], a = j * Math.PI / 5;
+        const fold = Math.max(0, Math.cos(a)) ** 4;
+        return [w * Math.sin(a), y - (i < 5 ? .028 : .011) - fold * (i < 5 ? .045 : .032) - .026 * Math.sin(a), d * Math.cos(a)];
+    }
+    for (let i = 1; i < rows.length; i++) {
+        for (let j = 0; j < 10; j++) {
+            const a = point(i-1,j), b = point(i,j), c = point(i,j+1), d = point(i-1,j+1);
+            const col = palette[i-1];
+            const oy = i === 1 ? .42 : i === 5 || i === 2 ? .28 : .488;
+            const center = i === 1 ? 2 : 0;
+            const ox = center * a[0], oz = center * a[2];
+            mb.tri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], col, ox, oy, oz);
+            mb.tri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], tint(col, j%2 ? .84 : 1.06), ox, oy, oz);
+        }
+    }
+}
+
+function tint(c: RGB, k: number): RGB {
+    return [Math.min(c[0]*k,1), Math.min(c[1]*k,1), Math.min(c[2]*k,1)];
+}
+
+/** 以两侧边缘和中间折线组成布面。每行给出左边、折线、右边的三维坐标。 */
+function folds(mb: MeshBuilder, rows: number[][][], colors: RGB[]) {
+    for (let i = 1; i < rows.length; i++) {
+        const [a, b, c] = rows[i-1], [d, e, f] = rows[i];
+        sheet(mb, a, b, e, d, colors[(i-1)*2], 0, 1, 1);
+        sheet(mb, b, c, f, e, colors[(i-1)*2+1], 0, 1, 1);
+    }
+}
+
+function coatTails(mb: MeshBuilder) {
+    const deep: RGB = [.065,.21,.215], ocean: RGB = [.085,.305,.32];
+    folds(mb, [
+        [[-.134,.044,-.059],[-.083,.042,-.157],[.076,.039,-.152]],
+        [[-.305,-.086,-.225],[-.262,-.111,-.259],[.053,-.215,-.154]],
+        [[-.447,-.113,-.353],[-.405,-.202,-.38],[-.171,-.306,-.309]],
+        [[-.513,-.16,-.398],[-.511,-.229,-.432],[-.36,-.337,-.438]],
+        [[-.543,-.24,-.445],[-.549,-.284,-.467],[-.49,-.39,-.51]]
+    ], [TEAL,deep, JADE,deep, JADE,ocean, CREAM,deep]);
+}
+
+function buildTorso(mb: MeshBuilder) {
+    coatTails(mb);
+    facets(mb, [[0,.417,0,.207,.155],[0,.29,0,.193,.153],[0,.07,0,.156,.143]], TEAL, 12);
+    facets(mb, [[0,.08,0,.144,.144],[0,-.158,0,.21,.212],[0,-.195,0,0,0]], CREAM, 12);
+    oval(mb, 0, -.117, 0, .162, .112, .143, [.46,.328,.239]);
+    // 开襟两侧各自向外翻，后襟比内衫长。
+    for (const s of [-1, 1]) {
+        const edge = (t: number, u: number) => {
+            const a = .27 + (Math.PI - .27) * t + u * (s > 0 ? .21 : .382) * (1 - t);
+            const pleat = 1 + .035 * Math.cos(8 * a);
+            return [s * (.204 + .189 * u) * Math.sin(a) * pleat,
+                .057 - u * (.355 + .068 * Math.cos(a * 2 - .73) + .042 * t - (s > 0 ? .06 : 0) * (1-t)),
+                (.19 + .134 * u) * Math.cos(a) * pleat];
+        };
+        for (let i = 0; i < 12; i++) {
+            const a = i / 12, b = (i + 1) / 12;
+            sheet(mb, edge(a,0), edge(b,0), edge(b,.92), edge(a,.92), i%3===1 ? tint(JADE,.85) : JADE, s,0,0);
+            sheet(mb, edge(a,.92), edge(b,.92), edge(b,1), edge(a,1), CREAM, s,0,0);
+            if (i < 5 && i%2===0) {
+                const tip = edge((a+b)/2,.747);
+                tip[2] += .008;
+                sheet(mb, edge(a,.92), tip, edge(b,.92), edge(b,.94), CREAM, 0,0,1);
             }
-            const idx = mb.addVertex(P[o] + N[o] * grow, P[o + 1] + N[o + 1] * grow, P[o + 2] + N[o + 2] * grow,
-                N[o], N[o + 1], N[o + 2], c[0], c[1], c[2], 1, u, v);
-            if (i === 0 && j === 0) base = idx;
         }
     }
-    for (let k = 0; k < T.length; k += 3) mb.addTri(base + T[k], base + T[k + 1], base + T[k + 2]);
+    sheet(mb, [-0.061, 0.378, 0.178], [0.061, 0.378, 0.178], [0.052, 0.09, 0.16], [-0.052, 0.09, 0.16], CREAM, 0, 0, 1);
+    band(mb, 0.108, 0.031, 0.181, 0.215, WOOD);
+    mb.box(0, 0.02, 0.238, 0.121, 0.106, 0.042, GOLD);
+    mb.box(0, 0.039, 0.257, 0.078, 0.067, 0.012, WOOD);
+    tube(mb, 0.135, 0.386, 0.158, -0.157, 0.062, 0.211, 0.048, 0.048, LEATHER, 4);
+    tube(mb, 0.112, 0.32, 0.197, 0.046, 0.26, 0.212, 0.061, 0.061, GOLD, 4);
+    tube(mb, .095,.305,.224, .062,.27,.231, .041,.041, WOOD,4);
+    // 高领红巾与背后的箭筒
+    collar(mb);
+    tube(mb, 0.026, 0.016, -0.235, -0.265, 0.451, -0.231, 0.074, 0.093, WOOD);
+    tube(mb, -0.242, 0.417, -0.231, -0.269, 0.46, -0.231, 0.097, 0.097, LEATHER);
+    tube(mb, -.263,.449,-.231, -.271,.463,-.231, .101,.101, [.695,.431,.19], 9);
+    // 三支箭错开高度和深度，羽片两侧留出木杆。
+    for (const s of [-1, 0, 1]) {
+        const x = -.391 + s * .048, y = .646 + s * .036, z = -.214 + s * .019;
+        const dx = .76 - s * .09;
+        tube(mb, x + dx * .235, y - .235, z, x, y, z, .008, .009, WOOD);
+        oval(mb, x, y, z, .009, .011, .009, LEATHER, 6, 4);
+        for (const sign of [-1, 1]) {
+            const p = (t: number, w: number) => [x + dx*t + sign*w, y - t + sign*w*dx, z - .013 + w*.51];
+            sheet(mb, p(.021,0), p(.047,.046), p(.104,.046), p(.152,0), sign > 0 ? [1,.954,.846] : [.987,.857,.68], 0, 0, 1);
+        }
+    }
 }
 
-/** 光滑的椭球。上半用 top 颜色（做蝴蝶结的明暗） */
-function ellipsoid(mb: MeshBuilder, x: number, y: number, z: number, rx: number, ry: number, rz: number, col: RGB,
-    seg = 10, lat = 6, top: RGB = col, tex?: Rect) {
-    const rings: Ring[] = [];
-    for (let k = 0; k <= lat; k++) {
-        const p = (k / lat) * Math.PI, s = k === 0 || k === lat ? 0 : Math.sin(p);
-        rings.push(R(y + ry * Math.cos(p), rx * s, rz * s, k * 2 < lat ? top : col, x, z));
+/** 截面为中心 x/y/z 与横向、纵深半径。错开相邻截面，形成原画的三角切面。 */
+function facets(mb: MeshBuilder, rows: number[][], color: RGB, sides = 7) {
+    const point = (i: number, j: number) => {
+        const [x, y, z, w, d] = rows[i];
+        const a = (j + (i % 2) * 0.34) * Math.PI * 2 / sides;
+        return [x + w * Math.sin(a), y, z + d * Math.cos(a)];
+    };
+    for (let i = 1; i < rows.length; i++) {
+        const prev = rows[i - 1], next = rows[i];
+        const x = (prev[0] + next[0]) / 2, y = (prev[1] + next[1]) / 2, z = (prev[2] + next[2]) / 2;
+        for (let j = 0; j < sides; j++) {
+            const a = point(i - 1, j), b = point(i, j), c = point(i, j + 1), d = point(i - 1, j + 1);
+            const k = color === HAIR ? (1.31 - .54 * (i-1) / (rows.length-1)) : 1;
+            const lit = color === SKIN ? SKIN : tint(color, k * (j % 2 ? .93 : 1.06));
+            const shade = color === SKIN ? tint(SKIN,.98) : tint(color, k * (j % 3 ? .84 : .71));
+            if (next[3]) mb.tri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], shade, x, y, z);
+            if (prev[3]) mb.tri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], lit, x, y, z);
+        }
     }
-    loft(mb, rings, seg, { tex });
 }
 
-/**
- * 一绺头发：从 a 垂到 b 的光滑尖条（上面细、中间鼓、下面收尖），flat = 前后方向压扁的程度。
- * 只适合大致上下走向的发绺
- */
-function lock(mb: MeshBuilder, a: number[], b: number[], r: number, col: RGB, tip: RGB = col, flat = 0.7, seg = 6) {
-    const prof = [0.5, 1, 0.9, 0.55, 0];
-    const rings: Ring[] = [];
-    for (let k = 0; k < prof.length; k++) {
-        const t = k / (prof.length - 1);
-        rings.push(R(a[1] + (b[1] - a[1]) * t, r * prof[k], r * prof[k] * flat, t > 0.6 ? tip : col,
-            a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t));
+/** 下颌到前额各层的高度、半宽、中心深度、前后半径。下巴前移，颧骨以下逐层收窄。 */
+const cheeks = [
+    [0, .038, .155, .048], [.016, .103, .142, .107], [.054, .171, .105, .17],
+    [.107, .231, .063, .228], [.16, .258, .045, .253], [.218, .267, .04, .262],
+    [.31, .273, .033, .261], [.394, .247, .023, .221], [.48, .085, 0, .081]
+];
+
+function faceSurface(x: number, y: number, offset: number) {
+    let i = 1;
+    while (i < cheeks.length - 1 && cheeks[i][0] < y) i++;
+    const a = cheeks[i - 1], b = cheeks[i];
+    const t = (y - a[0]) / (b[0] - a[0]);
+    const z = (r: number[]) => r[2] + r[3] * Math.sqrt(Math.max(0, 1 - (x / r[1]) ** 2));
+    return z(a) * (1 - t) + z(b) * t + offset;
+}
+
+function buildFace(mb: MeshBuilder) {
+    // 下颌用连续法线过渡到面颊，保留外轮廓折面，避免横向阴影条纹。
+    const n = 32;
+    for (let i = 0; i < cheeks.length; i++) {
+        const [y, width, center, depth] = cheeks[i];
+        const c: RGB = i === 0 ? SKIN_SHADE : i >= 7 ? [.94,.62,.43] : SKIN;
+        for (let j = 0; j <= n; j++) {
+            const a = j * Math.PI * 2 / n;
+            const x = Math.sin(a), z = Math.cos(a);
+            const ny = (y - .16) * 1.75 - (i < 2 ? .24 : 0);
+            const inv = 1 / Math.hypot(x, ny, z);
+            const id = mb.addVertex(width*x, y, center + depth*z, x*inv, ny*inv, z*inv, c[0], c[1], c[2], 1);
+            if (j && i) {
+                mb.addTri(id-n-2, id-1, id);
+                mb.addTri(id-n-2, id, id-n-1);
+            }
+        }
     }
-    loft(mb, rings, seg, { tex: T_HAIR });
+    oval(mb, 0, .013, .152, .068, .014, .083, SKIN_SHADE);
+}
+
+/** 耳轮从靠后的一面向前翻起，再凹进耳甲腔。两侧耳朵向外转。 */
+function ear(mb: MeshBuilder, s: number) {
+    const rings = [[.1,-.043],[.81,-.031],[1,.003],[.87,.033],[.59,.034],[.39,.019],[.005,.018]];
+    const colors: RGB[] = [SKIN_SHADE, SKIN_SHADE, SKIN, [1,.705,.476], [.84,.408,.223], [.96,.534,.295]];
+    function point(i: number, j: number) {
+        const [r, h] = rings[i], a = j * Math.PI / 5;
+        const v = Math.sin(a) * r, u = (.082 * Math.cos(a) + .014 * Math.sin(a)) * r - (1 - r) * .026;
+        return [s * (.247 + .89 * u + .53 * h), .126 + .067 * v, .074 - .53 * u + .85 * h];
+    }
+    for (let i = 1; i < rings.length; i++) {
+        for (let j = 0; j < 10; j++) {
+            const ref = i <= 2 ? [s*.264,.136,.089] : [0,.14,-1];
+            const c = i < 5 || j < 4 ? colors[i-1] : j < 7 ? SKIN : SKIN_SHADE;
+            mb.quad(point(i-1,j), point(i,j), point(i,j+1), point(i-1,j+1), c, ref);
+        }
+    }
+}
+
+/** 五官和脸颊共享曲面。 */
+function faceDetails(mb: MeshBuilder) {
+    const surface = faceSurface;
+    function patch(points: number[][], color: RGB, offset: number) {
+        const x = points.reduce((sum, p) => sum + p[0], 0) / points.length;
+        const y = points.reduce((sum, p) => sum + p[1], 0) / points.length;
+        for (let i = 0; i < points.length; i++) {
+            const [ax, ay] = points[i], [bx, by] = points[(i + 1) % points.length];
+            mb.tri(x, y, surface(x, y, offset), ax, ay, surface(ax, ay, offset),
+                bx, by, surface(bx, by, offset), color, x, y, -1);
+        }
+    }
+    function disk(x: number, y: number, w: number, h: number, color: RGB, offset: number) {
+        const points = [];
+        for (let i = 0; i < 20; i++) {
+            const a = Math.PI * i / 10;
+            points.push([x + w * Math.cos(a), y + h * Math.sin(a)]);
+        }
+        patch(points, color, offset);
+    }
+    for (const s of [-1, 1]) {
+        const mirrored = (points: number[][]) => points.map(([x, y]) => [x * s, y]);
+        patch(mirrored([[.132,.133],[.19,.146],[.212,.115],[.181,.069],[.136,.082]]), [1,.666,.48], .008);
+        disk(s * 0.122, 0.201, 0.064, 0.046, [1, 0.96, 0.88], 0.011);
+        disk(s * 0.122, 0.204, 0.037, 0.044, [0.365, 0.19, 0.122], 0.017);
+        disk(s * 0.122, 0.21, 0.021, 0.029, HAIR_SHADE, 0.02);
+        disk(s * 0.122 - 0.015, 0.229, 0.009, 0.009, STRING, 0.024);
+        const lid = [[.05,.196,.004],[.071,.222,.012],[.093,.238,.015],[.122,.245,.015],
+            [.148,.237,.014],[.169,.218,.019],[.184,.222,.004]];
+        for (let i = 1; i < lid.length; i++) {
+            const [x,y,h] = lid[i-1], [u,v,k] = lid[i];
+            patch(mirrored([[x,y],[x,y+h],[u,v+k],[u,v]]), HAIR_SHADE, .022);
+        }
+        patch(mirrored([[0.053,0.258],[0.057,0.285],[0.13,0.307],[0.171,0.292],[0.134,0.286]]), HAIR_SHADE, 0.017);
+        for (let i = 0; i < 6; i++) {
+            const x = i * 0.0107, x2 = x + 0.0107;
+            const y = 0.095 + x * x * 3.9, y2 = 0.095 + x2 * x2 * 3.9;
+            tube(mb, s*x, y, surface(x,y,0.004), s*x2, y2, surface(x2,y2,0.004), 0.0032, 0.0032, [0.57,0.224,0.12], 5);
+        }
+    }
+    tube(mb, 0, 0.14, 0.29, 0, 0.126, 0.315, 0.015, 0, SKIN_SHADE, 4);
+}
+
+function buildHead(mb: MeshBuilder) {
+    buildFace(mb);
+    faceDetails(mb);
+    facets(mb, [[0,.586,-.053,0,0],[0,.502,-.06,.241,.231],[0,.37,-.077,.329,.314],
+        [0,.22,-.082,.31,.268],[0,.071,-.09,.238,.184],[0,.003,-.067,0,0]], HAIR, 11);
+    for (const s of [-1, 1]) {
+        ear(mb, s);
+        facets(mb, [[s*.186,.494,.095,.04,.038],[s*.246,.382,.123,.098,.105],
+            [s*.242,.251,.163,.079,.089],[s*.188,.102,.217,0,0]], HAIR, 5);
+        for (let i = 0; i < 3; i++) {
+            facets(mb, [[s*.164,.49-i*.086,-.04,.052,.077],[s*.271,.382-i*.092,-.067,.089,.156],
+                [s*(.432-i*.055),.256-i*.095,-.133,0,0]], i===1 ? [0.269,0.159,0.13] : HAIR, 5);
+        }
+    }
+    facets(mb, [[.11,.47,-.083,.072,.11],[.223,.434,-.12,.097,.102],[.394,.544,-.142,0,0]], HAIR, 5);
+    facets(mb, [[.206,.417,.051,.084,.102],[.289,.278,.083,.083,.077],[.356,.119,.11,0,0]], HAIR, 5);
+    // 刘海在额前分缝，发梢错落，避开眉眼。
+    for (const [x, mid, tip, y, w] of [[-.12,-.204,-.243,.247,.09],[-.045,-.124,-.199,.236,.046],
+        [-.042,-.032,-.004,.274,.056],[.038,.088,-.009,.205,.072],[.154,.229,.221,.242,.056]]) {
+        facets(mb, [[x,.546,.054,.069,.071],[mid*.79,.467-Math.abs(mid)*.18,.205,w*1.17,.115],
+            [mid,.386+(tip-mid)*.19,.273-Math.abs(mid)*.17,w,.086],[tip,y,.335-Math.abs(tip)*.33,0,0]], HAIR, 5);
+    }
+    tube(mb, 0, 0.512, -0.147, 0, 0.598, -0.215, 0.123, 0.106, RED_DARK);
+    tube(mb, 0, .543, -.17, 0, .59, -.21, .123, .116, RED, 9);
+}
+
+function buildUpperArm(mb: MeshBuilder) {
+    oval(mb, 0, -0.025, 0, 0.084, 0.093, 0.086, TEAL);
+    facets(mb, [[0,0,0,.084,.085],[0,-.09,0,.094,.092],[0,-.186,0,.093,.096]], TEAL, 8);
+    facets(mb, [[0,-.145,0,.096,.095],[0,-.173,0,.116,.114],[0,-.218,0,.109,.109],[0,-.22,0,.073,.073]], JADE, 9);
+    band(mb, -0.22, -0.28, 0.087, 0.08, CREAM);
+}
+
+function buildForearm(mb: MeshBuilder, holding: boolean) {
+    oval(mb, 0, 0, 0, 0.061, 0.062, 0.061, SKIN);
+    band(mb, 0, -0.17, 0.061, 0.048, SKIN);
+    band(mb, -0.113, -0.229, 0.076, 0.063, WOOD);
+    band(mb, -0.112, -0.145, 0.077, 0.078, LEATHER);
+    if (holding) {
+        // 手腕在弓把内侧，握拳的部分随弓把一起转动。
+        oval(mb, 0, -.226, 0, .045, .036, .041, SKIN, 8, 5);
+    } else {
+        // 扶腰时露出平整的手背，指节向掌心收拢。
+        facets(mb, [[0,-.208,0,.054,.048],[0,-.233,.004,.064,.054],
+            [0,-.328,.006,.064,.054],[0,-.344,.004,.051,.045],[0,-.35,0,0,0]], SKIN, 8);
+        oval(mb, .047, -.27, -.016, .029, .049, .034, SKIN, 7, 5);
+    }
+}
+
+/** 以掌宽、沿握把的高度、掌心深度为局部坐标。所有指节随握把转动。 */
+function grip(mb: MeshBuilder) {
+    const c = Math.cos(.74), s = Math.sin(.74);
+    const pos = (u: number, y: number, v: number) => [u*c - v*s, y, u*s + v*c];
+
+    // 沿关节中心线扫出连续截面，指腹到指尖逐渐收圆。
+    function finger(knots: number[][]) {
+        const sides = 12;
+        const underside: RGB = [.926,.57,.374];
+        const path = knots.map(([u,y,v]) => pos(u,y,v));
+        let prev: number[][] = [];
+        let ux = 0, uy = 1, uz = 0;
+        for (let i = 0; i < path.length; i++) {
+            const a = path[Math.max(0,i-1)], b = path[Math.min(path.length-1,i+1)];
+            const [x,y,z] = path[i], r = knots[i][3];
+            const dx = b[0]-a[0], dy = b[1]-a[1], dz = b[2]-a[2];
+            const len = Math.hypot(dx,dy,dz);
+            const tx = dx/len, ty = dy/len, tz = dz/len;
+            // 把上一截面的轴投影到新截面，避免弯曲处扭转。
+            const dot = tx*ux + ty*uy + tz*uz;
+            ux -= tx*dot; uy -= ty*dot; uz -= tz*dot;
+            const scale = Math.hypot(ux,uy,uz);
+            ux /= scale; uy /= scale; uz /= scale;
+            const vx = ty*uz-tz*uy, vy = tz*ux-tx*uz, vz = tx*uy-ty*ux;
+            const ring: number[][] = [];
+            for (let j = 0; j < sides; j++) {
+                const angle = j*2*Math.PI/sides;
+                const h = r*Math.cos(angle), w = r*Math.sin(angle);
+                ring.push([x+h*ux+w*vx, y+h*uy+w*vy, z+h*uz+w*vz]);
+            }
+            if (i) {
+                const p = path[i-1], center = [(x+p[0])/2,(y+p[1])/2,(z+p[2])/2];
+                for (let j = 0; j < sides; j++) {
+                    const k = (j+1)%sides;
+                    const color = (ring[j][1]+ring[k][1])/2 < y-r*.6 ? underside : SKIN;
+                    mb.quad(prev[j],prev[k],ring[k],ring[j],color,center);
+                }
+            }
+            prev = ring;
+        }
+    }
+
+    // 虎口接腕部。掌根留在握把后方，让握把在拇指与弯曲的手指之间露出。
+    const [px,py,pz] = pos(-.007,.002,-.044);
+    oval(mb, px,py,pz, .073,.075,.042, SKIN, 10, 7);
+    const [bx,by,bz] = pos(-.059,-.006,-.008);
+    oval(mb, bx,by,bz, .023,.069,.032, SKIN, 10, 7);
+    for (const [y, width, tip, r] of [
+        [.053,.065,.012,.024], [.011,.063,.009,.024],
+        [-.029,.06,.004,.022], [-.054,.047,.011,.013]
+    ]) {
+        const front = y < -.05 ? .026 : .055;
+        finger([
+            [.022,y,-.048,r*1.15], [width-.014,y,-.029,r*1.12],
+            [width,y+.002,.003,r], [width-.004,y+.01,front*.63,r],
+            [width-.02,y+.016,front*.93,r], [tip+.008,y+.019,front,r*.97],
+            [tip-.004,y+.018,front-.001,r*.86], [tip-.011,y+.017,front-.003,r*.52],
+            [tip-.014,y+.016,front-.005,.001]
+        ]);
+    }
+    finger([
+        [-.055,-.046,-.024,.022],[-.061,-.014,.006,.021],
+        [-.058,.026,.016,.022],[-.055,.054,.028,.024],
+        [-.047,.069,.044,.025],[-.035,.071,.057,.027],
+        [-.018,.062,.067,.024],[-.013,.053,.069,.018],
+        [-.01,.045,.07,.002]
+    ]);
+}
+
+function buildTail(mb: MeshBuilder) {
+    facets(mb, [[0,.035,0,.07,.07],[-.062,-.102,.042,.144,.107],
+        [-.151,-.163,.097,.117,.094],[-.368,-.194,.127,0,0]], HAIR, 6);
+    facets(mb, [[0,.012,0,.071,.067],[-.046,-.113,-.049,.145,.106],
+        [-.113,-.204,-.032,.113,.087],[-.247,-.296,-.028,0,0]], HAIR, 5);
+    facets(mb, [[0,.012,0,.064,.058],[.073,-.112,-.027,.085,.11],
+        [.121,-.201,-.104,0,0]], HAIR, 5);
+    facets(mb, [[0,0,0,.083,.066],[-.102,-.068,.124,.136,.101],[-.206,-.06,.206,0,0]], HAIR, 5);
+    folds(mb, [
+        [[-.042,0,0],[-.055,0,.04],[-.055,0,.083]],
+        [[-.19,-.094,.157],[-.213,-.087,.198],[-.181,-.069,.209]],
+        [[-.318,-.157,.211],[-.376,-.156,.286],[-.311,-.133,.391]],
+        [[-.541,-.224,.387],[-.488,-.204,.411],[-.412,-.187,.448]],
+        [[-.422,-.204,.462],[-.471,-.21,.514],[-.457,-.198,.602]]
+    ], [RED_DARK,RED_DARK, RED,RED_DARK, [1,.29,.133],RED, RED,RED]);
+}
+
+function buildScarf(mb: MeshBuilder, end: boolean) {
+    // 围巾沿局部 -Y 展开，末段向下回折。
+    const light: RGB = [1,.347,.177], shade: RGB = [.576,.116,.06];
+    if (!end) {
+        folds(mb, [
+            [[-.044,0,-.05],[0,0,.006],[.042,0,.075]],
+            [[-.032,-.18,-.136],[0,-.18,-.042],[.074,-.18,.08]],
+            [[-.038,-.36,-.185],[.012,-.36,-.071],[.06,-.36,.112]]
+        ], [RED,RED_DARK, RED,shade]);
+    } else {
+        folds(mb, [
+            [[-.038,.025,-.185],[.012,.025,-.071],[.06,.025,.112]],
+            [[-.042,-.13,-.139],[-.021,-.143,-.041],[.013,-.153,.142]],
+            [[-.042,-.249,-.039],[-.024,-.259,.003],[.023,-.234,.122]],
+            [[-.044,-.367,.121],[-.028,-.331,.124],[.005,-.234,.218]],
+            [[-.024,-.284,.226],[-.017,-.257,.264],[.005,-.189,.312]]
+        ], [RED,shade, light,RED_DARK, RED,shade, RED,RED_DARK]);
+    }
 }
 
 /**
@@ -256,60 +479,32 @@ function sheet(mb: MeshBuilder, a: number[], b: number[], c: number[], d: number
     mb.quad(a, b, c, d, col, [mx - nx * 10, my - ny * 10, mz - nz * 10]);
 }
 
-/** 一个部件的两份网格：本体，和描边用的外扩网格（没有光滑曲面的部件没有描边） */
-interface PartMesh { mesh: Laya.Mesh; hull: Laya.Mesh | null }
-
-/** 用同一个建模函数生成本体和描边网格。outline = 描边粗细，0 = 不要描边 */
-function build(fn: (mb: MeshBuilder) => void, outline = OUTLINE): PartMesh {
-    const mb = new MeshBuilder(true);
-    fn(mb);
-    let hull: Laya.Mesh | null = null;
-    if (outline > 0) {
-        const hb = new HullBuilder(outline);
-        fn(hb);
-        hull = hb.build()[0] ?? null;
-    }
-    return { mesh: mb.build()[0], hull };
-}
 
 let actorMat: Laya.BlinnPhongMaterial | null = null;
-/** 弓手和箭共用的材质：顶点色 × 贴图图集（没有贴图的部件采到图集的白色部分） */
+/** 弓手和箭共用的材质：折面顶点色 */
 export function actorMaterial(): Laya.BlinnPhongMaterial {
     if (!actorMat) {
         actorMat = new Laya.BlinnPhongMaterial();
         actorMat.enableVertexColor = true;
         actorMat.albedoColor = new Laya.Color(1, 1, 1, 1);
         actorMat.specularColor = new Laya.Color(0, 0, 0, 1);
-        actorMat.albedoTexture = archerAtlas();
+
         actorMat.lock = true;
     }
     return actorMat;
 }
 
-let outlineMat: Laya.UnlitMaterial | null = null;
-/** 描边材质：不受光照的深色，剔除正面只画背面 */
-function outlineMaterial(): Laya.UnlitMaterial {
-    if (!outlineMat) {
-        outlineMat = new Laya.UnlitMaterial();
-        outlineMat.albedoColor = new Laya.Color(0.16, 0.07, 0.1, 1);
-        outlineMat.cull = Laya.RenderState.CULL_FRONT;
-        outlineMat.lock = true;
-    }
-    return outlineMat;
+function build(fn: (mb: MeshBuilder) => void): Laya.Mesh {
+    const mb = new MeshBuilder();
+    fn(mb);
+    return mb.build()[0];
 }
 
-/** 把一个部件加到父节点下（描边网格是它的子节点，跟着它一起动） */
-function addPart(pm: PartMesh, parent: Laya.Sprite3D, x: number, y: number, z: number): Laya.MeshSprite3D {
-    const node = new Laya.MeshSprite3D(pm.mesh);
+function addPart(pm: Laya.Mesh, parent: Laya.Sprite3D, x: number, y: number, z: number): Laya.MeshSprite3D {
+    const node = new Laya.MeshSprite3D(pm);
     node.meshRenderer.sharedMaterial = actorMaterial();
     node.transform.localPosition = new Laya.Vector3(x, y, z);
     parent.addChild(node);
-    if (pm.hull) {
-        const h = new Laya.MeshSprite3D(pm.hull);
-        h.meshRenderer.sharedMaterial = outlineMaterial();
-        h.meshRenderer.castShadow = false;
-        node.addChild(h);
-    }
     return node;
 }
 
@@ -317,7 +512,7 @@ let sharedArrow: Laya.Mesh | null = null;
 /** 箭的模型：箭杆 + 箭头 + 三片尾羽。沿 +Z，箭头在 +Z 一端，中心在原点。所有箭共用一份 */
 export function arrowMesh(): Laya.Mesh {
     if (sharedArrow) return sharedArrow;
-    const mb = new MeshBuilder(true);
+    const mb = new MeshBuilder();
     const h = ARROW_LEN / 2;
     tube(mb, 0, 0, -h, 0, 0, h - 0.16, 0.018, 0.018, SHAFT, 5);
     tube(mb, 0, 0, h - 0.18, 0, 0, h, 0.05, 0, STEEL, 4);
@@ -333,205 +528,22 @@ export function arrowMesh(): Laya.Mesh {
 }
 
 // ---------------- 各个部件 ----------------
-
-/** 大腿（原点在胯关节，往下到膝盖）：大腿 + 袜口；strap = 有没有绑带 */
-function buildThigh(mb: MeshBuilder, strap: boolean) {
-    loft(mb, [
-        R(0.02, 0.085, 0.09, SKIN), R(-0.1, 0.092, 0.095, SKIN), R(-0.24, 0.08, 0.082, SKIN_SHADE),
-        R(-0.25, 0.083, 0.085, RED), R(-0.272, 0.082, 0.084, RED),                       // 袜口的红边
-        R(-0.28, 0.079, 0.081, STOCKING), R(-KNEE, 0.062, 0.065, STOCKING),
-        R(-KNEE - 0.04, 0.04, 0.042, STOCKING), R(-KNEE - 0.055, 0, 0, STOCKING),
-    ], 12);
-    if (strap) {
-        loft(mb, [R(-0.13, 0.094, 0.097, BLACK), R(-0.17, 0.092, 0.095, BLACK)], 12);
-        mb.box(0.03, -0.168, 0.085, 0.04, 0.034, 0.02, GOLD);
-    }
-}
-
-/** 小腿（原点在膝盖，往下到脚底）：膝盖 + 过膝袜 + 短靴 + 脚 */
-function buildShin(mb: MeshBuilder) {
-    const foot = -(HIP - KNEE);
-    ellipsoid(mb, 0, 0, 0, 0.062, 0.062, 0.066, STOCKING, 10, 6);   // 膝盖：弯腿时填住大腿和小腿之间的缝
-    loft(mb, [
-        R(0.03, 0.058, 0.061, STOCKING), R(-0.1, 0.064, 0.07, STOCKING, 0, -0.012),      // 小腿肚
-        R(-0.2, 0.05, 0.054, STOCKING, 0, -0.008),
-        R(-0.21, 0.058, 0.062, GOLD), R(-0.23, 0.058, 0.062, GOLD),                      // 靴口金边
-        R(-0.24, 0.055, 0.058, BLACK), R(-0.34, 0.046, 0.05, BLACK), R(foot + 0.01, 0.048, 0.055, BLACK),
-        R(foot, 0, 0, BLACK),
-    ], 12);
-    ellipsoid(mb, 0, foot + 0.04, 0.055, 0.05, 0.04, 0.115, BLACK, 10, 6);
-}
-
-/** 躯干（原点在胯部）：身体 + 上衣 + 腰封 + 短裙 + 背后的结 + 腰间的鬼面 */
-function buildTorso(mb: MeshBuilder) {
-    // 胯和腰封
-    loft(mb, [
-        R(-0.13, 0, 0, BLACK), R(-0.1, 0.09, 0.08, BLACK), R(-0.04, 0.135, 0.108, BLACK),
-        R(0.04, 0.132, 0.104, BLACK), R(0.12, 0.112, 0.088, BLACK), R(0.205, 0.112, 0.09, BLACK),
-    ], 16);
-    // 上衣（和服贴图）。不对称：持弓手（+X）一侧是红色和服，另一侧是黑色抹胸
-    loft(mb, [R(0.2, 0.118, 0.094, TEX), R(0.3, 0.138, 0.105, TEX), R(0.38, 0.15, 0.1, TEX), R(0.428, 0.12, 0.085, TEX)],
-        16, { tex: T_KIMONO, color: (a, _i, base) => Math.cos(a) < -0.2 ? BLACK : base });
-    ellipsoid(mb, 0.058, 0.3, 0.075, 0.063, 0.058, 0.058, TEX, 10, 6, TEX, T_KIMONO);
-    ellipsoid(mb, -0.058, 0.3, 0.075, 0.063, 0.058, 0.058, BLACK, 10, 6);
-    // 领口和脖子
-    loft(mb, [R(0.42, 0.123, 0.087, BLACK), R(0.45, 0.055, 0.05, BLACK), R(0.46, 0.046, 0.046, SKIN),
-    R(0.54, 0.042, 0.042, SKIN)], 12);
-    // 和服衣襟的金边、颈带
-    tube(mb, -0.028, 0.205, 0.098, -0.03, 0.43, 0.092, 0.009, 0.009, GOLD, 4);
-    loft(mb, [R(0.478, 0.049, 0.049, BLACK), R(0.496, 0.048, 0.048, BLACK)], 10);
-    ellipsoid(mb, 0, 0.485, 0.05, 0.012, 0.012, 0.008, GOLD, 6, 4);
-    // 金腰绳和正面的结
-    loft(mb, [R(0.112, 0.118, 0.094, GOLD), R(0.136, 0.118, 0.095, GOLD)], 16);
-    ellipsoid(mb, 0, 0.124, 0.1, 0.03, 0.03, 0.022, GOLD, 8, 4);
-    tube(mb, 0.01, 0.11, 0.105, 0.03, 0.02, 0.125, 0.008, 0.012, GOLD, 4);
-    tube(mb, -0.01, 0.11, 0.105, -0.035, 0.03, 0.125, 0.008, 0.012, GOLD, 4);
-
-    // 条纹衬裙（略长）和红色短裙（和服贴图），金色裙边
-    loft(mb, [R(0.06, 0.12, 0.096, TEX), R(-0.06, 0.165, 0.14, TEX), R(-0.2, 0.215, 0.19, TEX),
-    R(-0.36, 0.258, 0.228, TEX)], 16, { tex: T_STRIPE });
-    loft(mb, [R(0.1, 0.122, 0.098, TEX), R(0, 0.165, 0.135, TEX), R(-0.12, 0.222, 0.192, TEX),
-    R(-0.265, 0.277, 0.242, TEX)], 16, { tex: T_KIMONO });
-    loft(mb, [R(-0.26, 0.277, 0.242, GOLD), R(-0.295, 0.288, 0.252, GOLD)], 16);
-
-    // 背后腰封上的大结
-    ellipsoid(mb, 0.1, 0.14, -0.13, 0.11, 0.075, 0.045, RED_DARK, 10, 6, RED);
-    ellipsoid(mb, -0.1, 0.14, -0.13, 0.11, 0.075, 0.045, RED_DARK, 10, 6, RED);
-    ellipsoid(mb, 0, 0.14, -0.14, 0.04, 0.045, 0.04, GOLD, 8, 4);
-
-    // 挂在腰间的鬼面：黑红的脸、两只角、金色的眼睛和牙
-    const mx = -0.17, my = -0.05, mz = 0.165;
-    ellipsoid(mb, mx, my, mz, 0.055, 0.07, 0.035, RED_DARK, 10, 6, BLACK);
-    tube(mb, mx - 0.03, my + 0.05, mz + 0.01, mx - 0.055, my + 0.13, mz + 0.03, 0.016, 0, RED, 5);
-    tube(mb, mx + 0.03, my + 0.05, mz + 0.01, mx + 0.055, my + 0.13, mz + 0.03, 0.016, 0, RED, 5);
-    mb.box(mx - 0.022, my + 0.005, mz + 0.03, 0.02, 0.012, 0.012, GOLD);
-    mb.box(mx + 0.022, my + 0.005, mz + 0.03, 0.02, 0.012, 0.012, GOLD);
-    mb.box(mx, my - 0.045, mz + 0.024, 0.04, 0.012, 0.012, GOLD);
-    tube(mb, mx, my + 0.07, mz, -0.11, 0.12, 0.09, 0.005, 0.005, RED, 3);   // 挂绳
-}
-
-/** 头（原点在脖子根部）：脸 + 头发 + 刘海 + 鬓发 + 蝴蝶结。五官画在脸的贴图上 */
-function buildHead(mb: MeshBuilder) {
-    // 脸：下巴收尖的蛋形。高度范围 0.02 ~ 0.39 和 ArcherTexture.paintFace 里的换算对应
-    loft(mb, [
-        R(0.39, 0, 0, TEX), R(0.375, 0.07, 0.08, TEX), R(0.33, 0.13, 0.14, TEX), R(0.27, 0.16, 0.165, TEX),
-        R(0.2, 0.165, 0.165, TEX), R(0.14, 0.15, 0.15, TEX), R(0.09, 0.115, 0.115, TEX, 0, 0.008),
-        R(0.05, 0.07, 0.075, TEX, 0, 0.02), R(0.02, 0, 0, TEX, 0, 0.03),
-    ], 24, { tex: T_FACE, uMap: faceU });
-
-    // 头发：罩住头顶、两侧和后脑；刘海线以下正面的部分缩进脸里面藏起来，脸就露出来了
-    const front = (a: number, i: number) => Math.sin(a) > 0.35 && i >= 5 ? (i >= 7 ? 0.3 : 0.6) : 1;
-    loft(mb, [
-        R(0.418, 0, 0, HAIR, 0, -0.01), R(0.4, 0.09, 0.09, HAIR, 0, -0.01), R(0.36, 0.15, 0.155, HAIR, 0, -0.01),
-        R(0.3, 0.18, 0.185, HAIR, 0, -0.01), R(0.24, 0.187, 0.19, HAIR, 0, -0.01),
-        R(0.18, 0.185, 0.185, HAIR_SHADE, 0, -0.012), R(0.1, 0.16, 0.165, HAIR_SHADE, 0, -0.02),
-        R(0.03, 0.11, 0.12, HAIR_SHADE, 0, -0.03), R(-0.02, 0, 0, HAIR_SHADE, 0, -0.03),
-    ], 16, { shape: front, tex: T_HAIR });
-
-    // 刘海：几绺往下的尖，中间短两边长
-    const bangs = [[-0.125, 0.19], [-0.072, 0.232], [-0.02, 0.25], [0.035, 0.228], [0.085, 0.245], [0.132, 0.19]];
-    for (const [x, tipY] of bangs)
-        lock(mb, [x * 0.8, 0.39, 0.09], [x, tipY, 0.172 - Math.abs(x) * 0.22], 0.05, HAIR, HAIR_SHADE, 0.55);
-    // 鬓发：垂到胸前
-    for (const s of [1, -1])
-        lock(mb, [s * 0.165, 0.28, 0.07], [s * 0.172, -0.15, 0.1], 0.042, HAIR, HAIR_SHADE, 0.7);
-
-    // 马尾的发根 + 红色大蝴蝶结：两片翅膀、中间的结、两条带金色坠子的飘带
-    ellipsoid(mb, 0, 0.41, -0.1, 0.075, 0.065, 0.075, HAIR, 10, 6, HAIR, T_HAIR);
-    for (const s of [1, -1]) {
-        ellipsoid(mb, s * 0.145, 0.49, -0.11, 0.125, 0.085, 0.032, RED_DARK, 10, 6, RED);
-        sheet(mb, [s * 0.03, 0.44, -0.13], [s * 0.085, 0.44, -0.13], [s * 0.21, 0.19, -0.18], [s * 0.14, 0.19, -0.18],
-            RED, 0, 0, 1);
-        mb.box(s * 0.175, 0.15, -0.18, 0.06, 0.045, 0.02, GOLD);
-    }
-    ellipsoid(mb, 0, 0.465, -0.118, 0.045, 0.05, 0.04, RED, 8, 4);
-}
-
-/** 上臂（原点在肩膀，往下到手肘）。sleeve = 持弓手：肩甲 + 红色宽袖；否则是拉弦手：露肩 + 手套的上半截 */
-function buildUpperArm(mb: MeshBuilder, sleeve: boolean) {
-    const E = ARM / 2;
-    if (sleeve) {
-        // 袖子里的上臂
-        loft(mb, [R(-0.15, 0.044, 0.044, STOCKING), R(-E, 0.044, 0.044, STOCKING), R(-E - 0.03, 0, 0, STOCKING)], 10);
-        // 宽袖（和服贴图）：越往下越宽，金色袖口
-        loft(mb, [R(0.06, 0, 0, TEX), R(0.04, 0.055, 0.055, TEX), R(-0.05, 0.066, 0.066, TEX), R(-0.2, 0.08, 0.085, TEX),
-        R(-0.3, 0.094, 0.104, TEX)], 12, { tex: T_KIMONO });
-        loft(mb, [R(-0.295, 0.095, 0.105, GOLD), R(-0.325, 0.097, 0.107, GOLD)], 12);
-        // 肩甲：黑底金边，往外张开
-        loft(mb, [R(0.085, 0, 0, BLACK, 0.02), R(0.07, 0.06, 0.06, BLACK, 0.02), R(-0.03, 0.1, 0.1, BLACK, 0.025),
-        R(-0.15, 0.13, 0.125, BLACK, 0.03), R(-0.158, 0.133, 0.128, GOLD, 0.03), R(-0.185, 0.136, 0.131, GOLD, 0.03)], 12);
-        ellipsoid(mb, 0.115, -0.05, 0, 0.02, 0.05, 0.035, GOLD, 8, 4);
-    } else {
-        // 露出的肩膀和上臂，黑色长手套从手肘上面开始（金色手套口）
-        loft(mb, [R(0.055, 0, 0, SKIN), R(0.035, 0.045, 0.045, SKIN), R(-0.02, 0.054, 0.054, SKIN), R(-0.12, 0.048, 0.048, SKIN),
-        R(-0.19, 0.044, 0.044, SKIN_SHADE),
-        R(-0.195, 0.05, 0.05, GOLD), R(-0.215, 0.05, 0.05, GOLD),
-        R(-0.22, 0.048, 0.048, BLACK), R(-E, 0.046, 0.046, BLACK), R(-E - 0.03, 0, 0, BLACK)], 10);
-    }
-}
-
-/** 小臂（原点在手肘，往下到手心）：手肘 + 小臂 + 手。sleeve = 持弓手：深色小臂 + 金手镯；否则是黑手套 */
-function buildForearm(mb: MeshBuilder, sleeve: boolean) {
-    const hand = -ARM / 2 + 0.01;
-    if (sleeve) {
-        ellipsoid(mb, 0, 0, 0, 0.046, 0.046, 0.046, STOCKING, 8, 5);
-        loft(mb, [R(0.02, 0.044, 0.044, STOCKING), R(-0.16, 0.034, 0.034, STOCKING),
-        R(-0.165, 0.04, 0.04, GOLD), R(-0.2, 0.04, 0.04, GOLD), R(-0.205, 0.032, 0.032, SKIN), R(-0.23, 0.03, 0.03, SKIN)], 10);
-        ellipsoid(mb, 0, hand, 0, 0.038, 0.055, 0.034, SKIN, 8, 5);
-    } else {
-        ellipsoid(mb, 0, 0, 0, 0.048, 0.048, 0.048, BLACK, 8, 5);
-        loft(mb, [R(0.02, 0.046, 0.046, BLACK), R(-0.1, 0.042, 0.042, BLACK), R(-0.22, 0.034, 0.034, BLACK)], 10);
-        ellipsoid(mb, 0, hand, 0, 0.038, 0.055, 0.034, BLACK, 8, 5);
-    }
-}
-
-/** 马尾的一节（原点在上端，沿 -Y 垂下）。tip = 最后一节，收成发梢并岔出几绺 */
-function buildTail(mb: MeshBuilder, tip: boolean) {
-    if (!tip) {
-        loft(mb, [R(0.03, 0, 0, HAIR), R(0, 0.05, 0.045, HAIR), R(-0.1, 0.09, 0.075, HAIR), R(-0.26, 0.105, 0.085, HAIR),
-        R(-TAIL_SEG, 0.09, 0.075, HAIR_SHADE), R(-TAIL_SEG - 0.04, 0.05, 0.04, HAIR_SHADE)], 10, { tex: T_HAIR });
-    } else {
-        loft(mb, [R(0.05, 0.06, 0.05, HAIR_SHADE), R(-0.05, 0.088, 0.072, HAIR_SHADE), R(-0.25, 0.078, 0.06, HAIR),
-        R(-0.45, 0.045, 0.036, HAIR), R(-0.62, 0, 0, HAIR)], 10, { tex: T_HAIR });
-        lock(mb, [0.04, -0.05, 0], [0.13, -0.5, 0.02], 0.045, HAIR_SHADE, HAIR, 0.7);
-        lock(mb, [-0.04, -0.08, 0], [-0.12, -0.55, -0.02], 0.04, HAIR_SHADE, HAIR, 0.7);
-        lock(mb, [0, -0.2, -0.02], [0.03, -0.7, -0.05], 0.035, HAIR, HAIR, 0.7);
-    }
-}
-
-/** 背后垂下的后摆（原点在上沿中间，沿 -Y 垂下）：红色长布 + 金边 + 中间一道白 */
-function buildCape(mb: MeshBuilder) {
-    const L = 0.7;
-    // 分三段，下面略微往后弯
-    const ys = [0, -0.25, -0.5, -L], ws = [0.11, 0.15, 0.19, 0.22], zs = [0, -0.01, -0.035, -0.08];
-    for (let i = 0; i < 3; i++) {
-        sheet(mb, [-ws[i], ys[i], zs[i]], [ws[i], ys[i], zs[i]], [ws[i + 1], ys[i + 1], zs[i + 1]],
-            [-ws[i + 1], ys[i + 1], zs[i + 1]], RED, 0, 0, 1);
-        const k = 0.3;
-        sheet(mb, [-ws[i] * k, ys[i] - 0.01, zs[i] - 0.006], [ws[i] * k, ys[i] - 0.01, zs[i] - 0.006],
-            [ws[i + 1] * k, ys[i + 1], zs[i + 1] - 0.006], [-ws[i + 1] * k, ys[i + 1], zs[i + 1] - 0.006], WHITE, 0, 0, 1);
-    }
-    mb.box(0, -L - 0.03, zs[3], 0.46, 0.035, 0.02, GOLD);
-}
-
 /** 长弓（原点在弓把，竖着，弓背朝 +Z，两个弓梢往后弯）：深色弓身 + 金色缠线和纹饰 + 弓把 */
 function buildBow(mb: MeshBuilder) {
-    const curve = [[0, 0, 0.03], [0.15, -0.008, 0.029], [0.3, -0.03, 0.027], [0.45, -0.068, 0.024],
-    [0.6, -0.12, 0.02], [0.7, -0.175, 0.016], [TIP_Y, TIP_Z, 0.012]];
+    grip(mb);
+    const curve = [[0, 0, 0.038], [0.15, -0.008, 0.034], [0.3, -0.03, 0.048], [0.45, -0.091, 0.031],
+    [0.513, -0.171, 0.03], [TIP_Y, TIP_Z, 0.012]];
     for (const s of [1, -1]) {
         for (let i = 0; i < curve.length - 1; i++) {
             const a = curve[i], b = curve[i + 1];
             tube(mb, 0, s * a[0], a[1], 0, s * b[0], b[1], a[2], b[2], WOOD, 6, i === 0, true);
         }
         // 弓梢往前翘的小尖、缠线、金属箍
-        tube(mb, 0, s * TIP_Y, TIP_Z, 0, s * (TIP_Y + 0.07), TIP_Z + 0.05, 0.014, 0, GOLD, 4);
-        tube(mb, 0, s * 0.27, -0.025, 0, s * 0.33, -0.036, 0.032, 0.031, GOLD, 6, false, false);
-        tube(mb, 0, s * 0.57, -0.108, 0, s * 0.63, -0.136, 0.025, 0.022, STEEL, 6, false, false);
-        for (const y of [0.14, 0.2, 0.42, 0.5]) mb.box(0, s * y - 0.008, -0.004 - y * y * 0.32 + 0.028, 0.02, 0.016, 0.012, GOLD);
+        tube(mb, 0, s * TIP_Y, TIP_Z, 0, s * (TIP_Y + 0.07), TIP_Z + 0.05, 0.038, 0.03, LEATHER, 5);
+        tube(mb, 0, s * 0.11, -0.005, 0, s * 0.154, -0.008, 0.048, 0.047, CREAM, 6, false, false);
+        tube(mb, 0, s * 0.42, -0.079, 0, s * 0.47, -0.105, 0.038, 0.035, WOOD, 6, false, false);
     }
-    tube(mb, 0, -0.09, 0, 0, 0.09, 0, 0.04, 0.04, BLACK, 8);
-    tube(mb, 0, 0.09, 0, 0, 0.105, 0, 0.043, 0.043, RED, 8, false, false);
-    tube(mb, 0, -0.105, 0, 0, -0.09, 0, 0.043, 0.043, RED, 8, false, false);
+    tube(mb, 0, -0.09, 0, 0, 0.09, 0, 0.035, 0.035, WOOD, 8);
 }
 
 // ---------------- 骨骼和动作 ----------------
@@ -543,7 +555,7 @@ class Bone {
     private s = new Laya.Vector3(1, 1, 1);
     private p = new Laya.Vector3();
 
-    constructor(pm: PartMesh, parent: Laya.Sprite3D, private ox: number, private oy: number, private oz: number,
+    constructor(pm: Laya.Mesh, parent: Laya.Sprite3D, private ox: number, private oy: number, private oz: number,
         /** 网格原本的长度；指向目标时按距离拉伸 */
         private restLen: number, private minScale: number, private maxScale: number) {
         this.node = addPart(pm, parent, ox, oy, oz);
@@ -584,7 +596,7 @@ class Arm {
     private fore: Bone;
 
     /** (sx, sy) = 肩膀的位置；side = 1 / -1，身体的哪一侧（手肘往这一侧顶） */
-    constructor(upper: PartMesh, fore: PartMesh, parent: Laya.Sprite3D, private sx: number, private sy: number,
+    constructor(upper: Laya.Mesh, fore: Laya.Mesh, parent: Laya.Sprite3D, private sx: number, private sy: number,
         private side: number) {
         this.upper = new Bone(upper, parent, sx, sy, 0, ARM / 2, 1, 1);
         this.fore = new Bone(fore, parent, sx, sy - ARM / 2, 0, ARM / 2, 1, 1);
@@ -598,7 +610,8 @@ class Arm {
         dx /= d; dy /= d; dz /= d;
         const r = Math.min(d, 2 * L - 0.004);
         // 手肘顶出去的方向：后、外、略朝下，去掉沿手臂方向的分量
-        let px = this.side * 0.6, py = -0.3, pz = -0.75;
+        const relaxed = this.side > 0 ? smooth((tx - .17) / .21) : 0;
+        let px = this.side * .92 - relaxed * 1.32, py = -.3 - relaxed * 1.32, pz = this.side < 0 ? -0.38 + 1.23 * smooth((tx + 0.15) / 0.28) : -.75 + relaxed * .68;
         const dot = px * dx + py * dy + pz * dz;
         px -= dx * dot; py -= dy * dot; pz -= dz * dot;
         const pl = Math.hypot(px, py, pz) || 1;
@@ -624,6 +637,13 @@ function setSwing(q: Laya.Quaternion, back: number, side: number) {
     q.setValue(sx * cz, -sx * sz, cx * sz, cx * cz);
 }
 
+/** 在当前局部姿势上叠加绕 Y 轴的转动，脚尖和手持物共用。 */
+function turnLocal(q: Laya.Quaternion, angle: number) {
+    const sn = Math.sin(angle / 2), cs = Math.cos(angle / 2);
+    const { x, y, z, w } = q;
+    q.setValue(x * cs - z * sn, y * cs + w * sn, z * cs + x * sn, w * cs - y * sn);
+}
+
 export class ArcherModel {
     readonly root = new Laya.Sprite3D("Player");
     private body = new Laya.Sprite3D("Body");
@@ -633,9 +653,9 @@ export class ArcherModel {
     private shinR: Laya.MeshSprite3D;
     private armBow: Arm;
     private armDraw: Arm;
-    private tail1: Laya.MeshSprite3D;
-    private tail2: Laya.MeshSprite3D;
-    private cape: Laya.MeshSprite3D;
+    private ponytail: Laya.MeshSprite3D;
+    private scarfTip: Laya.MeshSprite3D;
+    private scarf: Laya.MeshSprite3D;
     private bow: Laya.MeshSprite3D;
     private strTop: Bone;
     private strBot: Bone;
@@ -644,16 +664,16 @@ export class ArcherModel {
     private walkPhase = 0;
     private walkAmp = 0;
     private time = 0;
-    /** 头发/后摆往后飘的程度，比走路的起停慢半拍 */
+    /** 头发/围巾往后飘的程度，比走路的起停慢半拍 */
     private flow = 0;
     private qA = new Laya.Quaternion();
     private qB = new Laya.Quaternion();
     private qKneeL = new Laya.Quaternion();
     private qKneeR = new Laya.Quaternion();
     private qBow = new Laya.Quaternion();
-    private qTail1 = new Laya.Quaternion();
-    private qTail2 = new Laya.Quaternion();
-    private qCape = new Laya.Quaternion();
+    private qPonytail = new Laya.Quaternion();
+    private qScarfTip = new Laya.Quaternion();
+    private qScarf = new Laya.Quaternion();
     private vBody = new Laya.Vector3(0, HIP, 0);
     private vBow = new Laya.Vector3();
     private vNock = new Laya.Vector3();
@@ -664,8 +684,8 @@ export class ArcherModel {
 
     constructor() {
         // 腿：大腿接在胯上，小腿接在大腿的膝盖处
-        this.legL = addPart(build(mb => buildThigh(mb, true)), this.root, 0.085, HIP, 0);
-        this.legR = addPart(build(mb => buildThigh(mb, false)), this.root, -0.085, HIP, 0);
+        this.legL = addPart(build(buildThigh), this.root, 0.155, HIP, 0);
+        this.legR = addPart(build(buildThigh), this.root, -0.155, HIP, 0);
         const shin = build(buildShin);
         this.shinL = addPart(shin, this.legL, 0, -KNEE, 0);
         this.shinR = addPart(shin, this.legR, 0, -KNEE, 0);
@@ -673,32 +693,29 @@ export class ArcherModel {
         this.body.transform.localPosition = this.vBody;
         this.root.addChild(this.body);
 
-        this.cape = addPart(build(buildCape, 0), this.body, 0, 0.1, -0.17);
         addPart(build(buildTorso), this.body, 0, 0, 0);
+        const head = addPart(build(buildHead), this.body, -.053, NECK, 0.01);
+        const headPose = new Laya.Quaternion(0, 0, -.098, .9951864);
+        turnLocal(headPose, .021);
+        head.transform.localRotation = headPose;
+        this.ponytail = addPart(build(buildTail), head, 0, 0.599, -0.208);
+        this.scarf = addPart(build(mb => buildScarf(mb, false)), this.body, -0.039, 0.397, -0.236);
+        this.scarfTip = addPart(build(mb => buildScarf(mb, true)), this.scarf, 0, -0.36, 0);
 
-        // 头按写实比例缩小（约七头身）；描边粗细除以缩放，缩小后和身体的一样粗
-        const head = addPart(build(buildHead, OUTLINE / HEAD), this.body, 0, NECK, 0);
-        head.transform.localScale = new Laya.Vector3(HEAD, HEAD, HEAD);
-
-        // 马尾：两节，第二节接在第一节末端
-        this.tail1 = addPart(build(mb => buildTail(mb, false), OUTLINE / TAIL), this.body, 0, NECK + 0.41 * HEAD, -0.13 * HEAD);
-        this.tail1.transform.localScale = new Laya.Vector3(TAIL, TAIL, TAIL);
-        this.tail2 = addPart(build(mb => buildTail(mb, true), OUTLINE / TAIL), this.tail1, 0, -TAIL_SEG, 0);
-
-        this.armBow = new Arm(build(mb => buildUpperArm(mb, true)), build(mb => buildForearm(mb, true)),
+        this.armBow = new Arm(build(buildUpperArm), build(mb => buildForearm(mb, true)),
             this.body, SHOULDER_X, SHOULDER_Y, 1);
-        this.armDraw = new Arm(build(mb => buildUpperArm(mb, false)), build(mb => buildForearm(mb, false)),
+        this.armDraw = new Arm(build(buildUpperArm), build(mb => buildForearm(mb, false)),
             this.body, -SHOULDER_X, SHOULDER_Y, -1);
 
-        this.bow = addPart(build(buildBow, 0), this.body, 0, 0, 0);
+        this.bow = addPart(build(buildBow), this.body, 0, 0, 0);
 
         // 弓弦：上下两段，各自从弓梢指向搭箭点，拉弓时一起往后折
-        const str = build(mb => tube(mb, 0, 0, 0, 0, -1, 0, 0.008, 0.008, STRING, 3), 0);
+        const str = build(mb => tube(mb, 0, 0, 0, 0, -1, 0, 0.008, 0.008, STRING, 3));
         this.strTop = new Bone(str, this.bow, 0, TIP_Y, TIP_Z, 1, 0.1, 10);
         this.strBot = new Bone(str, this.bow, 0, -TIP_Y, TIP_Z, 1, 0.1, 10);
 
         // 搭在弦上的箭，只在拉弓时显示
-        this.nocked = addPart({ mesh: arrowMesh(), hull: null }, this.bow, 0, 0, 0);
+        this.nocked = addPart(arrowMesh(), this.bow, 0, 0, 0);
         this.nocked.active = false;
 
         this.pose(0, false, 0, 0, false);
@@ -724,12 +741,15 @@ export class ArcherModel {
 
         // 腿：大腿绕胯前后摆，两条腿相反；往前迈的那条腿膝盖弯起来（小腿往后收），落地时伸直
         const stride = Math.cos(this.walkPhase) * this.walkAmp;
-        setSwing(this.qA, swing * 0.55 - Math.max(0, -stride) * 0.25, 0);
-        setSwing(this.qB, -swing * 0.55 - Math.max(0, stride) * 0.25, 0);
+        const stance = 0.229 * (1 - this.walkAmp);
+        setSwing(this.qA, swing * 0.55 - Math.max(0, -stride) * 0.25, stance);
+        setSwing(this.qB, -swing * 0.55 - Math.max(0, stride) * 0.25, -stance);
         this.legL.transform.localRotation = this.qA;
         this.legR.transform.localRotation = this.qB;
-        setSwing(this.qKneeL, 0.04 + Math.max(0, -stride) * 1.1, 0);
-        setSwing(this.qKneeR, 0.04 + Math.max(0, stride) * 1.1, 0);
+        setSwing(this.qKneeL, 0.04 + Math.max(0, -stride) * 1.1, -stance * .62);
+        setSwing(this.qKneeR, 0.04 + Math.max(0, stride) * 1.1, stance * .62);
+        turnLocal(this.qKneeL, stance * 2.38);
+        turnLocal(this.qKneeR, -stance * 2.38);
         this.shinL.transform.localRotation = this.qKneeL;
         this.shinR.transform.localRotation = this.qKneeR;
 
@@ -738,23 +758,21 @@ export class ArcherModel {
             + Math.sin(this.time * 2.2) * 0.01 * (1 - this.walkAmp);
         this.body.transform.localPosition = this.vBody;
 
-        // 马尾：站着时垂在背后轻轻晃，跑起来往后飘并随步子起伏；第二节比第一节更飘
+        // 发束斜向后上方，围巾第二节滞后于领口。
         const f = this.flow, bounce = Math.sin(this.walkPhase * 2) * this.walkAmp;
-        const sway = Math.sin(this.time * 1.7) * (0.07 + 0.05 * f);
-        setSwing(this.qTail1, 0.32 + 0.75 * f + bounce * 0.08, sway);
-        setSwing(this.qTail2, -0.14 + 0.3 * f + Math.sin(this.walkPhase * 2 - 1.2) * this.walkAmp * 0.16,
-            Math.sin(this.time * 1.7 - 0.9) * (0.1 + 0.08 * f));
-        this.tail1.transform.localRotation = this.qTail1;
-        this.tail2.transform.localRotation = this.qTail2;
-
-        // 后摆
-        setSwing(this.qCape, 0.18 + 0.6 * f + bounce * 0.1, Math.sin(this.time * 1.3) * 0.04);
-        this.cape.transform.localRotation = this.qCape;
+        const sway = Math.sin(this.time * 1.7);
+        setSwing(this.qPonytail, 2.04 - 0.39 * f + bounce * 0.09, sway * 0.12);
+        this.ponytail.transform.localRotation = this.qPonytail;
+        setSwing(this.qScarf, 1.18 + 0.368 * f + bounce * 0.09, -0.87 + 0.57 * f + sway * 0.15);
+        this.scarf.transform.localRotation = this.qScarf;
+        setSwing(this.qScarfTip, 0.072 + 0.07 * f + Math.sin(this.walkPhase * 2 - 1.2) * this.walkAmp * 0.19,
+            Math.sin(this.time * 1.7 - 0.9) * 0.24);
+        this.scarfTip.transform.localRotation = this.qScarfTip;
 
         const k = smooth(aim);
         // 持弓手：平时垂在身侧略微靠前（手肘微弯），瞄准时把弓举到身前、手臂伸直
-        const ba = 0.3 + swing * 0.2;
-        const bx = SHOULDER_X + 0.07 + (BOW_AIM[0] - SHOULDER_X - 0.07) * k;
+        const ba = 0.748 + swing * 0.2;
+        const bx = SHOULDER_X + 0.216 + (BOW_AIM[0] - SHOULDER_X - 0.216) * k;
         const by = SHOULDER_Y - REACH * Math.cos(ba) + (BOW_AIM[1] - SHOULDER_Y + REACH * Math.cos(ba)) * k;
         const bz = REACH * Math.sin(ba) + (BOW_AIM[2] - REACH * Math.sin(ba)) * k;
         this.armBow.reach(bx, by, bz);
@@ -762,7 +780,8 @@ export class ArcherModel {
         // 弓跟着持弓手：平时斜着拎在手里（下弓梢朝后，不会戳到地），瞄准时竖直
         this.vBow.setValue(bx, by, bz);
         this.bow.transform.localPosition = this.vBow;
-        setSwing(this.qBow, (1 - k) * 0.7, 0);
+        setSwing(this.qBow, (1 - k) * 0.38, (1 - k) * -0.215);
+        turnLocal(this.qBow, .306 * (1 - k));
         this.bow.transform.localRotation = this.qBow;
 
         // 弓弦和弦上的箭（弓自己的坐标系）
@@ -777,8 +796,12 @@ export class ArcherModel {
 
         // 拉弦手：平时前后摆臂（往前摆时手肘弯得多一些），瞄准时去够搭箭点并跟着弦往后拉，手肘往后外侧顶出去
         const da = -swing * 0.6, dr = REACH - 0.07 * Math.max(0, da);
-        const rx = -SHOULDER_X - 0.04, ry = SHOULDER_Y - dr * Math.cos(da), rz = dr * Math.sin(da);
-        this.armDraw.reach(rx + (BOW_AIM[0] - rx) * k, ry + (BOW_AIM[1] - ry) * k, rz + (BOW_AIM[2] + nockZ - rz) * k);
+        const rest = 1 - this.walkAmp;
+        const rx = -SHOULDER_X - 0.04 + rest * 0.023;
+        const ry = SHOULDER_Y - dr * Math.cos(da) + rest * 0.128, rz = dr * Math.sin(da) + rest * 0.163;
+        // 手腕和搭箭点共用同一轨迹。
+        const wristZ = BOW_AIM[2] + nockZ;
+        this.armDraw.reach(rx + (BOW_AIM[0] - rx) * k, ry + (BOW_AIM[1] - ry) * k, rz + (wristZ - rz) * k);
     }
 
     /**

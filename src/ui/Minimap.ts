@@ -2,6 +2,7 @@ import { cellColor } from "../world/ChunkRenderer";
 import { Vec2 } from "../world/PathFinder";
 import { SpawnInfo } from "../world/Spawns";
 import { rgbToCss, unitDef } from "../data/Units";
+import { gridHeight } from "../world/WorldGen";
 import { NavGrid } from "../world/NavGrid";
 import { CELL, CHUNK_CELLS, CHUNK_SIZE, Cell, chunkKey } from "../world/WorldConfig";
 import { areaKeyAt, isNamedArea, newPlaceInfo, placeAt } from "../world/Areas";
@@ -356,18 +357,22 @@ export class Minimap {
         for (let lz = 0; lz < N; lz++) {
             for (let lx = 0; lx < N; lx++) {
                 // 草地、沙地按地貌着色（荒原枯黄、北域雪白……）
+                const gx = cx * N + lx, gz = cz * N + lz;
                 const kind = data.kindLocal(lx, lz);
-                const wx = (cx * N + lx + 0.5) * CELL, wz = (cz * N + lz + 0.5) * CELL;
+                const wx = (gx + 0.5) * CELL, wz = (gz + 0.5) * CELL;
                 const c = this.terraces && this.terraces.onTop(wx, wz) ? MAP_TERRACE_COLOR : cellColor(kind, wx, wz);
                 // 水用固定的蓝色（不走 cellColor 的水底色）；灵桥、灵门走 COLORS 里的冷色（5.10）
                 const water = kind === Cell.Water;
                 const k = (lz + 1) * M + lx + 1, key = keys[k];
                 const edge = keys[k - 1] !== key || keys[k + 1] !== key || keys[k - M] !== key || keys[k + M] !== key;
-                const f = edge ? 0.35 : 1;
+                // 西北向光照。保留道路、桥和水面的辨识度。
+                const relief = kind === Cell.Grass || kind === Cell.Sand || kind === Cell.Mountain
+                    ? Math.max(0.64, Math.min(1.18, 1 + 0.14 * (gridHeight(gx + 1, gz + 1) - gridHeight(gx, gz)))) : 1;
+                const f = edge ? 0.35 : relief;
                 const i = (lz * N + lx) * 4;
-                px[i] = (water ? 0.22 : c[0]) * 255 * f;
-                px[i + 1] = (water ? 0.45 : c[1]) * 255 * f;
-                px[i + 2] = (water ? 0.78 : c[2]) * 255 * f;
+                px[i] = Math.min(255, (water ? 0.16 : c[0]) * 255 * f);
+                px[i + 1] = Math.min(255, (water ? 0.73 : c[1]) * 255 * f);
+                px[i + 2] = Math.min(255, (water ? 0.71 : c[2]) * 255 * f);
                 px[i + 3] = 255;
             }
         }
@@ -545,7 +550,8 @@ export class Minimap {
         ], "#3388ff", "#ffffff", 1.5);
         // 大地图画白框和北线；小地图的金环、"北"由 FGUI 主界面画
         if (pane.big) {
-            g.drawRect(0, 0, S, S, null, "#ffffff", 2);
+            g.drawRect(0, 0, S, S, null, "#482617", 8);
+            g.drawRect(3, 3, S - 6, S - 6, null, "#efb764", 2);
             g.drawLine(S / 2, 3, S / 2, 12, "#ffffff", 1);   // 北 = -Z = 上方
         }
     }

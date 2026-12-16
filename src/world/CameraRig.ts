@@ -28,7 +28,7 @@ export interface CamPoint { x: number; y: number; z: number; }
 /**
  * 跟随位置（纯函数）：镜头绕角色 (px, pz) 按 dist / yaw / pitch 应该在的位置，不含震动。
  * 镜头到角色的距离和原来固定镜头一样（水平 0.75、竖直 0.85 倍 dist）；视线被山挡住时抬高，
- * 沿 角色->镜头 采样 12 次，保证视线高出地面至少 1.5 米。ground 是地面高度函数（游戏里是 groundY）。
+ * 沿角色到镜头采样 12 次。净空从角色视点过渡到 1.5 米，近距离缩放时避免被第一采样点强制俯视。
  */
 export function followPoint(px: number, pz: number, dist: number, yaw: number, pitch: number,
     ground: (x: number, z: number) => number, out: CamPoint): CamPoint {
@@ -40,7 +40,7 @@ export function followPoint(px: number, pz: number, dist: number, yaw: number, p
     let ty = py + r * Math.sin(pitch);
     for (let i = 1; i <= 12; i++) {
         const t = i / 12;
-        const h = ground(px + (tx - px) * t, pz + (tz - pz) * t) + 1.5;
+        const h = ground(px + (tx - px) * t, pz + (tz - pz) * t) + 1 + Math.min(0.5, t * 1.5);
         ty = Math.max(ty, eye + (h - eye) / t);
     }
     out.x = tx; out.y = ty; out.z = tz;
@@ -88,11 +88,11 @@ export function introStart(px: number, pz: number, look: { x: number; z: number 
 }
 
 export class CameraRig {
-    private camDist = 26;
+    private camDist = 12;
     /** 镜头绕角色的水平角（弧度）：0 = 镜头在角色的 +Z 方向，朝 -Z 看 */
     private camYaw = 0;
-    /** 镜头俯仰角（弧度），默认约 48.6°，和原来固定镜头的角度一样 */
-    private camPitch = Math.atan2(0.85, 0.75);
+    /** 镜头俯仰角（弧度），默认 22°，让前坡和远处的山脊同时入画 */
+    private camPitch = 22 * Math.PI / 180;
     private ray = new Laya.Ray(new Laya.Vector3(), new Laya.Vector3());
     private v2 = new Laya.Vector2();
     private camPos = new Laya.Vector3();
@@ -211,7 +211,7 @@ export class CameraRig {
         const py = groundY(p.x, p.z);
         const f = followPoint(p.x, p.z, this.camDist, this.camYaw, this.camPitch, groundY, this.follow);
         const tg = this.introTarget;
-        tg.x = p.x; tg.y = py + 1; tg.z = p.z;
+        tg.x = p.x; tg.y = py + this.focusHeight(); tg.z = p.z;
         const pos = this.introPos, at = this.introAt;
         introPose(introEase(this.introT / this.introDur), this.introFrom, this.introLook, f, tg, pos, at);
         this.shakeOff.setValue(0, 0, 0);
@@ -224,6 +224,12 @@ export class CameraRig {
 
     /** 当前是否在震动（DEBUG 用） */
     get shaking() { return this.shakeLeft > 0; }
+
+    // 低角度探索时给山脊和风车留出天空。俯视和贴身缩放时逐渐回到角色中心。
+    private focusHeight(): number {
+        const tilt = Math.max(0, Math.min(1, (0.78 - this.camPitch) / 0.39));
+        return 1 + Math.min(2.45, (this.camDist - 3.5) * 0.29) * tilt;
+    }
 
     /** 每帧跟随 p（角色的水平位置） */
     update(dt: number, p: Vec2) {
@@ -254,7 +260,7 @@ export class CameraRig {
         if (this.camPos.x === 0 && this.camPos.z === 0) this.camPos.setValue(tx, ty, tz);
         else this.camPos.setValue(cx + (tx - cx) * k, cy + (ty - cy) * k, cz + (tz - cz) * k);
         this.camera.transform.position = this.camPos;
-        this.camTarget.setValue(p.x, py + 1, p.z);
+        this.camTarget.setValue(p.x, py + this.focusHeight(), p.z);
         this.camera.transform.lookAt(this.camTarget, this.up, false, true);
     }
 

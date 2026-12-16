@@ -64,15 +64,15 @@ test("印章最小尺寸：小于设计值时按设计值，天然的锁没有�
 });
 
 test("每种印章的格子：环上换成对应类型，内圈清掉树和灌木（字面量）", () => {
-    // 盖章前块 (2,2)：729 草、1 岩石、275 树、19 灌木
-    assert.deepEqual(hist(generateChunk(CX, CZ).kinds), { 0: 729, 5: 1, 6: 275, 7: 19 });
+    // 盖章前块 (2,2)：938 草、1 岩石、66 树、19 灌木
+    assert.deepEqual(hist(generateChunk(CX, CZ).kinds), { 0: 938, 5: 1, 6: 66, 7: 19 });
     const cases: [string, number, number, Record<number, number>][] = [
         // 印章, 环的格子类型, 改了的格子数, 盖章后的统计
-        ["moat", 4, 227, { 0: 583, 4: 216, 5: 1, 6: 207, 7: 17 }],
-        ["bush", 14, 135, { 0: 646, 5: 1, 6: 236, 7: 17, 14: 124 }],
-        ["crackedRock", 12, 99, { 0: 673, 5: 1, 6: 244, 7: 18, 12: 88 }],
-        ["vineWall", 13, 99, { 0: 673, 5: 1, 6: 244, 7: 18, 13: 88 }],
-        ["none", -1, 11, { 0: 740, 5: 1, 6: 265, 7: 18 }],
+        ["moat", 4, 218, { 0: 734, 4: 216, 5: 1, 6: 56, 7: 17 }],
+        ["bush", 14, 126, { 0: 822, 5: 1, 6: 60, 7: 17, 14: 124 }],
+        ["crackedRock", 12, 90, { 0: 857, 5: 1, 6: 60, 7: 18, 12: 88 }],
+        ["vineWall", 13, 90, { 0: 857, 5: 1, 6: 60, 7: 18, 13: 88 }],
+        ["none", -1, 2, { 0: 940, 5: 1, 6: 65, 7: 18 }],
     ];
     for (const [stamp, ring, changed, after] of cases) {
         const s = spot("t", stamp, []);
@@ -124,7 +124,7 @@ test("印章不改范围外的格子：外圈包围盒外、旁边的块和远�
         if (nearFar(CX, CZ, lx, lz, s).near > 16) outsideDiff++; else insideDiff++;
     }
     assert.equal(outsideDiff, 0, "外半径 16 米之外一格都不改");
-    assert.equal(insideDiff, 227);
+    assert.equal(insideDiff, 218);
     // 外圈 16 米只覆盖块 (2,2)；块 (3,2)、(1,1)、(-5,7) 和没有钩子时逐格相同
     assert.deepEqual(reg.inChunk(3, 2), []);
     for (const [cx, cz] of [[3, 2], [1, 1], [-5, 7]]) {
@@ -150,7 +150,7 @@ test("锁点跨块：外圈压在块边上时两边的块都盖到", () => {
 
 // ───────────────────────── 钩子链 ─────────────────────────
 
-test("没有钩子时生成结果和改动前逐格相同（49 块的校验和，字面量）", () => {
+test("没有钩子时生成结果和晴日牧歌地形基线逐格相同（49 块的校验和，字面量）", () => {
     setChunkStamp(null);
     const fnv = () => {
         let h = 2166136261 >>> 0;
@@ -160,13 +160,13 @@ test("没有钩子时生成结果和改动前逐格相同（49 块的校验和�
         }
         return h;
     };
-    // 382180424 是改钩子之前（3.7 的 WorldGen）算出来的
-    assert.equal(fnv(), 382180424);
+    // 牧歌坪保留西溪与小院，外区使用阶段 5 的山体通行规则。
+    assert.equal(fnv(), 1115276788);
     setChunkStamp([]);
-    assert.equal(fnv(), 382180424, "空数组 = 没有钩子");
+    assert.equal(fnv(), 1115276788, "空数组 = 没有钩子");
     // 挂上没有锁点、没有聚落的注册表，结果也一样
     setChunkStamp([new TownRegistry().stamp, new LockStampRegistry().stamp]);
-    try { assert.equal(fnv(), 382180424, "空注册表"); } finally { setChunkStamp(null); }
+    try { assert.equal(fnv(), 1115276788, "空注册表"); } finally { setChunkStamp(null); }
 });
 
 test("两个钩子串起来：按数组顺序调用；单个函数的旧写法仍然可用；每次调用整体替换", () => {
@@ -199,7 +199,7 @@ test("聚落 + 锁点串起来：锁点的环盖在聚落地面上，聚落的�
     const locks = new LockStampRegistry();
     locks.add(spot("t", "moat", ["swim"]));
     const d = withStamps([towns.stamp, locks.stamp], () => generateChunk(CX, CZ));
-    assert.deepEqual(hist(d.kinds), { 0: 357, 2: 324, 4: 216, 6: 118, 7: 9 });
+    assert.deepEqual(hist(d.kinds), { 0: 442, 2: 324, 4: 216, 6: 33, 7: 9 });
     // 环上全是水（聚落先铺的路被锁点盖掉），内圈是聚落的路
     const s = locks.all[0];
     for (let lz = 0; lz < N; lz++) for (let lx = 0; lx < N; lx++) {

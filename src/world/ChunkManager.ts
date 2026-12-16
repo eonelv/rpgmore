@@ -1,4 +1,4 @@
-import { ChunkMesh, TerrainLayer, buildChunkMeshes, buildChunkMeshesSteps, buildWaterMesh, createWorldMaterials } from "./ChunkRenderer";
+import { ChunkMesh, TerrainLayer, buildChunkMeshes, buildChunkMeshesSteps, buildWaterMesh, createWorldMaterials, terrainSprite } from "./ChunkRenderer";
 import { NavGrid } from "./NavGrid";
 import {
     CHUNK_SIZE, LOAD_DIST, LOAD_RADIUS, LOD_BUILD_DIST, LOD_FAR_DIST, LOD_NEAR_DIST, UNLOAD_DIST, chunkKey,
@@ -252,10 +252,7 @@ export class ChunkManager {
         c.meshes = parts.map(p => p.mesh);
         c.layers = parts.map(p => p.layer);
         c.terrain = parts.map(p => {
-            const ms = new Laya.MeshSprite3D(p.mesh);
-            ms.meshRenderer.sharedMaterial = this.terrainMat[p.layer];
-            // 地形有 ShadowCaster pass 只是为了写相机深度图（场景迷雾）；不投影，和原来一样
-            ms.meshRenderer.castShadow = false;
+            const ms = terrainSprite(p, this.terrainMat[p.layer]);
             if (this.hidden.has(p.layer)) ms.active = false;
             c.root.addChild(ms);
             return ms;

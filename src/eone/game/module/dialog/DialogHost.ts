@@ -1,8 +1,8 @@
+import { paperCard } from "../../../../ui/kit/Skins";
 import { DialogTable } from "../../../../data/Dialogs";
 import { NpcDef } from "../../../../data/Npcs";
 import { Dialog } from "../../../../game/quest/Dialog";
 import { UI_Z } from "../../../../ui/Layers";
-import { FALLBACK, TEXT_COLOR } from "../../../../ui/kit/Skins";
 import { TALK_PROMPT_H, talkPromptRect } from "../../../../ui/panels/TalkPrompt";
 import { styleText } from "../../../../ui/panels/Widgets";
 import { UIMgr } from "../../../core/ui/UIMgr";
@@ -66,7 +66,8 @@ export class DialogHost {
             this._prompt.on(Laya.Event.CLICK, this, () => this.onPromptTap());
         }
         this._prompt.visible = false;
-        styleText(this._promptText, 16, TEXT_COLOR.body);
+        styleText(this._promptText, 17, "#482617");
+        this._promptText.stroke = 0;
         this._promptText.align = "center";
         this._promptText.valign = "middle";
         this._prompt.addChild(this._promptText);
@@ -142,6 +143,6 @@ export class DialogHost {
         this._promptText.size(r.w, TALK_PROMPT_H);
         const g = this._prompt.graphics;
         g.clear();
-        g.drawRect(0, 0, r.w, TALK_PROMPT_H, FALLBACK.tooltip, FALLBACK.panelLine, 1);
+        paperCard(g, 0, 0, r.w, TALK_PROMPT_H);
     }
 }

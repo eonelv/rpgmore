@@ -1,4 +1,4 @@
-import { AbilitiesView, InventoryView, ItemRules, PanelStats, TextLine } from "../../../../ui/panels/PanelData";
+import { PANEL_COLOR, AbilitiesView, InventoryView, ItemRules, PanelStats, TextLine } from "../../../../ui/panels/PanelData";
 
 /**
  * PanelDeps - 背包、角色界面要读的数据（组装根 Game.ts 注入，结构接口见 ui/panels/PanelData）。
@@ -27,7 +27,7 @@ export class PanelHost {
     public static onClose: (key: string) => void = () => { };
 
     /** 面板离舞台边缘至少留多少像素 */
-    private static readonly MARGIN = 12;
+    private static readonly MARGIN = 24;
 
     /**
      * 面板放不下舞台时等比缩小并居中（竖屏手机：舞台 422×750，面板 1000×640）。
@@ -40,9 +40,23 @@ export class PanelHost {
         const W = Laya.stage.width;
         const H = Laya.stage.height;
         const m = PanelHost.MARGIN;
-        const s = Math.min(1, (W - m * 2) / view.width, (H - m * 2) / view.height);
+        const s = Math.min(1.12, (W - m * 2) / view.width, (H - m * 2 - 18) / view.height);
         view.setScale(s, s);
-        view.setXY(Math.round((W - view.width * s) / 2), Math.round((H - view.height * s) / 2));
+        view.setXY(Math.round((W - view.width * s) / 2), Math.round((H - view.height * s) / 2 + 9));
+    }
+
+    /** 纸页上的说明使用深墨，悬浮比较框仍采用深底浅字。 */
+    public static paper(lines: readonly TextLine[]): string {
+        return PanelHost.ubb(lines.map(({ text, color }) => ({
+            text, color: color === PANEL_COLOR.up ? "#35701a" :
+                color === PANEL_COLOR.down || color === PANEL_COLOR.warn ? "#b82319" :
+                color === PANEL_COLOR.dim ? "#794728" : "#482617",
+        })));
+    }
+
+    public static ink(field: fgui.GTextField): void {
+        field.stroke = 0;
+        field.color = "#482617";
     }
 
     /** TextLine 列表 → UBB 文字（一行一条，带颜色） */

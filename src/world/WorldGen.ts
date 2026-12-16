@@ -11,15 +11,34 @@ import { BP, biomeParams } from "./Biome";
  *    主干道只跨窄水面（修桥）；遇到大水面时依次尝试向两侧绕行，都绕不开就不修这一段。
  * 2. 小路：每个大区 0~2 条，从主干道中段分叉出去，路宽约 4 米，只跨很窄的溪流，
  *    遇到宽水面就在岸边结束。
- * 3. 其余地方是大片相连的草地、森林、山和水。大水面不能通过。
+ * 3. 草坡和山脊可走，陡壁需要攀爬，水面需要桥、冰或游泳。
  *
  * 连通性：不再保证任意两点可达（大湖、山脉会挡路）。
- * 块内完全被围住的小块空地会填成灌木；寻路找不到路时会走到离目标最近的可达位置。
+ * 块内被围住且不临山的小块空地会填成灌木；寻路找不到路时会走到离目标最近的可达位置。
  */
 
 export const WATER_Y = -2.0;
-/** 桥面/道路的最低高度 */
-export const WALK_MIN_Y = WATER_Y + 0.15;
+
+/** 水位基准之上留出桥面和冰层的净空。 */
+export const DECK_CLEARANCE = 0.15;
+
+// 牧歌坪西溪绕过出生点西侧，穿主路后汇入浅潭。坐标固定在世界中。
+function brookX(z: number): number {
+    return -12 + 5 * Math.sin(z / 19) + 2 * Math.sin(z / 8);
+}
+
+/** 牧歌坪与外区平滑衔接。外区保持关卡摆放使用的原始水位与地形。 */
+function pastureWeight(x: number, z: number): number {
+    return (1 - smoothstep(90, 130, Math.abs(z))) * (1 - smoothstep(100, 180, Math.abs(x)));
+}
+
+export function waterY(x: number, z: number): number {
+    const level = WATER_Y;
+    if (x < -105 || x > 85 || z < -180 || z > 130) return level;
+    const weight = (1 - smoothstep(35, 95, Math.abs(x + 10))) * (1 - smoothstep(90, 150, Math.abs(z + 24)));
+    const stream = WATER_Y + 1.4 * (1 - smoothstep(12, 16, z)) + 1.8 * (1 - smoothstep(-32, -28, z));
+    return level + weight * (stream - level);
+}
 
 /** 水体判定阈值（与 generateChunk 一致） */
 export const WATER_NOISE = 0.36;
@@ -56,6 +75,14 @@ export function terrainNoise(wx: number, wz: number): number {
         const d = Math.abs(fbm(wx / 700, wz / 700, 3, SEED + 5300) - 0.5);
         if (d < RIVER_OUT) n -= river * RIVER_DEPTH * (1 - smoothstep(RIVER_IN, RIVER_OUT, d));
     }
+    if (wx > -46 && wx < 22 && wz > -92 && wz < 88) {
+        const d = Math.abs(wx - brookX(wz));
+        const end = smoothstep(60, 90, Math.abs(wz + 2));
+        const width = 5 + 1.3 * Math.sin(wz / 10) + 4 * smoothstep(52, 73, wz);
+        // 河槽、浅滩、河堤连续过渡，宽窄变化的水线也参与桥梁规划。
+        const bed = 0.23 + 0.13 * smoothstep(0, width, d) + 0.12 * smoothstep(width, width + 8, d);
+        n += (bed - n) * (1 - end) * (1 - smoothstep(width + 4, width + 14, d));
+    }
     return n;
 }
 
@@ -65,7 +92,7 @@ const RIVER_OUT = 0.016;
 const RIVER_DEPTH = 0.22;
 
 /** 不含山体的基础地形高度（米）：以水岸（n = WATER_NOISE）为基准，按地貌的起伏倍数缩放，水岸高度不随地貌变 */
-function baseHeight(wx: number, wz: number, n: number): number {
+function worldHeight(wx: number, wz: number, n: number): number {
     const relief = biomeParams(wx, wz)[BP.Relief];
     return (WATER_NOISE - 0.5) * 14 + (n - WATER_NOISE) * 14 * relief + rollingHills(wx, wz, n, relief);
 }
@@ -82,6 +109,54 @@ function rollingHills(wx: number, wz: number, n: number, relief: number): number
     if (land <= 0) return 0;
     const f = fbm(wx / 70, wz / 70, 2, SEED + 5400);
     return smoothstep(0.3, 0.75, f) * HILL_HEIGHT * relief * land;
+}
+
+function baseHeight(wx: number, wz: number, n: number, mountain: number): number {
+    const weight = pastureWeight(wx, wz);
+    if (!weight) return worldHeight(wx, wz, n);
+    const local = pastureHeight(wx, wz, n, mountain);
+    return weight === 1 ? local : weight * local + (1 - weight) * worldHeight(wx, wz, n);
+}
+
+/** 起伏随当地水位升降。近水处一侧露岩坎，另一侧留浅滩。 */
+function pastureHeight(wx: number, wz: number, n: number, mountain: number): number {
+    const relief = biomeParams(wx, wz)[BP.Relief];
+    const d = n - WATER_NOISE;
+    const datum = waterY(wx, wz);
+    if (d <= 0) return datum + d * 17;
+    const bank = valueNoise(wx / 48, wz / 48, SEED + 5410);
+    const hill = fbm(wx / 76, wz / 76, 2, SEED + 5400);
+    const knoll = valueNoise(wx / 24, wz / 24, SEED + 5401);
+    const meadow = 6 * smoothstep(0.27, 0.78, hill) + 1.65 * smoothstep(0.32, 0.82, knoll);
+    const ledge = 3.6 * smoothstep(0.4, 0.8, bank) * smoothstep(0.012, 0.075, d);
+    // 各地貌共用的丘陵骨架。宽坡与窄岩坎交替，两侧不等高，沿水线平滑收束。
+    const contour = valueNoise(wx / 108 + knoll * 0.09, wz / 108 + hill * 0.16, SEED + 5462);
+    const terraces = 5.5 * smoothstep(0.32, 0.69, contour)
+        + 3.2 * smoothstep(0.53, 0.61, contour) + 4.5 * smoothstep(0.71, 0.9, contour);
+    // 山体已有独立坡度和盘山路，不能再叠一道陡坎截断原有登顶路线。
+    const natural = smoothstep(110, 210, Math.max(Math.abs(wx + 10), Math.abs(wz + 18)));
+    const upland = natural * terraces * smoothstep(0.015, 0.22, d) / (1 + 0.055 * mountain);
+    // 出生路口的磨坊在低矮草台上，路面和西溪保持原高。
+    const rise = wx > 7 && wx < 35 && wz > 0 && wz < 34
+        ? 2.7 * (1 - smoothstep(0.32, 1, Math.hypot((wx - 21) / 14, (wz - 17) / 17))) : 0;
+    return datum + 14 * d * relief + ledge + (upland + meadow * smoothstep(0.02, 0.16, d)) * relief
+        + rise * smoothstep(0, 0.035, d);
+}
+
+/** 牧歌坪西岸的草台、后山和湖东山脊，边界自然融入程序地形。 */
+function pastureRidge(x: number, z: number): number {
+    if (x < -110 || x > 180 || z < -115 || z > 55) return 0;
+    const u = x + 5 * Math.sin(z / 13), v = z + 3 * Math.sin(x / 11);
+    const shelf = 1 - smoothstep(0.38, 1, Math.hypot((u + 42) / 31, (v - 6) / 44));
+    const radius = Math.hypot((u + 55) / 48, (v + 49) / 56);
+    const summit = 1 - smoothstep(0.06, 1, radius);
+    // 临溪侧分成岩坎与缓坡；向西一侧留连续的登顶坡道。
+    const bank = brookX(z) - x + 2 * Math.sin(z / 5);
+    const west = 0.32 * smoothstep(6, 23, bank) + 0.24 * smoothstep(22, 28, bank)
+        + 0.44 * smoothstep(27, 44, bank);
+    const crown = 1 - smoothstep(0.26, 0.48, radius);
+    const east = 1 - smoothstep(0.18, 1, Math.hypot((u - 116) / 46, (v + 18) / 58));
+    return (10 * shelf + 27 * summit + 7 * crown) * west + 21 * east;
 }
 
 /**
@@ -102,7 +177,7 @@ function smoothstep(a: number, b: number, x: number): number {
 
 /** 山峰最大高度（米，叠加在基础地形之上） */
 const MOUNTAIN_HEIGHT = 42;
-/** 山体高度超过这个值（米）的格子是不可走的山 */
+/** 山体起点（米），缓坡和峰顶可步行，陡壁需攀爬 */
 export const MOUNTAIN_CELL_MIN = 2.2;
 /** 道路中心保留的山体比例（山口略微隆起，而不是完全平的峡谷） */
 const ROAD_KEEP = 0.04;
@@ -114,9 +189,10 @@ export function mountainBase(wx: number, wz: number, n: number): number {
     const mul = p[BP.MtnMul], off = p[BP.MtnOff];
     if (mul <= 0) return 0;
     const mask = smoothstep(0.52, 0.64, fbm(wx / 240, wz / 240, 3, SEED + 900) + off) * smoothstep(0.40, 0.50, n);
-    if (mask <= 0) return 0;
+    const ridgeLocal = pastureRidge(wx, wz) * smoothstep(0.36, 0.46, n);
+    if (mask <= 0) return ridgeLocal;
     const ridge = ridgedFbm(wx / 110, wz / 110, 5, SEED + 700);
-    return mask * (0.1 + ridge * ridge * 1.1) * MOUNTAIN_HEIGHT * mul;
+    return ridgeLocal + mask * (0.1 + ridge * ridge * 1.1) * MOUNTAIN_HEIGHT * mul;
 }
 
 /** 山体高度（米），没有山的地方为 0。n 为 terrainNoise 的值 */
@@ -129,7 +205,8 @@ export function mountainHeight(wx: number, wz: number, n: number): number {
 /** 不含山路修整的地形高度（米） */
 function rawHeight(wx: number, wz: number): number {
     const n = terrainNoise(wx, wz);
-    return baseHeight(wx, wz, n) + mountainHeight(wx, wz, n);
+    const mountain = mountainHeight(wx, wz, n);
+    return baseHeight(wx, wz, n, mountain) + mountain;
 }
 
 /**
@@ -161,6 +238,7 @@ let heightHook: HeightHook | null = null;
  * 数组里不是函数的项忽略，空数组等于取消。
  */
 export function setHeightHook(fn: HeightHook | readonly (HeightHook | null | undefined)[] | null) {
+    vertexX.fill(NaN); // 高度钩子变更后，旧顶点不能再用于通行判定。
     if (!fn) { heightHook = null; return; }
     if (typeof fn === "function") { heightHook = fn; return; }
     const list = fn.filter((f): f is HeightHook => typeof f === "function");
@@ -177,9 +255,32 @@ export function baseTerrainHeight(wx: number, wz: number): number {
     try { return terrainHeight(wx, wz); } finally { heightHook = hook; }
 }
 
-/** 角色站立高度 */
+// 网格顶点由寻路、渲染和人物贴地共享。固定容量，行走距离不影响内存占用。
+const VERTICES = 16384;
+const vertexX = new Float64Array(VERTICES).fill(NaN);
+const vertexZ = new Float64Array(VERTICES);
+const vertexH = new Float64Array(VERTICES);
+export function gridHeight(gx: number, gz: number): number {
+    const i = (gx + gz * 193) & (VERTICES - 1);
+    if (vertexX[i] !== gx || vertexZ[i] !== gz) {
+        vertexH[i] = terrainHeight(gx * CELL, gz * CELL);
+        vertexX[i] = gx;
+        vertexZ[i] = gz;
+    }
+    return vertexH[i];
+}
+
+/** 沿地面和水面网格的同一条对角线插值，避免角色上下坡时陷入地面。 */
 export function groundY(wx: number, wz: number): number {
-    return Math.max(terrainHeight(wx, wz), WALK_MIN_Y);
+    if (!pastureWeight(wx, wz)) return Math.max(terrainHeight(wx, wz), WATER_Y + DECK_CLEARANCE);
+    const x = Math.floor(wx / CELL), z = Math.floor(wz / CELL);
+    const u = wx / CELL - x, v = wz / CELL - z;
+    const a = 1 - Math.max(u, v), b = Math.min(u, v), c = Math.abs(u - v);
+    const i = u > v ? x + 1 : x, j = u > v ? z : z + 1;
+    const land = a * gridHeight(x, z) + b * gridHeight(x + 1, z + 1) + c * gridHeight(i, j);
+    const water = a * waterY(x * CELL, z * CELL) + b * waterY((x + 1) * CELL, (z + 1) * CELL)
+        + c * waterY(i * CELL, j * CELL);
+    return Math.max(land, water + DECK_CLEARANCE);
 }
 
 // ==================== 道路网 ====================
@@ -495,7 +596,7 @@ function planMountainTrail(peak: P): number[] | null {
         const x = peak.x + (i % W - R) * MTN_GRID, z = peak.z + (((i / W) | 0) - R) * MTN_GRID;
         const tn = terrainNoise(x, z);
         const m = mountainHeight(x, z, tn);
-        hs[i] = baseHeight(x, z, tn) + m;
+        hs[i] = baseHeight(x, z, tn, m) + m;
         return type[i] = tn < WATER_NOISE ? 3 : isTrailGoal(x, z, tn, m) ? 2 : 1;
     };
     const dist = new Float32Array(n).fill(Infinity);
@@ -565,7 +666,7 @@ function planMountainTrail(peak: P): number[] | null {
         for (let i = 1; i < m - 1; i++) s[i] = ys[i - 1] * 0.25 + ys[i] * 0.5 + ys[i + 1] * 0.25;
         ys = s;
     }
-    ys[0] = Math.max(ys[0], WALK_MIN_Y);
+    ys[0] = Math.max(ys[0], waterY(xs[0], zs[0]) + DECK_CLEARANCE);
     for (let i = 1; i < m; i++) {
         const d = Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]) * MTN_GRADE;
         ys[i] = Math.min(Math.max(ys[i], ys[i - 1] - d), ys[i - 1] + d);
@@ -778,10 +879,11 @@ export function trailGroundKind(wx: number, wz: number): number {
     return isSandGround(wx, wz, n) ? Cell.Sand : Cell.Grass;
 }
 
-/** 是否在主干道/小路的路面上（不含山路） */
-export function onRegularRoad(wx: number, wz: number): boolean {
+/** 是否在主干道/小路的路面上（不含山路）。inset 只用于绘制主路草肩。 */
+export function onRegularRoad(wx: number, wz: number, inset = 0): boolean {
     for (const r of roadsNearChunk(Math.floor(wx / CHUNK_SIZE), Math.floor(wz / CHUNK_SIZE))) {
-        if (lineDistance(r, wx, wz, r.style.half) <= r.style.half) return true;
+        const width = r.style.half - (r.style === HIGHWAY ? inset : 0);
+        if (lineDistance(r, wx, wz, width) <= width) return true;
     }
     return false;
 }
@@ -800,7 +902,82 @@ export function spawnWorldPoint(): { x: number; z: number } {
 
 // ==================== 块生成 ====================
 
+export interface Yard {
+    x: number;
+    z: number;
+    mill: boolean;
+    floor: number;
+}
+
+// 路口磨坊、风车岗的配房、十里亭和红叶坡外围的民居。固定点避开主路、NPC 和任务圈。
+const FARM_SITES = [
+    [21, 17, 1], [11, 29, 0], [47, 33, 0],
+    [431, 409, 0], [457, 421, 0],
+    [153, -459, 0], [187, -465, 0], [205, -409, 0],
+    [-485, 1041, 0], [-471, 1057, 0], [-405, 1077, 0],
+];
+
+/** 小院完全落在所属区块，避免相邻区块加载顺序影响建筑与碰撞。 */
+function placeYards(data: ChunkData) {
+    const N = CHUNK_CELLS, k = data.kinds;
+    const ox = data.cx * N, oz = data.cz * N;
+    const index = (x: number, z: number) => z * N + x;
+    const clear = (x: number, z: number) => {
+        const kind = k[index(x, z)];
+        return kind === Cell.Grass || kind === Cell.Tree || kind === Cell.Sand;
+    };
+    function build(x: number, z: number, mill: boolean): boolean {
+        if (x < 2 || z < 2 || x >= N - 2 || z >= N - 2) return false;
+        let low = Infinity, high = -Infinity;
+        for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) {
+            if (i < 2 && j < 2 && !clear(x + i, z + j)) return false;
+            const y = gridHeight(ox + x + i, oz + z + j);
+            low = Math.min(low, y);
+            high = Math.max(high, y);
+        }
+        if (high - low > 1.55 || !clear(x, z + 2)) return false;
+        const wx = (ox + x + 0.5) * CELL, wz = (oz + z + 0.5) * CELL;
+        data.yards.push({ x: wx, z: wz, mill, floor: high + 0.08 });
+        for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+            const p = index(x + i, z + j);
+            if (Math.abs(i) < 2 && Math.abs(j) < 2) k[p] = Cell.Structure;
+            else if (k[p] === Cell.Tree) k[p] = Cell.Grass;
+        }
+        // 两段矮栅栏，门前留六米通道，不能压住路、河道或邻院。
+        if (z + 3 < N) for (let col = x - 1; col <= x + 1; col++) {
+            const p = index(col, z + 3);
+            if (k[p] === Cell.Tree) k[p] = Cell.Grass;
+        }
+        if (z + 3 < N) for (const side of [-1, 1]) {
+            for (let step = 2; step <= 4; step++) {
+                const col = x + side * step;
+                if (col < 0 || col >= N || k[index(col, z + 3)] !== Cell.Grass) break;
+                k[index(col, z + 3)] = Cell.Fence;
+            }
+        }
+        return true;
+    }
+    for (const [x, z, mill] of FARM_SITES) {
+        build(Math.floor(x / CELL) - ox, Math.floor(z / CELL) - oz, !!mill);
+    }
+    // 手工任务区以外，沿陆路寻找平缓空地。保留连续的无人地带。
+    if (Math.abs(data.cx) <= 12 && data.cz >= -14 && data.cz <= 31) return;
+    // 阶段 5 手工摆放区（tools/scene/layout5）：北部三地、明月湖的湖心岛与两岸。
+    // 随机小院有实体碰撞，不能盖住刷怪点、观天石或锁点。
+    const { cx, cz } = data;
+    if (cx >= -33 && cx <= 33 && cz >= -35 && cz <= -13) return;
+    if (cx >= 10 && cx <= 33 && cz >= -13 && cz <= 10 &&
+        (cz <= 0 || cz >= 5 || cx >= 21)) return;
+    if (hash2(data.cx, data.cz, SEED + 5700) > 0.34 || k.indexOf(Cell.Road) < 0) return;
+    for (let z = 5; z < N - 5; z += 2) for (let x = 5; x < N - 5; x += 2) {
+        if (k[index(x, z)] !== Cell.Grass) continue;
+        if (![index(x - 5, z), index(x + 5, z), index(x, z + 5)].some(p => k[p] === Cell.Road)) continue;
+        if (build(x, z, hash2(data.cx, data.cz, SEED + 5702) < 0.18)) return;
+    }
+}
+
 export class ChunkData {
+    readonly yards: Yard[] = [];
     /** 每个格子的类型，索引 = lz * CHUNK_CELLS + lx */
     readonly kinds = new Uint8Array(CHUNK_CELLS * CHUNK_CELLS);
     constructor(readonly cx: number, readonly cz: number) { }
@@ -857,7 +1034,20 @@ export function generateChunk(cx: number, cz: number): ChunkData {
             const n = terrainNoise(wx, wz);
             const raw = lastRawNoise;
             let kind: number = Cell.Grass;
-            if (mountainHeight(wx, wz, n) > MOUNTAIN_CELL_MIN) kind = Cell.Mountain;
+            if (mountainHeight(wx, wz, n) > MOUNTAIN_CELL_MIN) {
+                if (!pastureWeight(wx, wz)) kind = Cell.Mountain;
+                else {
+                    // 同渲染网格的四角取坡度，平缓山肩、草台和顶峰保留为可走地面。
+                    const a = gridHeight(gx, gz), b = gridHeight(gx + 1, gz);
+                    const c = gridHeight(gx, gz + 1), d = gridHeight(gx + 1, gz + 1);
+                    const rise = Math.max(Math.abs(a - b), Math.abs(c - d), Math.abs(a - c), Math.abs(b - d));
+                    if (rise > CELL * 0.86) kind = Cell.Mountain;
+                    else if (rise < CELL * 0.58 && Math.max(a, b, c, d) < 22 &&
+                        hash2(gx, gz, SEED + 5608) < 0.13 * smoothstep(0.34, 0.7, valueNoise(wx / 22, wz / 22, SEED + 5609))) {
+                        kind = Cell.Tree;
+                    }
+                }
+            }
             else if (n < WATER_NOISE) kind = Cell.Water;
             else {
                 // 各阈值按地貌取（biomeParams 返回共享数组，先读出来）
@@ -909,9 +1099,21 @@ export function generateChunk(cx: number, cz: number): ChunkData {
         }
         if (!open && tail < POCKET_MAX) for (let j = 0; j < tail; j++) k[queue[j]] = Cell.Bush;
         function visit(j: number) {
+            // 攀上岩壁就能落脚的平台保持空旷，不用灌木封住。
+            if (k[j] === Cell.Mountain) open = true;
             if (comp[j] < 0 && isWalkableKind(k[j])) { comp[j] = s; queue[tail++] = j; }
         }
     }
+    // 先保留林下灌丛，再疏伐乔木。渲染、采集和寻路都读取相同的结果。
+    for (let i = 0; i < k.length; i++) {
+        if (k[i] !== Cell.Tree) continue;
+        const x = gx0 + i % N, z = gz0 + Math.floor(i / N);
+        const grove = smoothstep(0.36, 0.76, valueNoise(x / 14, z / 14, SEED + 5642));
+        // 林地留成小片，出生路口留出镜头和角色转身的空间。
+        const keep = 0.22 + 0.3 * grove;
+        if ((x - 17) ** 2 + (z - 26) ** 2 <= 25 || hash2(x, z, SEED + 5643) > keep) k[i] = Cell.Grass;
+    }
+    placeYards(data);
     // 3. 印章（3.7 聚落、3.3 锁点）：按挂的顺序覆盖；没有钩子时是空循环
     for (let i = 0; i < chunkStamps.length; i++) chunkStamps[i](data);
     return data;

@@ -31,6 +31,11 @@ export class QuestRender extends RenderBase {
         this._questName = this.getChild("title").asTextField;
         this._step = this.getChild("step").asTextField;
         this._dist = this.getChild("dist").asTextField;
+        this.getChild("bg").visible = false;
+        this._questName.stroke = this._step.stroke = this._dist.stroke = 0;
+        this._questName.bold = true;
+        this._step.color = "#482617";
+        this._dist.color = "#065954";
     }
 
     public set renderData(rd: RenderData) {

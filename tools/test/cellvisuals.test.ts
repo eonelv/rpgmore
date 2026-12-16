@@ -7,6 +7,7 @@
  */
 import { test, assert } from "./run.ts";
 import { COLORS, buildChunkMeshes, cellColor } from "../../src/world/ChunkRenderer.ts";
+import { MeshBuilder } from "../../src/world/MeshBuilder.ts";
 import { ChunkData, generateChunk } from "../../src/world/WorldGen.ts";
 import { CHUNK_CELLS, Cell } from "../../src/world/WorldConfig.ts";
 
@@ -54,9 +55,10 @@ function layerTris(data: ChunkData, kindGlobal: (gx: number, gz: number) => numb
     });
 }
 
-/** 一块全是草地、只有指定格子是 kind 的块（块 (100,100)，远离道路和山） */
-function grassChunkWith(kind: number, cells: [number, number][]): ChunkData {
+/** 用无草花装饰的沙地隔离被测模型，避免把环境三角形计进锁点。 */
+function bareChunkWith(kind: number, cells: [number, number][]): ChunkData {
     const d = new ChunkData(100, 100);
+    d.kinds.fill(Cell.Sand);
     for (const [lx, lz] of cells) d.kinds[lz * CHUNK_CELLS + lx] = kind;
     return d;
 }
@@ -102,36 +104,36 @@ test("小地图上新格子和相邻的普通格子颜色差得开（RGB 欧氏�
 
 test("每种新格子单独一格都会生成非空网格（近处，字面量三角形数）", () => {
     const at: [number, number][] = [[16, 16]];
-    assert.deepEqual(layerTris(grassChunkWith(Cell.Ice, at), ALL_GRASS, false), { base: 2 });
-    assert.deepEqual(layerTris(grassChunkWith(Cell.Rubble, at), ALL_GRASS, false), { granite: 36, strata: 24 });
-    assert.deepEqual(layerTris(grassChunkWith(Cell.CrackedRock, at), ALL_GRASS, false), { base: 20, granite: 47 });
-    assert.deepEqual(layerTris(grassChunkWith(Cell.VineWall, at), ALL_GRASS, false), { base: 10, leafcard: 20 });
-    assert.deepEqual(layerTris(grassChunkWith(Cell.Thicket, at), ALL_GRASS, false), { base: 24, leafcard: 56 });
+    assert.deepEqual(layerTris(bareChunkWith(Cell.Ice, at), ALL_GRASS, false), { base: 2 });
+    assert.deepEqual(layerTris(bareChunkWith(Cell.Rubble, at), ALL_GRASS, false), { granite: 36, strata: 24 });
+    assert.deepEqual(layerTris(bareChunkWith(Cell.CrackedRock, at), ALL_GRASS, false), { base: 20, granite: 47 });
+    assert.deepEqual(layerTris(bareChunkWith(Cell.VineWall, at), ALL_GRASS, false), { base: 10, leafcard: 20 });
+    assert.deepEqual(layerTris(bareChunkWith(Cell.Thicket, at), ALL_GRASS, false), { base: 24, leafcard: 56 });
 });
 
 test("远处（far）只放简化版：碎石只靠地面，其余减面", () => {
     const at: [number, number][] = [[16, 16]];
-    assert.deepEqual(layerTris(grassChunkWith(Cell.Ice, at), ALL_GRASS, true), { base: 2 });
-    assert.deepEqual(layerTris(grassChunkWith(Cell.Rubble, at), ALL_GRASS, true), {});
-    assert.deepEqual(layerTris(grassChunkWith(Cell.CrackedRock, at), ALL_GRASS, true), { base: 20, granite: 25 });
-    assert.deepEqual(layerTris(grassChunkWith(Cell.VineWall, at), ALL_GRASS, true), { base: 10, leafcard: 12 });
-    assert.deepEqual(layerTris(grassChunkWith(Cell.Thicket, at), ALL_GRASS, true), { leafcard: 32 });
+    assert.deepEqual(layerTris(bareChunkWith(Cell.Ice, at), ALL_GRASS, true), { base: 2 });
+    assert.deepEqual(layerTris(bareChunkWith(Cell.Rubble, at), ALL_GRASS, true), {});
+    assert.deepEqual(layerTris(bareChunkWith(Cell.CrackedRock, at), ALL_GRASS, true), { base: 20, granite: 25 });
+    assert.deepEqual(layerTris(bareChunkWith(Cell.VineWall, at), ALL_GRASS, true), { base: 10, leafcard: 12 });
+    assert.deepEqual(layerTris(bareChunkWith(Cell.Thicket, at), ALL_GRASS, true), { leafcard: 32 });
 });
 
 test("相邻的藤蔓墙连成一面墙：中间不画侧面（单格 10 个墙体三角形，两格 16，三格一排 22）", () => {
-    const wallTris = (cells: [number, number][]) => layerTris(grassChunkWith(Cell.VineWall, cells), ALL_GRASS, false).base;
+    const wallTris = (cells: [number, number][]) => layerTris(bareChunkWith(Cell.VineWall, cells), ALL_GRASS, false).base;
     assert.equal(wallTris([[16, 16]]), 10);
     assert.equal(wallTris([[16, 16], [17, 16]]), 16);
     assert.equal(wallTris([[16, 16], [17, 16], [18, 16]]), 22);
     // 块边上的墙看相邻块的格子：相邻块也是藤蔓墙时，朝块外的那一面不画
-    const edge = grassChunkWith(Cell.VineWall, [[31, 16]]);
+    const edge = bareChunkWith(Cell.VineWall, [[31, 16]]);
     const outside = (gx: number, gz: number) => gx === 100 * CHUNK_CELLS + 32 && gz === 100 * CHUNK_CELLS + 16 ? Cell.VineWall : Cell.Grass;
     assert.equal(layerTris(edge, ALL_GRASS, false).base, 10);
     assert.equal(layerTris(edge, outside, false).base, 8);
 });
 
 test("竖排两格藤蔓墙（南北方向）也连成墙：上面一格不画南侧、下面一格不画北侧（3.13 复核建议 1）", () => {
-    const wallTris = (cells: [number, number][]) => layerTris(grassChunkWith(Cell.VineWall, cells), ALL_GRASS, false).base;
+    const wallTris = (cells: [number, number][]) => layerTris(bareChunkWith(Cell.VineWall, cells), ALL_GRASS, false).base;
     // 单格 10 = 顶面 2 + 四个侧面 8；竖排两格 = 2 × 10 − 挨着的两个侧面 4 = 16
     assert.equal(wallTris([[16, 16], [16, 17]]), 16);
     assert.equal(wallTris([[16, 16], [16, 17], [16, 18]]), 22);
@@ -140,12 +142,13 @@ test("竖排两格藤蔓墙（南北方向）也连成墙：上面一格不画�
 test("朝南跨块的藤蔓墙连成一面墙：块 (100,100) 最下一行和块 (100,101) 第一行（3.13 复核建议 1）", () => {
     const G = 100 * CHUNK_CELLS;
     // 上面的块：墙在 [16,31]，下面的块里 (gx, gz) = (G+16, G+32) 也是藤蔓墙 => 南侧不画
-    const upper = grassChunkWith(Cell.VineWall, [[16, 31]]);
+    const upper = bareChunkWith(Cell.VineWall, [[16, 31]]);
     const below = (gx: number, gz: number) => gx === G + 16 && gz === G + 32 ? Cell.VineWall : Cell.Grass;
     assert.equal(layerTris(upper, ALL_GRASS, false).base, 10);
     assert.equal(layerTris(upper, below, false).base, 8);
     // 下面的块：墙在 [16,0]，上面的块里 (G+16, G+31) 也是藤蔓墙 => 北侧不画
     const lower = new ChunkData(100, 101);
+    lower.kinds.fill(Cell.Sand);
     lower.kinds[0 * CHUNK_CELLS + 16] = Cell.VineWall;
     const above = (gx: number, gz: number) => gx === G + 16 && gz === G + 31 ? Cell.VineWall : Cell.Grass;
     assert.equal(layerTris(lower, ALL_GRASS, false).base, 10);
@@ -167,10 +170,10 @@ test("一整块全是藤蔓墙 / 密灌木 / 可破岩石：三角形数（字�
     assert.equal(full(Cell.CrackedRock, false), 68608);
     // 对照：一整块普通灌木、普通岩石
     assert.equal(full(Cell.Bush, false), 71544);
-    assert.equal(full(Cell.Rock, false), 48165);
+    assert.equal(full(Cell.Rock, false), 46599);
 });
 
-test("没有新格子的块，画面和改动前逐字节相同（6 个真实块 × 近 / 远的网格校验和，改动前算出的字面量）", () => {
+test("晴日牧歌场景基线（6 个真实块 × 近 / 远网格校验和）", () => {
     const cache = new Map<string, ChunkData>();
     const chunk = (cx: number, cz: number) => {
         const k = cx + "," + cz;
@@ -193,12 +196,26 @@ test("没有新格子的块，画面和改动前逐字节相同（6 个真实块
     const got = [[0, 0], [1, 0], [3, 2], [-2, 5], [6, -4], [-7, -3]].flatMap(([cx, cz]) => [sum(cx, cz, false), sum(cx, cz, true)]);
     // 这几块都没有 10~14 号格子
     for (const [cx, cz] of [[0, 0], [1, 0], [3, 2], [-2, 5], [6, -4], [-7, -3]])
-        for (const k of chunk(cx, cz).kinds) assert.ok(k < 10, `块 (${cx},${cz}) 有格子 ${k}`);
+        for (const k of chunk(cx, cz).kinds) assert.ok(k < 10 || k === Cell.Structure || k === Cell.Fence, `块 (${cx},${cz}) 有格子 ${k}`);
     assert.deepEqual(got, EXPECTED_SUMS);
 });
 
-/** 改动 ChunkRenderer 之前（HEAD 2154d26）算出的校验和；以后有意改画面时要更新 */
+/** 晴日牧歌近远景基线，含折面岩石、分层树冠和瓦顶磨坊。 */
 const EXPECTED_SUMS = [
-    138179979, 287064632, 4025005262, 3884554090, 2303063627, 4074144025,
-    4251282036, 3806469015, 3566746862, 3561690430, 435363097, 2950108518,
+    2158661136, 1132987505, 144172677, 342429522, 1871912831, 1935272414,
+    2367010677, 517582991, 1204661160, 2107338789, 2621529231, 1034440296,
 ];
+
+test("木栅和帆架：横梁、斜梁和竖梁有封口，截面保持宽度和厚度", () => {
+    for (const [x, y] of [[2, 0], [1.2, 1.6], [0, -2]]) {
+        const m = new MeshBuilder();
+        const points: number[][] = [];
+        m.quad = (a, b, c, d) => { points.push(a, b, c, d); };
+        m.beam(0, 0, x, y, 1, 0.2, 0.16, [1, 1, 1]);
+        assert.equal(points.length, 24);
+        for (const [u, v, z] of points) {
+            assert.ok(Math.abs(Math.abs(u * y - v * x) / 2 - 0.1) < 1e-6);
+            assert.ok(Math.abs(Math.abs(z - 1) - 0.08) < 1e-6);
+        }
+    }
+});

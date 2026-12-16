@@ -48,6 +48,7 @@ function withFakeLaya<T>(fn: () => T): T {
     const old = g.Laya;
     g.Laya = new Proxy({}, {
         get: (_t, k) => k === "Color" ? FakeColor : k === "Vector3" ? FakeVec3 : k === "Sprite3D" ? FakeSprite3D
+            : k === "ShadowMode" ? { None: 0, SoftLow: 2 }
             : k === "PointLightCom" ? FakePointLight : STUB,
     });
     try { return fn(); } finally {
@@ -300,6 +301,7 @@ test("DayNight 驱动灯光：平行光节点欧拉角和颜色随时间变；�
     try {
         dn.update(0, 0, 0);
         const noonYaw = node.transform.localRotationEuler.y;
+        assert.deepEqual([light.shadowMode, light.shadowResolution, light.shadowDistance], [2, 2048, 66]);
         near(light.color.r, 0.6, 1e-9);
         assert.equal(scene.children.length, 0, "白天不建点光源");
         clock.skipToNext("dusk");
@@ -326,12 +328,15 @@ test("DayNight 驱动灯光：平行光节点欧拉角和颜色随时间变；�
         near(dn.lighting.ambientMul, 0.35, 1e-9);
         clock.skipToNext("noon");
         dn.update(0, 0, 0);
+        assert.deepEqual([light.shadowMode, light.shadowResolution, light.shadowDistance], [2, 1024, 42]);
         // 低档：夜晚不开柔光，环境光用 0.45
         quality.set("low");
         clock.skipToNext("midnight");
         dn.update(0, 0, 0);
         assert.equal(glow.active, false);
         near(dn.lighting.ambientMul, 0.45, 1e-9);
+
+        assert.equal(light.shadowMode, 0);
         const dn2 = new DayNight(clock), s2 = fakeScene();
         dn2.attachGlow(s2 as any);
         dn2.update(0, 0, 0);

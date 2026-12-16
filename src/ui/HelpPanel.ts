@@ -26,7 +26,7 @@ const PAGER_H = 32;
 const PAGER_BTN_W = 90;
 /** 消息记录页多久重画一次（秒） */
 const LOG_REDRAW = 5;
-const HEAD_COLOR = "#f6c25a";
+const HEAD_COLOR = "#07635d";
 
 export interface HelpPanelDeps {
     assets: UiAssets;
@@ -73,13 +73,13 @@ export class HelpPanel {
         }
         const pt = this.pageText;
         pt.fontSize = FONT;
-        pt.color = TEXT_COLOR.dim;
+        pt.color = "#482617";
         pt.align = "center";
         pt.valign = "middle";
         pt.mouseEnabled = false;
         this.pager.addChild(pt);
         p.onLayout = (w, h) => this.layout(w, h);
-        p.onTab = () => { this.page = 0; this.rebuild(); };
+        p.onTab = () => { this.page = 0; this.layout(p.contentWidth, p.contentHeight); };
     }
 
     get isOpen(): boolean { return this.panel.isOpen; }
@@ -138,14 +138,15 @@ export class HelpPanel {
 
     private layout(w: number, h: number) {
         this.perPage = Math.max(1, Math.floor((h - PAGER_H - 6) / LINE_H));
-        this.units = Math.floor(w / FONT);
+        const lineWidth = w >= 575 && this.panel.tab !== 2 ? Math.floor(w * .52) : w;
+        this.units = Math.floor(lineWidth / FONT);
         while (this.rows.length < this.perPage) {
             const t = this.text();
             t.visible = false;
             this.panel.content.addChild(t);
             this.rows.push(t);
         }
-        this.rows.forEach((t, i) => { t.pos(0, i * LINE_H); t.size(w, LINE_H); });
+        this.rows.forEach((t, i) => { t.pos(0, i * LINE_H); t.size(lineWidth, LINE_H); });
         this.pager.pos(0, h - PAGER_H);
         this.pager.size(w, PAGER_H);
         this.prevBtn.pos(0, 0);
@@ -155,7 +156,7 @@ export class HelpPanel {
         for (const b of [this.prevBtn, this.nextBtn]) {
             const g = b.graphics;
             g.clear();
-            g.drawRect(0, 0, PAGER_BTN_W, PAGER_H, "#2a3a4a", "#8aa0b8", 1);
+            g.drawRect(0, 0, PAGER_BTN_W, PAGER_H, "#08766f", "#ca8b45", 1);
         }
         this.rebuild();
     }
@@ -196,7 +197,9 @@ export class HelpPanel {
             if (!l) continue;
             r.text = l.text;
             r.bold = !!l.head;
-            r.color = l.head ? HEAD_COLOR : l.dim ? TEXT_COLOR.dim : TEXT_COLOR.body;
+            r.stroke = 0;
+            r.bold = !!l.head;
+            r.color = l.head ? HEAD_COLOR : l.dim ? "#794728" : "#482617";
         }
         const pages = pageCount(this.lines.length, this.perPage);
         this.pager.visible = pages > 1;

@@ -322,12 +322,15 @@ void main()
         optical += fogMask(s.xz) * hf;
     }
     float volume = 1.0 - exp(-optical * stepLen * ${FOG_DENSITY.toFixed(3)});
-    float amount = max(surface, volume);
+    // 天空没有地块，不能让远平面处的未探索遮罩把云层涂掉。
+    float amount = z >= 1.0 ? 0.0 : max(surface, volume);
 
     // 缓慢流动的明暗（±6%）
     float t = u_FogEye.w;
     float n = sin(p.x * 0.07 + t * 0.21) * sin(p.z * 0.06 - t * 0.17) + 0.5 * sin((p.x + p.z) * 0.13 + t * 0.33);
     vec3 fogCol = u_FogTint.rgb * (1.0 + 0.04 * n);
+    // 只按视线仰角给雾上色，避免未探索目标的深度轮廓透出。
+    fogCol *= mix(vec3(0.57, 0.8, 0.89), vec3(0.95, 0.98, 1.0), smoothstep(-0.08, 0.29, dir.y));
     gl_FragColor = vec4(mix(src.rgb, fogCol, clamp(amount, 0.0, 1.0)), src.a);
     // 和引擎的 BlitFS 一样：写进中间贴图时引擎去掉 GAMMACORRECT，这里不做 gamma；直接上屏时才做
     gl_FragColor = outputTransform(gl_FragColor);

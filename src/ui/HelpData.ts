@@ -18,6 +18,8 @@ export interface HelpLine {
 
 /** 每个玩家能用的动作是干什么的（顺序 = 操作页里列出的顺序） */
 export const ACTION_HELP: readonly { action: InputAction; text: string }[] = [
+    { action: "bag", text: "背包" },
+    { action: "character", text: "角色（属性、装备、能力）" },
     { action: "attack", text: "射箭：按住连射，自动瞄准最近的敌人" },
     { action: "charge", text: "蓄力：按住，满蓄松开伤害更高" },
     { action: "dodge", text: "翻滚：躲开地上的红圈" },
@@ -33,8 +35,6 @@ export const ACTION_HELP: readonly { action: InputAction; text: string }[] = [
     { action: "spiritSight", text: "灵视开关（获得灵视后）" },
     { action: "ultimate", text: "大招（能量满时）" },
     { action: "map", text: "开关大地图" },
-    { action: "bag", text: "背包" },
-    { action: "character", text: "角色（属性、装备、能力）" },
     { action: "talent", text: "天赋（10 级起每级 1 点）" },
     { action: "skills", text: "换技能、装符文（脱战时）" },
     { action: "mountPanel", text: "坐骑面板：选当前坐骑、看马厩容量" },

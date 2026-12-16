@@ -1,3 +1,4 @@
+import { bindFrame } from "../common/Illustration";
 import { CoreUI, UILayer, UIType } from "../../../core/ui/CoreUI";
 import { UIConst } from "../common/UIConst";
 import { bigMapRect } from "../../../../ui/HudData";
@@ -65,6 +66,7 @@ export class WorldMapUI extends CoreUI {
         ui.setScale(1, 1);
         ui.setSize(r.w + pad * 2, r.h + pad * 2);
         ui.setXY(Math.round(r.x - pad), Math.round(r.y - pad));
+        bindFrame(ui);
         const g = this._holder.localToGlobal(0, 0);
         deps.map.openBig(g.x, g.y, Math.round(this._holder.width));
     }

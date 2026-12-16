@@ -74,7 +74,7 @@ export function bannerTitleTop(H: number): number { return Math.round(H * 0.16);
 /** 区域横幅副标题的底边（AreaBanner：副标题在标题顶边 + 80，字号 30，加描边按 38 高算） */
 export function bannerBottom(H: number): number { return bannerTitleTop(H) + 80 + 38; }
 
-const COLOR_BG = "#000000";
+const COLOR_BG = "#40251f";
 const BG_ALPHA = 0.55;
 const COLOR_FILL = "#c0392b";
 const COLOR_ENRAGED = "#ff5a1f";
@@ -280,7 +280,7 @@ export class BossBar {
         const by = p.barY - p.y;
         const g = this.bg.graphics;
         g.clear();
-        g.drawRect(0, 0, p.w, BOSS_BAR_H, COLOR_BG, FALLBACK.panelLine, 1);
+        g.drawRect(-3, -3, p.w + 6, BOSS_BAR_H + 6, COLOR_BG, FALLBACK.panelLine, 2);
         this.bg.pos(0, by);
         this.fill.pos(0, by);
         if (this.shownColor) this.drawFill();

@@ -14,8 +14,8 @@ export interface AbilityRenderData {
  * AbilityRender - 世界能力墙的一格（Character/AbilityRender）：圆框、图标（没获得是剪影）、名字
  */
 export class AbilityRender extends RenderBase {
-    private static readonly COLOR_ON = "#ece4d0";
-    private static readonly COLOR_OFF = "#a59f8e";
+    private static readonly COLOR_ON = "#075952";
+    private static readonly COLOR_OFF = "#794728";
 
     private _iconLoader: fgui.GLoader;
     private _titleText: fgui.GTextField;
@@ -25,6 +25,10 @@ export class AbilityRender extends RenderBase {
         super.onConstruct();
         this._iconLoader = this.getChild("icon").asLoader;
         this._titleText = this.getChild("title").asTextField;
+        this._titleText.stroke = 0;
+        this._titleText.fontSize = 14;
+        this._iconLoader.setSize(54, 54);
+        this._iconLoader.setXY(5, 2);
         this._lit = this.getController("lit");
     }
 

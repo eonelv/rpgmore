@@ -7,7 +7,7 @@
  * 每帧 update() 读一次；进度按 CAST_STEPS 档重画，档没变不画；节点构造时建好，帧循环里不 new。
  */
 import { UI_Z } from "./Layers";
-import { FALLBACK, TEXT_COLOR } from "./kit/Skins";
+import { paperCard, FALLBACK, TEXT_COLOR } from "./kit/Skins";
 import type { HintRect } from "./kit/Hint";
 
 export interface CastSource {
@@ -21,7 +21,7 @@ export const CAST_TEXT = "传送中…";
 export const CAST_STEPS = 100;
 const TEXT_H = 20;
 const BAR_H = 10;
-const COLOR_FILL = "#7fd0ff";
+const COLOR_FILL = "#08766f";
 
 /** 进度对应的档（0 ~ CAST_STEPS），非法值按 0 */
 export function castStep(p: number): number {
@@ -48,8 +48,8 @@ export class CastBar {
         const t = this.text;
         t.text = label;
         t.fontSize = 16;
-        t.color = TEXT_COLOR.body;
-        t.stroke = 3;
+        t.color = "#482617";
+        t.stroke = 0;
         t.strokeColor = TEXT_COLOR.stroke;
         t.align = "center";
         t.mouseEnabled = false;
@@ -94,6 +94,8 @@ export class CastBar {
         const p = this.layout(), q = this.rect;
         q.x = p.x; q.y = p.y; q.w = p.w; q.h = p.h;
         this.root.pos(p.x, p.y);
+        this.root.graphics.clear();
+        paperCard(this.root.graphics, -6, -5, p.w + 12, p.h + 10);
         this.text.width = p.w;
         this.text.pos(0, 0);
         const g = this.bg.graphics;

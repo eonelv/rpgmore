@@ -1,4 +1,4 @@
-import { buildChunkMeshes, buildWaterMesh, createWorldMaterials } from "../world/ChunkRenderer";
+import { buildChunkMeshes, buildWaterMesh, createWorldMaterials, terrainSprite } from "../world/ChunkRenderer";
 import { CELL } from "../world/WorldConfig";
 import { groundY, setChunkStamp, spawnPoint } from "../world/WorldGen";
 import { NavGrid } from "../world/NavGrid";
@@ -129,9 +129,7 @@ export class WorldPreview extends Laya.Script {
         const nav = this.nav!;
         for (const p of buildChunkMeshes(nav.getChunk(cx, cz), (gx, gz) => nav.kind(gx, gz), far)) {
             this.meshes.push(p.mesh);
-            const ms = new Laya.MeshSprite3D(p.mesh);
-            ms.meshRenderer.sharedMaterial = mats.terrain[p.layer];
-            root.addChild(ms);
+            root.addChild(terrainSprite(p, mats.terrain[p.layer]));
         }
         const wm = buildWaterMesh(cx, cz);
         if (wm) {

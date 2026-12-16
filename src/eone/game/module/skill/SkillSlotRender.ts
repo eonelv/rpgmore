@@ -1,3 +1,4 @@
+import { leatherRow } from "../common/Illustration";
 import { RenderBase } from "../../RenderBase";
 import { RenderData } from "../../RenderData";
 
@@ -33,6 +34,7 @@ export class SkillSlotRender extends RenderBase {
 
     protected onConstruct(): void {
         super.onConstruct();
+        leatherRow(this);
         this._iconLoader = this.getChild("icon").asLoader;
         this._slotName = this.getChild("slotName").asTextField;
         this._skillName = this.getChild("skillName").asTextField;

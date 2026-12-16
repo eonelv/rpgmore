@@ -1,7 +1,7 @@
 import { PK, PK_COUNT, WEATHER_TRANSITION, WeatherId, weatherDef } from "../data/Weather";
 import { SPIRIT_SIGHT_TINT } from "../data/Locomotion";
 import { WP, biomeWeather } from "./Biome";
-import { valueNoise } from "./Noise";
+import { hash2, valueNoise } from "./Noise";
 import { SEED } from "./WorldConfig";
 import { groundY } from "./WorldGen";
 
@@ -17,6 +17,82 @@ import { groundY } from "./WorldGen";
  *   强度变化时数量逐渐增减（约 2 秒）。
  *   雪花、尘团、光点、叶片朝向镜头并各自旋转；雨丝沿下落方向拉长；萤火贴地飘、各自忽明忽暗。
  */
+
+/** 云层和加载范围外的远山。全景纹理随天气、昼夜一起染色。 */
+export function createCloudSky(): Laya.SkyPanoramicMaterial {
+    const scale = Laya.Browser.onMobile ? 1 : 2;
+    const w = 1024 * scale, h = 512 * scale;
+    const pixels = new Uint8Array(w * h * 4);
+    // 线性空间，地平线的 85/255 与天空材质曝光相消。
+    for (let y = 0; y < h; y++) {
+        // Laya SkyPanoramicVS 对天空方向的 y 分量取反。
+        const t = Math.min(1, Math.max(0, (h / 2 - y) / (88 * scale)));
+        const f = 1 - (1 - t) * (1 - t);
+        for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            pixels[i] = 85 - 75 * f;
+            pixels[i + 1] = 85 - 39 * f;
+            pixels[i + 2] = 85 + 13 * f;
+            pixels[i + 3] = 255;
+        }
+    }
+    // 错开的多面云团，压平底部，顶部受光。横向取模使天空接缝连续。
+    for (let group = 0; group < 23; group++) {
+        const rnd = (n: number) => hash2(group, n, SEED + 5800);
+        const cx = Math.floor(rnd(0) * w), base = h / 2 + Math.floor((9 + rnd(1) * 66) * scale);
+        const size = (5 + 14 * rnd(2)) * scale;
+        for (let j = -2; j <= 2; j++) {
+            const radius = size * (1 - 0.25 * Math.abs(j)) * (0.75 + rnd(5 + j) * 0.5);
+            const x0 = cx + Math.round(j * size * 0.98);
+            for (let dx = -Math.floor(radius * 1.6); dx <= radius * 1.6; dx++) {
+                const u = Math.abs(dx) / (radius * 1.6);
+                const height = radius * Math.min(1 - 0.24 * u, 1.55 * (1 - u));
+                for (let dy = 0; dy < height; dy++) {
+                    const i = ((h - base - dy) * w + (x0 + dx + w) % w) * 4;
+                    const light = dy > height * 0.57 + dx * 0.2 ? 1 : dy > height * 0.2 ? 0.73 : 0.54;
+                    pixels[i] = Math.max(pixels[i], 235 * light);
+                    pixels[i + 1] = Math.max(pixels[i + 1], 157 * light);
+                    pixels[i + 2] = Math.max(pixels[i + 2], 112 * light);
+                }
+            }
+        }
+    }
+    // 远山压在云层下，两层折线首尾相接。山脚淡回雾色，衔接实际地形。
+    for (let layer = 0; layer < 2; layer++) {
+        const noise = (t: number, n: number, seed: number) => {
+            const q = t * n, i = Math.floor(q), f = q - i;
+            const sample = (j: number) => hash2((j % n + n) % n, layer, SEED + seed);
+            return sample(i) * (1 - f) + sample(i + 1) * f;
+        };
+        const ridgeAt = (t: number) => (layer ? 4 : 10) + noise(t, layer ? 29 : 21, 5860) * (layer ? 13 : 23)
+            + 7 * noise(t, 83, 5861) + 3 * noise(t, 177, 5862);
+        for (let x = 0; x < w; x++) {
+            const t = x / w, ridge = ridgeAt(t);
+            const snowLine = 25 + 7 * noise(t, 46, 5863) + 6 * noise(t, 128, 5864);
+            for (let j = 1; j <= ridge * scale; j++) {
+                const k = ((h / 2 - j) * w + x) * 4;
+                const y = j / scale, fade = Math.min(1, y / 9);
+                // 两个斜向的折面在山脊交汇，避免沿纹理列产生竖直色带。
+                const u = t + (ridge - y) * 0.00065, v = t - (ridge - y) * 0.00082;
+                const fold = noise(u, 62, 5865) - noise(v, 71, 5866);
+                const facet = 0.94 + (fold > 0.25 ? 0.09 : fold < -0.18 ? -0.12 : 0)
+                    + (noise(v, 116, 5867) > y / ridge ? -0.04 : 0.04);
+                const snow = !layer && y > snowLine;
+                const light = snow ? 1.58 : 1;
+                pixels[k] = 85 + ((layer ? 39 : snow ? 104 : 56) * facet * light - 85) * fade;
+                pixels[k + 1] = 85 + ((layer ? 61 : 76) * facet * light - 85) * fade;
+                pixels[k + 2] = 85 + ((layer ? 73 : 98) * facet * light - 85) * fade;
+            }
+        }
+    }
+    const texture = new Laya.Texture2D(w, h, Laya.TextureFormat.R8G8B8A8, true, false, false);
+    texture.setPixelsData(pixels, false, false);
+    texture.wrapModeV = Laya.WrapMode.Clamp;
+    const sky = new Laya.SkyPanoramicMaterial();
+    sky.exposure = Math.pow(3, 1 / 2.2) / 2;
+    sky.panoramicTexture = texture;
+    return sky;
+}
 
 /** 雾在这个距离（米）处全白，不能超过加载距离（LOAD_DIST 128 + 一些余量） */
 const FOG_MAX = 145;
@@ -401,6 +477,7 @@ export class Weather {
     private ambient = new Laya.Color(0, 0, 0, 1);
     /** 上一帧设给场景的雾全白距离（米，起雾 + 过渡；3.9 复核建议 4，SpotSight 可以读它） */
     private _fogEnd = 0;
+    private sky: Laya.SkyPanoramicMaterial | null = null;
     /** 天气系数：过渡起点、终点、当前值（下标见 WF_*），过渡进度（秒），正在过渡到的天气 */
     private wFrom: number[] = new Array(WF_COUNT).fill(0);
     private wTo: number[] = new Array(WF_COUNT).fill(0);
@@ -420,6 +497,12 @@ export class Weather {
             leaves: new Layer(scene, KINDS.leaves, mobile),
         };
         scene.enableFog = true;
+        if (scene.skyRenderer) {
+            this.sky = createCloudSky();
+            scene.skyRenderer.mesh = Laya.SkyBox.instance;
+            scene.skyRenderer.material = this.sky;
+            camera.clearFlag = Laya.CameraClearFlags.Sky;
+        }
     }
 
     /** 当前画的天气粒子面片总数（HUD 用） */
@@ -523,6 +606,7 @@ export class Weather {
         this.scene.fogRange = range;
         this._fogEnd = start + range;
         this.camera.clearColor = this.fogColor;
+        if (this.sky) this.sky.tintColor = this.fogColor;
         this.ambient.setValue(c[5] * dim, c[6] * dim, c[7] * dim, 1);
         this.scene.ambientColor = this.ambient;
 

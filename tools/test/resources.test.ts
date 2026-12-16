@@ -168,7 +168,7 @@ test("位置生成：确定性（同一块两次结果相同），不同块不�
         const b = JSON.stringify(generateResources(generateChunk(cx, cz), []));
         assert.equal(a, b);
     }
-    assert.notEqual(JSON.stringify(generateResources(generateChunk(0, 0), [])), JSON.stringify(generateResources(generateChunk(1, 0), [])));
+    assert.notEqual(JSON.stringify(generateResources(generateChunk(0, 0), [])), JSON.stringify(generateResources(generateChunk(2, 2), [])));
 });
 
 test("位置生成：只在合适的格子（草药 = 草地挨着树或灌木为主；矿脉 = 可走格挨着岩石；宝箱 = 四面可走），产出按区域", () => {

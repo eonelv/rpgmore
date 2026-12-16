@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>长风原 · UI 3.1 图册</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f9edcf;background:#151b1b;font:15px/1.5 "Microsoft YaHei",sans-serif;--accent:#f1c580}
+header,nav,footer,.tools{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header,footer,nav{padding:12px 22px}header{background:#202827;border-bottom:1px solid #384442}
+b{font-size:20px}small{font-size:13px;color:var(--accent);letter-spacing:1px}a,button,select{cursor:pointer;color:inherit;background:none;font:inherit;text-decoration:none}
+button,select,header a{border-radius:9px;border:1px solid #53605c;padding:6px 13px;background:#24302e}
+a:hover,button:hover,select:hover{color:var(--accent);border-color:var(--accent)}
+button[aria-pressed=true]{color:#162520;background:var(--accent);border-color:transparent}
+section{display:flex;flex-direction:column;min-height:100dvh}main{display:grid;place-items:center;flex:1;min-height:0}main img{display:block;max-width:100%;max-height:calc(100dvh - 147px);object-fit:contain}
+footer{color:#ced6cd;background:#1d2423;min-height:66px}footer strong{color:#ffe2aa}footer a{color:var(--accent)}
+nav{justify-content:flex-start;padding-bottom:0}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));padding:20px;gap:18px}
+#grid a{display:block;background:#252e2c;border:1px solid #384744;border-radius:12px;overflow:hidden}
+#grid a:hover{border-color:var(--accent)}#grid img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#0f1515}
+#grid span{display:block;padding:10px 14px}#grid small{margin-right:12px}
+[hidden]{display:none!important}
+@media(max-width:800px){header,footer,nav{padding:9px 10px;justify-content:center;font-size:13px}button,select,header a{padding:5px 8px}main img{max-height:calc(100dvh - 225px)}.tools{gap:6px}footer{text-align:center}}
+</style>
+<section>
+<header><div><b>长风原</b>　<small>UI 3.1　/　35 张设计稿</small></div>
+<div class="tools"><button id="overview">全部缩略图</button><select aria-label="跳转界面"></select><a href="compare.html">三张原稿对照</a></div></header>
+<div id="gallery" hidden><nav></nav><div id="grid"></div></div>
+<main><a target="_blank" title="查看原图"><img alt=""></a></main>
+<footer><div><strong></strong>　<span></span></div><div class="tools"><a target="_blank">查看原图 ↗</a><button id="prev">← 上一张</button><button id="next">下一张 →</button></div></footer>
+</section>
+<script>
+const files=["01-探索.png","02-战斗.png","03-触屏.png","04-竖屏探索.png","05-大地图.png","06-背包装备.png","07-装备对比.png","08-素材.png","09-竖屏背包.png","10-角色装备.png","11-属性.png","12-世界能力.png","13-对话.png","14-选项.png","15-制作.png","16-营火料理.png","17-药炉.png","18-家园建筑.png","19-营火休息.png","20-仓库装备.png","21-仓库素材.png","22-操作.png","23-当前建议.png","24-消息记录.png","25-钓鱼.png","26-驯马.png","27-传送.png","28-区域与引导.png","29-重要事件.png","30-控件状态.png","31-饰品选择.png","32-筛选为空.png","33-卸下失败.png","34-交谈提示.png","35-调试面板.png"]
+const groups=[["探索战斗",1,2,3,4,5],["背包角色",6,7,8,9,10,11,12,31,32,33],["人物对话",34,13,14],["制作家园",15,16,17,18,19,20,21],["说明引导",22,23,24,28,29],["生活玩法",25,26,27],["控件调试",30,35]]
+const notes=["键鼠快捷栏与采集提示","首领血条、攻击预警和技能冷却","移动摇杆与弧形技能盘","竖屏任务区与触控布局","地名、任务标记和风铃石","装备格与选中物品详情","候选装备与身上装备的差异","材料堆叠数和产地","竖屏网格与下方详情","四个装备槽与卸下操作","基础属性与元素伤害","能力解锁进度与来源","对白与翻页","任务、追问和告辞分支","工坊配方与材料不足状态","料理效果与材料消耗","药炉解锁条件","建筑列表与满级状态","休息时段与料理入口","装备存入与取出","素材存入与取出","键鼠操作说明","主线、探索和成长建议","按时间排列的消息","拉力安全区与收线进度","方向纠正与剩余失衡次数","传送目标与读条","区域名与移动教学","世界能力解锁横幅","按钮、品质与技能状态","两个饰品槽的目标选择","无匹配结果与清除筛选","背包已满，保留已穿戴物品","靠近驿丞时的交互入口","开发环境读数和渲染开关"]
+const $=q=>document.querySelector(q),url=n=>'screens/'+files[n-1],label=n=>files[n-1].slice(0,-4).replace('-','　')
+let selected=1,category=0
+$('select').innerHTML=files.map((f,i)=>'<option value="'+(i+1)+'">'+label(i+1)+'</option>').join('')
+const go=n=>location.hash=1+(n-1+files.length)%files.length
+function list(c){
+ category=c
+ $('nav').innerHTML=['全部',...groups.map(g=>g[0])].map((g,i)=>'<button aria-pressed="'+(i===c)+'" onclick="list('+i+')">'+g+'</button>').join('')
+ const numbers=c?groups[c-1].slice(1):files.map((_,i)=>i+1)
+ $('#grid').innerHTML=numbers.map(n=>'<a href="#'+n+'"><img loading="lazy" alt="'+label(n)+'" src="'+url(n)+'"><span><small>'+label(n).slice(0,2)+'</small>'+label(n).slice(3)+'</span></a>').join('')
+}
+function draw(){
+ const hash=location.hash.slice(1),all=hash==='all'
+ $('main').hidden=$('footer').hidden=all
+ $('#gallery').hidden=!all
+ $('#overview').textContent=all?'返回单图':'全部缩略图'
+ if(all){list(category);$('select').selectedIndex=-1;return}
+ selected=Math.min(35,Math.max(1,Math.trunc(Number(hash))||1))
+ $('select').value=selected
+ $('main img').src=$('main a').href=$('footer a').href=url(selected)
+ $('main img').alt=$('footer strong').textContent=label(selected)
+ $('footer span').textContent=notes[selected-1]
+ window.scrollTo(0,0)
+}
+$('#overview').onclick=()=>location.hash=$('#gallery').hidden?'all':selected
+$('#prev').onclick=()=>go(selected-1)
+$('#next').onclick=()=>go(selected+1)
+$('select').onchange=e=>go(+e.target.value)
+onkeydown=e=>{if(e.target.tagName==='SELECT')return
+ if(e.key==='Escape')$('#overview').click()
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();go(selected+(e.key==='ArrowRight'?1:-1))}}
+onhashchange=draw
+draw()
+</script></html>

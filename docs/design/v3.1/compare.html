@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>长风原 · 3.1 版美术对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#161918;color:#fff0d2;font:16px/1.6 "Microsoft YaHei",sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100dvh}
+header,footer,nav{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+header,footer{padding:14px 16px;width:100%;justify-content:space-between;max-width:1700px}
+footer{color:#d2c6ab;font-size:14px}button,a{color:inherit;font:inherit;cursor:pointer}button{border:1px solid #665e4f;border-radius:10px;padding:6px 16px;background:#272b29}
+button[aria-pressed=true]{background:#f7d49b;color:#432917}
+main{flex:1;display:grid;place-items:center;width:100%}img{width:100%;max-height:calc(100dvh - 136px);object-fit:contain;display:block}
+@media(max-width:830px){header,footer{justify-content:center}header{font-size:14px}button{padding:6px 10px}}
+</style>
+<header><strong>长风原　/　美术对照</strong>
+<nav><button>世界能力</button><button>背包</button><button>触屏探索</button></nav>
+<nav><button>第三版</button><button>3.1 版</button></nav></header>
+<main><a title="打开原图"><img alt=""></a></main>
+<footer><span id="note"></span><span>← → 切换界面　·　按空格对照　·　点击图片查看原图</span></footer>
+<script>
+const pages=[
+ ['12','12-世界能力','abilities','左页查看解锁进度，右页展示能力和来源。'],
+ ['6','06-背包装备','bag','左侧皮格收纳物品，右侧纸签突出选中装备。'],
+ ['3','03-触屏','hud','右下拇指弧线布置技能，中央保留探索视野。']
+]
+const buttons=[...document.querySelectorAll('button')],img=document.querySelector('img')
+let current=0,latest=true
+function draw(){
+ current=Math.max(0,pages.findIndex(p=>p[0]===location.hash.slice(1)))
+ const [,old,id,note]=pages[current]
+ img.alt=buttons[current].textContent+(latest?'3.1 版':'第三版')
+ img.src=latest?id+'.png':'../v3/'+id+'.png'
+ img.parentNode.href=img.src
+ document.getElementById('note').textContent=latest?note:'第三版原稿'
+ buttons.forEach((b,i)=>b.setAttribute('aria-pressed',i===current||i===(latest?4:3)))
+}
+function go(i){location.hash=pages[(i+3)%3][0]}
+buttons.forEach((b,i)=>b.onclick=()=>{if(i<3)go(i);else{latest=i===4;draw()}})
+onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight')go(current+(e.key==='ArrowLeft'?-1:1))
+ if(e.code==='Space'){e.preventDefault();if(!e.repeat){latest=!latest;draw()}}}
+onhashchange=draw
+draw()
+</script></html>
+

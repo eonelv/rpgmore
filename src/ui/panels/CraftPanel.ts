@@ -155,6 +155,11 @@ export class CraftPanel {
             styleText(title, TITLE_FONT, TEXT_COLOR.title);
             styleText(desc, FONT - 1, TEXT_COLOR.body);
             styleText(cost, FONT - 1, TEXT_COLOR.dim);
+            for (const label of [title, desc, cost]) {
+                label.stroke = 0;
+                label.color = "#482617";
+            }
+            title.bold = true;
             const btn = new Button(deps.assets, "制作", CRAFT_BTN_W, CRAFT_BTN_H);
             const row: Row = { view, slot, title, desc, cost, btn, id: "" };
             btn.onClick = () => this.onCraft(row.id);
@@ -170,9 +175,11 @@ export class CraftPanel {
         this.nextBtn.onClick = () => { if (this.page < this.pages - 1) { this.page++; this.refresh(); } };
         c.addChild(this.prevBtn.view);
         c.addChild(this.nextBtn.view);
-        styleText(this.pageText, FONT, TEXT_COLOR.body);
+        styleText(this.pageText, FONT, "#482617");
+        this.pageText.stroke = 0;
         c.addChild(this.pageText);
-        styleText(this.status, FONT, PANEL_COLOR.warn);
+        styleText(this.status, FONT, "#922919");
+        this.status.stroke = 0;
         c.addChild(this.status);
 
         p.onLayout = (w, h) => this.layout(w, h);
@@ -205,6 +212,7 @@ export class CraftPanel {
     /** 重新读数据并重画（面板关着时直接返回） */
     refresh() {
         if (!this.panel.isOpen) return;
+        this.panel.gold = this.d.gold.gold;
         const list = this.recipes();
         const pages = craftPages(list.length, this.perPage);
         if (this.page >= pages) this.page = pages - 1;
@@ -217,10 +225,10 @@ export class CraftPanel {
             if (!def) { r.slot.set(null); continue; }
             const t = this.rowTextOf(def);
             r.title.text = t.title;
-            r.title.color = t.color;
+            r.title.color = "#482617";
             r.desc.text = t.desc;
             r.cost.text = t.cost;
-            r.cost.color = t.warn ? PANEL_COLOR.warn : TEXT_COLOR.dim;
+            r.cost.color = t.warn ? "#b82319" : "#704629";
             r.btn.label = t.button;
             r.btn.enabled = t.enabled;
             r.slot.set(recipeSlotView(def));
@@ -261,17 +269,26 @@ export class CraftPanel {
 
     private layout(w: number, h: number) {
         const bodyH = Math.max(0, h - STATUS_H - GAP - CRAFT_BTN_H - GAP);
-        const L = craftRowsLayout(w, bodyH, Math.max(1, this.maxRecipes()));
+        const L = craftRowsLayout(w, bodyH, Math.min(5, Math.max(1, this.maxRecipes())));
         this.perPage = L.perPage;
         this.rows.forEach((r, i) => {
             r.view.pos(0, i * L.rowH);
             r.view.size(w, L.rowH);
+            r.view.graphics.clear();
+            r.view.graphics.drawRect(0, L.rowH - 2, w, 1, "#ba8752");
             r.slot.resize(L.icon);
             r.slot.view.pos(0, Math.floor((L.rowH - L.icon) / 2));
-            const lh = Math.floor((L.rowH - 4) / 3);
-            r.title.size(L.textW, lh); r.title.pos(L.textX, 2);
-            r.desc.size(L.textW, lh); r.desc.pos(L.textX, 2 + lh);
-            r.cost.size(L.textW, lh); r.cost.pos(L.textX, 2 + lh * 2);
+            const wide = L.textW >= 480;
+            const labelW = wide ? Math.floor(L.textW * .4) : L.textW;
+            const lh = Math.floor((L.rowH - 4) / (wide ? 2 : 3));
+            r.title.size(labelW, lh); r.title.pos(L.textX, 2);
+            r.desc.size(labelW, lh); r.desc.pos(L.textX, 2 + lh);
+            r.cost.size(wide ? L.textW - labelW : L.textW, wide ? 2 * lh : lh);
+            r.cost.pos(wide ? L.textX + labelW : L.textX, wide ? 2 : 2 + lh * 2);
+            for (const field of [r.title, r.desc, r.cost]) {
+                field.valign = "middle";
+                field.overflow = "shrink";
+            }
             r.btn.resize(CRAFT_BTN_W, CRAFT_BTN_H);
             r.btn.view.pos(L.btnX, Math.floor((L.rowH - CRAFT_BTN_H) / 2));
         });

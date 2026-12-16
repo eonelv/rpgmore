@@ -42,11 +42,11 @@ test("聚落内没有树、岩石和灌木，地面换成草地（字面量）",
     const base = generateChunk(CX, CZ);
     const s = stamped(reg, CX, CZ);
 
-    // 没盖章前圈内的内容（固定种子下的字面量）：157 棵树、1 块岩石、10 丛灌木、372 格草地
-    assert.equal(count(base.kinds, (k, lx, lz) => inside(lx, lz) && k === Cell.Tree), 157);
+    // 没盖章前圈内的内容（固定种子下的字面量）：33 棵树、1 块岩石、10 丛灌木、496 格草地
+    assert.equal(count(base.kinds, (k, lx, lz) => inside(lx, lz) && k === Cell.Tree), 33);
     assert.equal(count(base.kinds, (k, lx, lz) => inside(lx, lz) && k === Cell.Rock), 1);
     assert.equal(count(base.kinds, (k, lx, lz) => inside(lx, lz) && k === Cell.Bush), 10);
-    assert.equal(count(base.kinds, (k, lx, lz) => inside(lx, lz) && k === Cell.Grass), 372);
+    assert.equal(count(base.kinds, (k, lx, lz) => inside(lx, lz) && k === Cell.Grass), 496);
 
     // 盖章后圈内清干净，全部变成草地
     assert.equal(count(s.kinds, (k, lx, lz) => inside(lx, lz) && k === Cell.Tree), 0, "圈内没有树");
@@ -72,8 +72,8 @@ test("聚落外的格子和没有钩子时逐格相同，不相交的块也逐�
         const i = lz * N + lx;
         assert.equal(s.kinds[i], base.kinds[i], `半径外的格子 (${lx},${lz}) 被改了`);
     }
-    // 圈内改了 168 格，圈外 0 格
-    assert.equal(count(s.kinds, (k, lx, lz) => inside(lx, lz) && k !== base.kinds[lz * N + lx]), 168);
+    // 圈内改了 44 格，圈外 0 格
+    assert.equal(count(s.kinds, (k, lx, lz) => inside(lx, lz) && k !== base.kinds[lz * N + lx]), 44);
     assert.equal(count(s.kinds, (k, lx, lz) => !inside(lx, lz) && k !== base.kinds[lz * N + lx]), 0);
 
     // 旁边的块和远处的块：钩子在不在，逐格都一样
@@ -120,8 +120,8 @@ test("没注入钩子时，聚落所在块和原来逐格相同", () => {
     const a = generateChunk(CX, CZ);
     const b = generateChunk(CX, CZ);
     for (let i = 0; i < N * N; i++) assert.equal(a.kinds[i], b.kinds[i]);
-    // 没钩子时树还在（157 棵），证明上面的清树是钩子干的
-    assert.equal(count(a.kinds, (k, lx, lz) => inside(lx, lz) && k === Cell.Tree), 157);
+    // 没钩子时树还在（33 棵），证明上面的清树是钩子干的
+    assert.equal(count(a.kinds, (k, lx, lz) => inside(lx, lz) && k === Cell.Tree), 33);
 });
 
 test("交谈距离：3 米内最近的 NPC 可以交谈，正好 3 米算在内，超过不行", () => {

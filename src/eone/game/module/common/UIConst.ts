@@ -1,3 +1,4 @@
+import { equipIcon, matIcon } from "../../../../ui/kit/Skins";
 import { ITEM_TEMPLATES } from "../../../../data/Items";
 
 /**
@@ -30,15 +31,15 @@ export class UIConst {
         white: 1, green: 2, blue: 3, purple: 4, orange: 5,
     };
 
-    /** 装备图标：ui://Common/<模板的 icon 字段>（data/Items ITEM_TEMPLATES） */
+    /** 装备图标：与制作页共用完整模板图标库（data/Items ITEM_TEMPLATES） */
     public static equipIcon(templateId: string): string {
         const t = Object.prototype.hasOwnProperty.call(ITEM_TEMPLATES, templateId) ? ITEM_TEMPLATES[templateId] : null;
-        return `ui://Common/${t ? t.icon : templateId}`;
+        return t ? equipIcon(t.icon) : `ui://Common/${templateId}`;
     }
 
-    /** 素材图标：ui://Common/icon_mat_<素材 id> */
+    /** 素材图标：与仓库共用完整素材图标库 */
     public static matIcon(id: string): string {
-        return `ui://Common/icon_mat_${id}`;
+        return matIcon(id);
     }
 
     /** 世界能力图标：ui://Character/ab_<id>，没获得的 ab_<id>_off */

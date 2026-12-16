@@ -14,7 +14,7 @@
  * 结构：HintModel 是纯逻辑（不依赖 Laya，tools/test/hint.test.ts 直接测），Hint 是显示（节点构造时建好，帧循环里不 new）。
  */
 import { UI_Z } from "../Layers";
-import { FALLBACK, TEXT_COLOR } from "./Skins";
+import { paperCard, TEXT_COLOR } from "./Skins";
 
 // ───────────────────────── 常量 ─────────────────────────
 
@@ -34,7 +34,7 @@ const HINT_PAD_X = 12;
 export const HINT_BOX_H = HINT_LINE * 2 + HINT_PAD_Y * 2;
 const BG_ALPHA = 0.75;
 /** 文字颜色：按键部分没有单独上色（一行字里按键已经写清楚） */
-const HINT_COLOR = "#fff3c4";
+const HINT_COLOR = "#482617";
 
 // ───────────────────────── 纯逻辑 ─────────────────────────
 
@@ -144,7 +144,7 @@ export class Hint {
         const t = this.text;
         t.fontSize = HINT_FONT;
         t.color = HINT_COLOR;
-        t.stroke = 3;
+        t.stroke = 0;
         t.strokeColor = TEXT_COLOR.stroke;
         t.align = "center";
         t.valign = "middle";
@@ -198,7 +198,7 @@ export class Hint {
         this.root.pos(p.x, p.y);
         const g = this.bg.graphics;
         g.clear();
-        g.drawRect(0, 0, p.w, p.h, FALLBACK.tooltip, FALLBACK.panelLine, 1);
+        paperCard(g, 0, 0, p.w, p.h);
         const t = this.text;
         t.pos(HINT_PAD_X, HINT_PAD_Y);
         t.width = Math.max(0, p.w - HINT_PAD_X * 2);

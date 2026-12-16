@@ -16,7 +16,7 @@ test("电脑按键说明：键位表里每个玩家动作都列了（键从表�
         if (isDebugAction(b.action)) continue;
         assert.ok(ACTION_HELP.some(h => h.action === b.action), `动作 ${b.action} 有说明`);
     }
-    for (const want of ["J　射箭", "K　蓄力", "空格　翻滚", "Shift　冲刺", "E　交互", "Q　切换元素", "1　技能 1", "F　喝药", "X　召唤坐骑", "M　切换小地图", "I　背包", "C　角色", "Esc　关闭"]) {
+    for (const want of ["J　射箭", "K　蓄力", "空格　翻滚", "Shift　冲刺", "E　交互", "Q　切换元素", "1　技能 1", "F　喝药", "X　召唤坐骑", "M　开关大地图", "I　背包", "C　角色", "Esc　关闭"]) {
         assert.ok(pc.includes(want), `有"${want}"`);
     }
     assert.ok(pc.includes("W A S D / ↑←↓→　移动"));
